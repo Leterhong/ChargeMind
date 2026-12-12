@@ -24,6 +24,8 @@ export default async function SiteSelectionPage() {
       webserviceConfigured={config.webserviceConfigured}
       cityKey={cityKey}
       cityName={ctx.city.name}
+      cityCenter={ctx.city.center}
+      cityZoom={ctx.city.zoom}
       cityStatus={ctx.status}
     />
   );

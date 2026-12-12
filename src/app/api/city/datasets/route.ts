@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
  * 城市数据集。
  * - GET /api/city/datasets                  → 全国概览（所有可选城市 + 各自数据集现状）
  * - GET /api/city/datasets?cityAdcode=xxx   → 单城市数据集（不存在则即时统计返回）
- * - POST /api/city/datasets/refresh          → 重算某城市数据集统计并落库
+ * - POST /api/city/datasets                 → 重算某城市数据集统计并落库（body: { cityAdcode }）
  */
 export async function GET(req: Request) {
   try {

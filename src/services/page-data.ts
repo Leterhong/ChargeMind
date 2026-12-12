@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { getServerEnv } from "@/lib/env";
 import { getAmapJsapiSetting } from "@/services/app-settings";
 import { getCityStatus } from "@/services/city-status";
-import { requireCity } from "@/lib/city";
+import { resolveCity } from "@/lib/city";
 
 /**
  * 服务端页面公共配置（不含任何服务端密钥）。
@@ -57,10 +57,27 @@ export async function getCandidates(cityKey: string) {
   });
 }
 
-/** 页面所需的城市上下文（城市定义 + 数据到位情况） */
+/** 页面所需的城市上下文（城市定义 + 数据到位情况；区划缺失时降级为可渲染状态，不 500） */
 export async function getCityContext(cityKey: string) {
-  const city = await requireCity(cityKey);
+  const city = await resolveCity(cityKey);
   const status = await getCityStatus(cityKey);
+  if (!city) {
+    return {
+      city: {
+        adcode: cityKey,
+        name: cityKey,
+        shortName: cityKey,
+        level: "city",
+        center: null,
+        zoom: 11,
+        provinceAdcode: null,
+        provinceName: null,
+        dataConfidence: "full",
+        unsupportedReason: null,
+      },
+      status,
+    };
+  }
   return { city, status };
 }
 

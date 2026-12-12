@@ -324,7 +324,69 @@ async function main() {
     });
   }
 
-  console.log("\n[9] 登出撤销（API 与 SSR 一致）");
+  console.log("\n[9] V2.3 页面与城市上下文（SSR 真实渲染）");
+  const PAGES = ["/dashboard", "/site-selection", "/business-analysis", "/competitor-analysis", "/scenario-simulation", "/ai-agent", "/decision-reports", "/cities"];
+  await check("8 个业务页面 + 全国城市数据中心均 200（当前深圳）", async () => {
+    jar.set("cm_city", "440300");
+    const bad = [];
+    for (const p of PAGES) {
+      const r = await req(p, { raw: true });
+      if (r.status !== 200) bad.push(`${p}=${r.status}`);
+    }
+    must(bad.length === 0, `非 200：${bad.join(", ")}`);
+    return `${PAGES.length} 个页面全部 200`;
+  });
+
+  await check("全国城市数据中心包含真实概览与深圳行", async () => {
+    const r = await req("/cities", { raw: true });
+    must(r.status === 200, `status=${r.status}`);
+    must(r.text.includes("全国城市数据中心"), "缺少页面标题");
+    must(r.text.includes("深圳市"), "缺少深圳市行");
+    must(r.text.includes("行政区划代码") || r.text.includes("adcode"), "缺少行政区划代码列");
+    return "概览与城市列表已渲染";
+  });
+
+  await check("切到成都后页面显示成都，且 SSR 中无深圳候选残留", async () => {
+    jar.set("cm_city", "510100");
+    const r = await req("/site-selection", { raw: true });
+    must(r.status === 200, `status=${r.status}`);
+    must(r.text.includes("成都"), "页面未显示成都");
+    must(!r.text.includes("候选C1 · 高新园地铁站片区"), "SSR 中残留深圳候选数据");
+    must(!r.text.includes("深圳湾科技生态园"), "SSR 中残留深圳 POI 数据");
+    // 地图中心必须来自行政区划表（成都 104.066301 / 30.572961），而不是硬编码深圳
+    must(r.text.includes("104.066301"), "地图中心未使用成都市真实中心经度");
+    must(r.text.includes("30.572961"), "地图中心未使用成都市真实中心纬度");
+    const d = await req("/dashboard", { raw: true });
+    must(d.text.includes("尚未建立数据"), "缺少无数据空态提示");
+    must(d.text.includes("成都"), "总览页未显示成都");
+    return "成都页面无深圳残留，地图中心=成都行政区划中心，空态已提示";
+  });
+
+  await check("无效城市 Cookie → 回退到明确可用状态（页面不 500）", async () => {
+    jar.set("cm_city", "999999");
+    const r = await req("/dashboard", { raw: true });
+    must(r.status === 200, `status=${r.status}（应回退而非 500）`);
+    must(r.text.includes("城市已回退"), "缺少回退提示");
+    must(r.text.includes("深圳市"), "未回退到默认城市");
+    jar.set("cm_city", "440300");
+    return "无效 999999 已回退并提示";
+  });
+
+  await check("AI Agent 拒绝跨城市任务（必须先切换城市）", async () => {
+    jar.set("cm_city", "440300");
+    const res = await fetch(`${BASE}/api/agent/chat`, {
+      method: "POST",
+      headers: { Cookie: cookieHeader(), "Content-Type": "application/json" },
+      body: JSON.stringify({ input: "帮我分析成都高新区的充电站选址", withAiInterpretation: false }),
+    });
+    const text = await res.text();
+    must(res.status === 200, `status=${res.status}`);
+    must(text.includes("请先在顶栏切换"), `未拒绝跨城任务：${text.slice(0, 240)}`);
+    must(text.includes("成都"), "错误信息未指出目标城市");
+    return "跨城任务被拒绝并给出切换指引";
+  });
+
+  console.log("\n[10] 登出撤销（API 与 SSR 一致）");
   await check("登出后 API 401", async () => {
     const out = await req("/api/auth/logout", { method: "POST" });
     must(out.status === 200, `status=${out.status}`);
@@ -339,7 +401,7 @@ async function main() {
     return "页面与 API 判定一致";
   });
 
-  console.log("\n[10] 登录限流（伪造 X-Forwarded-For 无效）");
+  console.log("\n[11] 登录限流（伪造 X-Forwarded-For 无效）");
   await check("换不同 X-Forwarded-For 仍触发 429", async () => {
     let last = 0;
     for (let i = 0; i < 8; i += 1) {

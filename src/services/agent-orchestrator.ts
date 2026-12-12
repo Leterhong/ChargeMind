@@ -4,6 +4,7 @@ import { chatWithUserModel } from "@/services/model-client";
 import { haversineM } from "@/services/scoring";
 import { MODEL_VERSION } from "@/services/decision-engine";
 import { CITIES } from "@/config/cities";
+import { MUNICIPALITY_ADCODES, resolveCity } from "@/lib/city";
 import { logger } from "@/lib/logger";
 
 /**
@@ -41,12 +42,39 @@ interface TaskContext {
   scoreRanking: Array<{ candidateId: string; name: string; total: number; evaluableWeight: number; rank: number }> | null;
 }
 
-/** 确定性任务理解：从自然语言提取城市与区域关键词（不依赖模型）。 */
-export function parseTask(input: string): { cityKey: string; cityName: string; areaKeyword: string } {
-  const city = CITIES.find((c) => input.includes(c.name)) ?? CITIES[0]!;
+/**
+ * 确定性任务理解：从自然语言提取区域关键词（不依赖模型）。
+ *
+ * V2.3：城市不再来自硬编码 3 城，而是「当前城市上下文 + 行政区划表」：
+ * - 默认使用当前城市（Cookie `cm_city`），保证 Agent 与页面看到同一个城市；
+ * - 若用户显式点名其他城市，直接拒绝并提示先切换城市（不允许"页面成都、分析深圳"）；
+ * - 城市名匹配来自 `AdministrativeRegion`（覆盖全国 389 个可选城市）。
+ */
+export async function parseTask(input: string, currentCityAdcode: string): Promise<{ cityKey: string; cityName: string; areaKeyword: string }> {
+  const current = await resolveCity(currentCityAdcode);
+  if (!current) throw new Error(`当前城市（${currentCityAdcode}）不存在或未启用，请先在顶栏重新选择城市`);
+
+  const rows = await prisma.administrativeRegion.findMany({
+    where: { enabled: true, OR: [{ level: "city" }, { adcode: { in: [...MUNICIPALITY_ADCODES] } }] },
+    select: { adcode: true, name: true, shortName: true, level: true, parentAdcode: true },
+  });
+  const named = rows
+    .map((r) => ({ ...r, key: (r.shortName ?? r.name).replace(/市$/, "") }))
+    .filter((r) => r.key.length >= 2 && input.includes(r.key))
+    // 长名优先（"吉林市" vs "吉林"），避免歧义
+    .sort((a, b) => b.key.length - a.key.length)[0];
+
+  if (named) {
+    const namedCity = await resolveCity(named.adcode);
+    if (namedCity && namedCity.adcode !== current.adcode) {
+      throw new Error(`当前城市为「${current.name}」，本次任务提到的是「${namedCity.name}」。请先在顶栏切换到${namedCity.name}后再发起分析，避免跨城市混用数据`);
+    }
+  }
+
+  const removeName = named?.key ?? current.shortName.replace(/市$/, "");
   let rest = input;
-  const ci = rest.indexOf(city.name);
-  if (ci >= 0) rest = rest.slice(ci + city.name.length);
+  const ci = rest.indexOf(removeName);
+  if (ci >= 0) rest = rest.slice(ci + removeName.length);
   rest = rest.replace(/^(市)?/, "");
   const stopWords = ["是否", "适合", "分析", "帮我", "推荐", "建设", "新建", "布局", "充电", "评估", "考察", "位置", "的", "。", "，", "？", "?"];
   let area = rest;
@@ -55,13 +83,18 @@ export function parseTask(input: string): { cityKey: string; cityName: string; a
     if (idx > 0) area = area.slice(0, idx);
   }
   area = area.trim().slice(0, 30);
-  if (!area) area = city.focusArea?.name.replace("（示意）", "") ?? `${city.name}中心`;
-  return { cityKey: city.adcode, cityName: city.name, areaKeyword: area };
+  if (!area) {
+    const demo = CITIES.find((c) => c.adcode === current.adcode);
+    area = demo?.focusArea?.name.replace("（示意）", "") ?? `${current.shortName ?? current.name}中心`;
+  }
+  return { cityKey: current.adcode, cityName: current.name, areaKeyword: area };
 }
 
 export interface RunOptions {
   sessionId: string;
   input: string;
+  /** 当前城市（Cookie cm_city 解析结果），Agent 默认在该城市内分析 */
+  currentCityAdcode: string;
   modelConfigId?: string | null;
   withAiInterpretation: boolean;
   emit: (e: AgentEvent) => void;
@@ -120,7 +153,7 @@ export async function runAgent(opts: RunOptions): Promise<void> {
   try {
     // 步骤1：理解任务
     nextStep();
-    const task = parseTask(input);
+    const task = await parseTask(input, opts.currentCityAdcode);
     ctx.cityKey = task.cityKey; ctx.cityName = task.cityName; ctx.areaKeyword = task.areaKeyword;
     emit({ type: "message", text: `任务理解：城市=${task.cityName}，区域=${task.areaKeyword}。目标：评估充电设施建设适宜性并推荐候选位置。` });
     step("done");
@@ -141,17 +174,28 @@ export async function runAgent(opts: RunOptions): Promise<void> {
     } else {
       // 降级：库内匹配或城市已验证焦点区（如实标注，不编造坐标）
       const dbMatch = await prisma.poi.findFirst({ where: { name: { contains: task.areaKeyword }, cityKey: task.cityKey } });
-      const city = CITIES.find((c) => c.key === task.cityKey || c.adcode === task.cityKey) ?? CITIES[0]!;
+      const demoCity = CITIES.find((c) => c.adcode === task.cityKey);
+      const cityInfo = await resolveCity(task.cityKey);
       if (dbMatch) {
         ctx.anchor = { id: dbMatch.id, name: dbMatch.name, lng: dbMatch.lng, lat: dbMatch.lat };
         emit({ type: "message", text: `搜索不可用，降级使用库内真实锚点「${dbMatch.name}」（阶段0核对样本）。` });
         ctx.sources.add("db_sample:anchor");
-      } else if (city.focusArea?.verified) {
-        ctx.anchor = { id: `focus-${city.key}`, name: city.focusArea.name, lng: city.focusArea.center[0], lat: city.focusArea.center[1] };
-        emit({ type: "message", text: `搜索不可用，使用已验证焦点区「${city.focusArea.name}」（阶段0真实定位）。` });
+      } else if (demoCity?.focusArea?.verified) {
+        ctx.anchor = { id: `focus-${demoCity.key}`, name: demoCity.focusArea.name, lng: demoCity.focusArea.center[0], lat: demoCity.focusArea.center[1] };
+        emit({ type: "message", text: `搜索不可用，使用已验证焦点区「${demoCity.focusArea.name}」（阶段0真实定位）。` });
         ctx.sources.add("stage0_verified:focus_area");
+      } else if (cityInfo?.center) {
+        // 全国其他城市：用行政区划中心点降级（真实坐标，但只是城市级精度，明确标注）
+        ctx.anchor = {
+          id: `city-center-${cityInfo.adcode}`,
+          name: `${cityInfo.name}中心（行政区划中心点）`,
+          lng: cityInfo.center[0],
+          lat: cityInfo.center[1],
+        };
+        emit({ type: "message", text: `搜索不可用，降级使用「${cityInfo.name}」行政区划中心点作为锚点（城市级精度，非具体片区，结论需谨慎；建议配置 Web 服务 Key 或输入更具体区域）。` });
+        ctx.sources.add("amap_district:city_center");
       } else {
-        emit({ type: "message", text: `无法定位区域锚点：搜索失败且库内无匹配、城市焦点区未验证。任务终止（不猜测坐标）。失败原因：${ctx.toolFailures.join("；")}` });
+        emit({ type: "message", text: `无法定位区域锚点：搜索失败且库内无匹配、区划无中心点。任务终止（不猜测坐标）。失败原因：${ctx.toolFailures.join("；")}` });
         step("failed");
         emit({ type: "conclusion", conclusion: { text: "无法完成分析：区域锚点定位失败。请配置 Web 服务 Key 或换用已验证区域（如深圳南山科技园）。", confidence: "low", confidenceReason: "锚点定位失败，无数据支撑", evidence: [], recommended: [] } });
         emit({ type: "done" });

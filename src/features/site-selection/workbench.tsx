@@ -92,6 +92,9 @@ interface Props {
   webserviceConfigured: boolean;
   cityKey: string;
   cityName: string;
+  /** 城市中心与默认缩放（来自行政区划表；V2.3 起支持全国任一城市，不再读硬编码 3 城） */
+  cityCenter: [number, number] | null;
+  cityZoom: number;
   cityStatus: { hasData: boolean; missing: string[]; poiCount: number; candidateCount: number; chargingStationCount: number; centerVerified: boolean };
 }
 
@@ -135,9 +138,17 @@ export function SelectionWorkbench({
   webserviceConfigured,
   cityKey,
   cityName,
+  cityCenter,
+  cityZoom,
   cityStatus,
 }: Props) {
-  const city = CITIES.find((c) => c.key === cityKey || c.adcode === cityKey) ?? CITIES[0]!;
+  // 中心/缩放优先用服务端行政区划表给出的真实坐标与层级缩放；
+  // CITIES 只保留"阶段0已验证焦点区"这一演示增强，未命中时不再回落到深圳。
+  const demo = CITIES.find((c) => c.adcode === cityKey);
+  const center: [number, number] = cityCenter ?? demo?.center ?? [113.9535, 22.5355];
+  const zoom = cityZoom || demo?.zoom || 11;
+  const focusAreaName = demo?.focusArea?.name ?? `${cityName}中心`;
+  const focusAreaCenter: [number, number] = demo?.focusArea?.center ?? center;
   const [pois, setPois] = useState(initialPois);
   const [candidates, setCandidates] = useState(initialCandidates);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -182,9 +193,9 @@ export function SelectionWorkbench({
     setSearchResults([]);
     setSearchKw("");
     clearRoute();
-    setFocus({ lng: city.center[0], lat: city.center[1], token: Date.now() });
+    setFocus({ lng: center[0], lat: center[1], token: Date.now() });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cityKey, city.center[0], city.center[1]]);
+  }, [cityKey, center[0], center[1]]);
 
   // 初始化 JSAPI 插件（城市变化时重建 PlaceSearch，避免继续用旧城市检索 —— M3）
   useEffect(() => {
@@ -195,7 +206,7 @@ export function SelectionWorkbench({
       .then((AMap) => {
         if (cancelled) return;
         if (AMap.PlaceSearch) {
-          placeSearchRef.current = new AMap.PlaceSearch({ city: city.name, citylimit: true, pageSize: 10, pageIndex: 1, extensions: "base" });
+          placeSearchRef.current = new AMap.PlaceSearch({ city: cityName, citylimit: true, pageSize: 10, pageIndex: 1, extensions: "base" });
         }
         if (AMap.Driving) {
           drivingRef.current = new AMap.Driving({ policy: 0, extensions: "base" });
@@ -205,7 +216,7 @@ export function SelectionWorkbench({
     return () => {
       cancelled = true;
     };
-  }, [mapConfigured, jsapiKey, securityCode, city.name]);
+  }, [mapConfigured, jsapiKey, securityCode, cityName]);
 
   // ===== 搜索：服务端优先，JSAPI 兜底；带竞态保护 =====
   async function runSearch() {
@@ -217,7 +228,7 @@ export function SelectionWorkbench({
     setSearchResults([]); // 新搜索先清旧结果（M2）
     try {
       if (webserviceConfigured) {
-        const r = await api.post<{ count: number; pois: SearchHit[] }>("/api/spatial/search", { keywords: kw, city: city.name });
+        const r = await api.post<{ count: number; pois: SearchHit[] }>("/api/spatial/search", { keywords: kw, city: cityName });
         if (seq !== searchSeqRef.current) return; // 已有更新的搜索，丢弃本次结果
         setSearchResults(r.pois);
         flash("ok", `服务端检索返回 ${r.count} 条（真实数据；点击可在地图定位）`);
@@ -307,7 +318,7 @@ export function SelectionWorkbench({
   async function loadCoverage() {
     setBusy("coverage");
     try {
-      const c = city.focusArea?.center ?? city.center;
+      const c = focusAreaCenter;
       const r = await api.get<CoverageResult>(`/api/spatial/coverage?lng=${c[0]}&lat=${c[1]}&radii=500,1000,3000`);
       setCoverage(r);
       setShowCoverage(true);
@@ -378,7 +389,7 @@ export function SelectionWorkbench({
     setBusy("create");
     try {
       const c = await api.post<CandidateDto & { duplicated?: boolean; message?: string }>("/api/candidates", {
-        name: `选点候选（${city.name}）`,
+        name: `选点候选（${cityName}）`,
         lng: picked.lng,
         lat: picked.lat,
         note: "地图选点创建",
@@ -479,8 +490,8 @@ export function SelectionWorkbench({
       <div className="min-h-[320px] flex-1 p-4 lg:min-h-0">
         <AmapView
           layers={layers}
-          center={city.center}
-          zoom={city.zoom}
+          center={center}
+          zoom={zoom}
           selectedId={selectedId ?? (picked ? "picked-point" : null)}
           analysisCircle={analysisCircle}
           coverageCells={coverageCells}
@@ -573,7 +584,7 @@ export function SelectionWorkbench({
             )}
             {busy === "nearby" && <Loading label={`${POI_CATEGORIES.length} 类设施真实取数中`} />}
             <Button size="sm" variant="outline" onClick={() => void loadCoverage()} disabled={busy === "coverage"}>
-              <MapPin size={13} /> 覆盖与盲区分析（{city.focusArea?.name ?? cityName}）
+              <MapPin size={13} /> 覆盖与盲区分析（{focusAreaName}）
             </Button>
 
             {coverage && (

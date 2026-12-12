@@ -11,7 +11,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { logger } from "@/lib/logger";
 import { buildReportContent } from "@/services/report";
-import { cityFromCoords, DEFAULT_CITY_ADCODE } from "@/lib/city";
+import { cityFromCoords } from "@/lib/city";
 
 /**
  * Agent 工具注册表：8 个工具全部为真实实现，直接复用服务层与确定性引擎。
@@ -360,15 +360,23 @@ const reportGenerate = {
   description: "由库内真实评分与证据链生成结构化决策报告并落库（正文不含 AI 生成内容）。",
   schema: z.object({ title: z.string().min(1).max(120), candidateId: z.string().optional(), cityKey: z.string().max(40).optional() }),
   execute: async (args: { title: string; candidateId?: string; cityKey?: string }): Promise<ToolResult> => {
+    // 城市必须来自候选点或显式入参：不允许在缺省时默认归入深圳（会把别城报告标成深圳）
+    let cityKey = args.cityKey;
+    if (!cityKey && args.candidateId) {
+      const c = await prisma.candidate.findUnique({ where: { id: args.candidateId }, select: { cityKey: true } });
+      if (c) cityKey = c.cityKey;
+    }
+    if (!cityKey) throw new Error("生成决策报告需要 cityKey 或 candidateId（禁止默认归入某个城市）");
     const content = await buildReportContent({
       title: args.title,
       candidateId: args.candidateId,
-      cityKey: args.cityKey ?? DEFAULT_CITY_ADCODE,
+      cityKey,
     });
     const report = await prisma.report.create({
       data: {
         title: args.title,
         candidateId: args.candidateId ?? null,
+        cityKey,
         content: JSON.parse(JSON.stringify(content)) as object,
       },
     });

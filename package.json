@@ -12,6 +12,13 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
+    "db:seed:regions": "tsx prisma/seed-regions.ts",
+    "verify:regions": "tsx scripts/verify-v23-region.ts",
+    "verify:datasets": "tsx scripts/verify-v23-dataset.ts",
+    "verify:migration": "tsx scripts/verify-v23-migration.ts",
+    "verify:collect": "tsx scripts/verify-v23-collect.ts",
+    "test:unit": "tsx scripts/unit-tests.ts",
+    "test:e2e": "node scripts/e2e-tests.mjs",
     "db:studio": "prisma studio"
   },
   "prisma": {

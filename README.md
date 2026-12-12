@@ -1,15 +1,19 @@
 # ChargeMind
 
-城市新能源汽车充电设施智能选址与运营决策平台。
+全国城市级新能源基础设施智能选址与空间决策平台。
 
-**V2.1 定位**：从"比赛开发版本"升级为"真实可运行、数据可信、计算可解释、Agent 能实际执行任务、具备完整决策证据链"的平台。
+**V2.3 定位**：在 V2.2（真实取数 + 城市隔离 + 可信评分）基础上，建成**全国城市基础设施**——
+全国行政区划体系、全局城市选择器、全国城市地图与真实边界、城市独立数据集、城市数据采集与全国城市数据中心。
 
 技术栈：Next.js 15 App Router · React 19 · TypeScript Strict · Tailwind CSS · Radix UI · Zustand · Prisma · PostgreSQL 16 · ECharts · 高德 JSAPI 2.0 + Web 服务 API。
 
+- 城市体系：**3638 条真实行政区划**（国 1 / 省 34 / 市 390 / 区县 3213），6 位 adcode 为唯一标识；可选城市 **389**（385 地级市 + 4 直辖市）
 - 评分模型：`six_dim_v2`（确定性六维，权重强制归一，缺失不默认满分；**权重/数据完整度/可评估比例/可信度四者分离**）
-- Agent：11 步真实工具链，需求锚点与候选位置分离，可达性用驾车实测
+- Agent：11 步真实工具链，需求锚点与候选位置分离，可达性用驾车实测；**分析城市锁定当前城市**，跨城任务直接拒绝
 - 数据来源：`amap_webservice` / `amap_cache` / `db_sample` / `user_input`，与查询状态（success/empty/failed/not_queried/cached）**分开表示**
-- 城市隔离：POI / 候选 / 覆盖 / 盲区 / 情景 / 报告全部按城市过滤，跨城计算直接拒绝
+- 城市隔离：POI / 候选 / 覆盖 / 盲区 / 情景 / 报告 / 采集全部按城市 adcode 过滤，跨城计算直接拒绝
+- 城市数据集：每城独立 `CityDataset`（`@@unique(cityAdcode, businessType)`），状态机 + 完整度 + 分类/来源统计
+- 采集：DB 任务表 + 网格×类别分片 + 断点续跑 + 失败明细 + 重试/取消（不引入队列中间件）
 - 安全：HMAC 会话 + 双防线鉴权 + SSRF 四关卡 + 密钥加密 + 审计留痕
 
 ## 快速开始
@@ -63,9 +67,12 @@ cp .env.example .env
 ### 4. 初始化数据库
 
 ```bash
-npx prisma migrate deploy    # 生产；开发可用 npx prisma migrate dev
-npm run db:seed              # 阶段0真实样本（7 POI / 2 候选 / 评分与供给快照）
+npx prisma migrate deploy     # 生产；0001→0006 全部应用（含 V2.3 城市体系）
+npm run db:seed               # 阶段0真实样本（7 POI / 2 候选 / 评分与供给快照）
+npm run db:seed:regions       # 全国行政区划（1 次高德调用，3638 条，幂等）
 ```
+
+> `seed-regions` 需要 `AMAP_WEBSERVICE_KEY`（「Web服务」类型）。Docker 首次启动会自动执行。
 
 ### 5. 启动
 
@@ -81,18 +88,25 @@ npm run dev                       # http://localhost:3000
 ```bash
 npm run typecheck                                    # TS 严格检查（0 错误）
 curl -o /dev/null -w '%{http_code}\n' localhost:3000/api/health   # 200
-npx tsx scripts/unit-tests.ts                        # 单元测试（期望 26/26）
-ADMIN_PASSWORD=*** AMAP_BASE=http://127.0.0.1:3000 node scripts/e2e-tests.mjs  # 端到端（期望 33/33）
+npm run test:unit                                    # 单元测试（26/26）
+npm run verify:regions                               # 行政区划（24/24，含真实边界）
+npm run verify:datasets                              # 城市数据集（10/10）
+npm run verify:migration                             # 迁移统计与异常清单
+npm run verify:collect                               # 真实采集（消耗高德配额）
+ADMIN_PASSWORD=*** AMAP_BASE=http://127.0.0.1:3000 npm run test:e2e   # 端到端（37/37）
 ```
 
-端到端含城市隔离、SSRF、限流抗伪造、登出后 SSR 拦截等用例；限流为进程内实现，重跑前重启进程。
+端到端覆盖城市隔离、无效城市回退、多页面城市上下文、跨城 Agent 拒绝、SSRF、限流抗伪造、登出后 SSR 拦截等；
+限流为进程内实现，重跑前重启进程。
 
 ## 功能模块
 
 | 路由 | 模块 | 说明 |
 |---|---|---|
 | `/login` | 登录 | 管理员认证（限流 5 次/10 分钟） |
-| `/dashboard` | 总览 | 库内指标、供给快照图表、配置与健康状态 |
+| `/dashboard` | 总览 | 库内指标、供给快照图表、配置与健康状态（按当前城市） |
+| `/cities` | **全国城市** | 全国概览（覆盖/已建数据集/采集中/失败/POI 总量）、城市列表（省份/状态/完整度/搜索/排序）、行政区划地图 |
+| `/cities/[adcode]` | **城市详情** | 面包屑、真实边界、数据集状态与完整度、分类与来源统计、遗留类别、采集任务、数据受限提示 |
 | `/site-selection` | 智能选址 | 地图工作台：搜索地址与定位、**真实路线绘制**、三档盲区、候选去重与评估状态 |
 | `/business-analysis` | 商圈分析 | 需求锚点结构与 1km 供给快照 |
 | `/competitor-analysis` | 竞争分析 | 候选×竞品距离矩阵（**仅本城**）+ 多半径覆盖盲区识别 |
@@ -100,6 +114,21 @@ ADMIN_PASSWORD=*** AMAP_BASE=http://127.0.0.1:3000 node scripts/e2e-tests.mjs  #
 | `/ai-agent` | AI 助手 | 11 步真实工具链 + 可选 AI 解读（用户配置模型） |
 | `/decision-reports` | 决策报告 | 证据链驱动的结构化报告，可导出 HTML / 打印 PDF |
 | `/settings` | 设置 | 模型配置、**高德 JSAPI 运行时配置**、调用日志、健康与合规 |
+
+## 全国城市体系（V2.3）
+
+| 能力 | 实现 | 真实口径 |
+|---|---|---|
+| 行政区划 | `AdministrativeRegion`（3638 条）+ `RegionBoundary` 独立存边界 | 高德 `config/district` 一次全量；直筒子市/直辖市拆分单元/港澳台受限均已处置 |
+| 城市选择器 | `CitySelector`（顶栏全局唯一入口） | 省→市→区级联、名称/拼音/首字母/adcode 搜索、最近使用、收藏、当前城市 |
+| 城市上下文 | Cookie `cm_city` = 6 位市级 adcode | 页面/接口/地图同一来源；非法或已失效的码回退到默认城市并**明示原因**，不静默换城 |
+| 全国地图 | `RegionMap` + `/api/regions/boundary` | 只绘制省/市/区县真实边界（不画国界）；按层级懒加载，避免一次加载全国区县 |
+| 城市数据集 | `CityDataset` + `computeDatasetStats` | 每城独立统计 POI/候选/分类/来源/完整度/缺失类别；完整度只按注册表 10 类计算 |
+| 城市采集 | `CollectionTask` + 进程内 runner | 2500m 网格 × 类别分片、断点续跑、心跳恢复、失败明细、重试/取消、幂等 upsert |
+| 空间分析留痕 | `AnalysisRun` | 记录 cityAdcode + datasetVersion + 参数 + 摘要，回答"这次分析用的哪城哪版数据" |
+
+状态机：`not_started → collecting → partial | completed | failed`；采集任务
+`queued → running → succeeded | partial | failed | interrupted | cancelled`。
 
 ## 核心能力要点
 
@@ -134,18 +163,21 @@ ADMIN_PASSWORD=*** AMAP_BASE=http://127.0.0.1:3000 node scripts/e2e-tests.mjs  #
 
 ```
 src/
-  app/            # App Router 页面与 API Routes（含 login / api/auth）
-  components/     # ui / layout / map / charts
-  features/       # 业务模块客户端组件（含 coverage 盲区面板、scenario 矩阵）
+  app/            # App Router 页面与 API Routes（含 login / cities / api/{regions,city,collect}）
+  components/     # ui / layout（含全局 city-selector）/ map（amap-view + region-map）/ charts
+  features/       # 业务模块客户端组件（cities / regions / coverage / scenario 等）
   lib/            # env / logger / errors / crypto / prisma / auth / auth-token
+                  # city（adcode 权威解析）/ city-context（Cookie 当前城市）
                   # ssrf-guard / rate-limit / http-client（出站 IPv4 钉住）/ api-client
-  services/       # amap-poi（取数缓存）/ amap-webservice / spatial-analysis
+  services/       # region（区划查询/边界）/ amap-district / city-dataset / collection
+                  # amap-poi（取数缓存）/ spatial-analysis（含 AnalysisRun 留痕）
                   # decision-engine（six_dim_v2）/ scenario / evidence / report
                   # agent-tools / agent-orchestrator / model-client
   stores/         # Zustand
-  config/         # 导航、城市、POI 十类注册表
-prisma/           # schema / migrations（0001 基线 + 0002 安全）/ seed
-scripts/          # unit-tests.ts / e2e-tests.mjs
+  config/         # 导航、默认城市常量、POI 十类注册表
+prisma/           # schema / migrations（0001 基线 → 0006 采集游标）
+                  # seed.ts（阶段0样本）/ seed-regions.ts（全国区划）/ region-count.ts
+scripts/          # unit-tests.ts / e2e-tests.mjs / verify-v23-*.ts（四套验收脚本）
 docs/             # 交付文档（见下）
 ```
 
@@ -153,7 +185,14 @@ docs/             # 交付文档（见下）
 
 | 文档 | 内容 |
 |---|---|
-| [docs/v22-audit.md](docs/v22-audit.md) | **V2.2 审计报告**（34 项问题、文件矩阵、实施顺序） |
+| [docs/v23-acceptance-report.md](docs/v23-acceptance-report.md) | **V2.3 验收报告**（10 项验收逐条证据 + 已开发/未验证/未开发/受第三方限制 四分类） |
+| [docs/v23-audit.md](docs/v23-audit.md) | **V2.3 审计报告**（现状、区划接口实测、5 张新表设计、修改清单、风险清单） |
+| [docs/v23-step2-regions.md](docs/v23-step2-regions.md) | **全国行政区划**（数据源、模型、导入机制、数据怪癖、24 项验证） |
+| [docs/v23-api-changes.md](docs/v23-api-changes.md) | **V2.3 API 说明**（区划/边界/城市数据集/采集任务/页面路由 + 行为变更） |
+| [docs/v23-deploy.md](docs/v23-deploy.md) | **V2.3 部署与升级**（迁移、区划导入、验收命令、回滚、限制） |
+| [docs/v23-changeset.md](docs/v23-changeset.md) | **V2.3 变更记录**（按阶段列出代码/模型/测试） |
+| [docs/v23-test-report.md](docs/v23-test-report.md) | **V2.3 测试报告**（真实执行结果与未自动化项） |
+| [docs/v22-audit.md](docs/v22-audit.md) | V2.2 审计报告（34 项问题、文件矩阵、实施顺序） |
 | [docs/v22-security-fixes.md](docs/v22-security-fixes.md) | **V2.2 安全修复**（认证失败关闭 / IP 抗伪造 / 生产闸门） |
 | [docs/v22-city-isolation.md](docs/v22-city-isolation.md) | **V2.2 城市隔离**（迁移、上下文、22 处查询、空态） |
 | [docs/v22-scoring-and-completeness.md](docs/v22-scoring-and-completeness.md) | **V2.2 评分与数据完整度**（部分失败不补零、四概念分离） |
@@ -189,5 +228,9 @@ docs/             # 交付文档（见下）
 - 若无 IPv6 出口，出站请求必须走 `http-client`（不要改回 `fetch`）；
 - 限流为进程内实现，多副本部署前需替换；
 - 纯 HTTP 部署需 `ALLOW_INSECURE_DEFAULTS=true`（生产闸门会如实报告未满足项），对外请前置 TLS；
-- 城市注册表仅含深圳/成都/杭州，新增城市需同步 `config/cities.ts` 与 `lib/city.ts` 的 adcode 前缀表；
+- 城市注册表：全国 3638 条区划由 `seed-regions` 导入；新增/调整城市**不需要改代码**，只需重跑导入脚本（幂等，失效码只置 `deprecatedAt` 不删除）；
+- 港澳台：已入库但 `dataConfidence=partial`，可浏览区划/边界，不参与正式分析、不允许发起采集；
+- 采集 runner 为进程内实现（单副本），多副本部署前需拆独立 worker；
+- 高德配额：实测受限账号连续采集会触发 `10045`，失败单元会如实记录原因，需分批或提升配额；
+- 边界按需拉取并缓存，省级边界单条约 0.5 MB，首次浏览有 1–3 s 延迟；
 - 搜索结果"加入图层"与候选创建只允许落在当前城市。

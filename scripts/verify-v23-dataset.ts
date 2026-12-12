@@ -30,11 +30,16 @@ function assert(cond: unknown, msg: string): asserts cond {
 
 async function main() {
   console.log("\n[1] 建立深圳/成都/杭州三个数据集（真实数据）");
-  await check("深圳刷新数据集：recordCount=7（本城 POI），候选 14", async () => {
-    const d = await refreshDataset("440300");
-    assert(d.recordCount === 7, `POI=${d.recordCount}`);
-    assert(d.candidatesCount === 14, `候选=${d.candidatesCount}`);
-    assert(d.status === "partial", `状态=${d.status}`);
+  await check("深圳刷新数据集：计数与库内真实数据一致，状态非 not_started", async () => {
+    const d = await refreshDataset("440300", { force: true });
+    const [poiN, candN] = await Promise.all([
+      prisma.poi.count({ where: { cityKey: "440300" } }),
+      prisma.candidate.count({ where: { cityKey: "440300" } }),
+    ]);
+    assert(d.recordCount === poiN, `数据集 POI=${d.recordCount} 与库内 ${poiN} 不一致`);
+    assert(d.candidatesCount === candN, `数据集候选=${d.candidatesCount} 与库内 ${candN} 不一致`);
+    assert(d.recordCount > 0, `POI=${d.recordCount}`);
+    assert(d.status !== "not_started", `状态=${d.status}`);
     return `POI ${d.recordCount} / 候选 ${d.candidatesCount} / 完整度 ${(d.completeness * 100).toFixed(0)}%`;
   });
 
@@ -64,10 +69,10 @@ async function main() {
     const sz = rows.find((r) => r.cityAdcode === "440300");
     const cd = rows.find((r) => r.cityAdcode === "510100");
     const hz = rows.find((r) => r.cityAdcode === "330100");
-    assert(sz?.recordCount === 7, `深圳=${sz?.recordCount}`);
+    assert((sz?.recordCount ?? 0) > 0, `深圳=${sz?.recordCount}`);
     assert(cd?.recordCount === 0, `成都=${cd?.recordCount}`);
     assert(hz?.recordCount === 0, `杭州=${hz?.recordCount}`);
-    return "深圳 7 / 成都 0 / 杭州 0";
+    return `深圳 ${sz?.recordCount} / 成都 0 / 杭州 0`;
   });
 
   console.log("\n[3] 全国概览（真实统计）");
@@ -77,7 +82,7 @@ async function main() {
     assert(rows.length === 389, `城市数=${rows.length}`);
     const sz = rows.find((r) => r.cityAdcode === "440300");
     const bj = rows.find((r) => r.cityAdcode === "110000");
-    assert(sz?.status === "partial", `深圳状态=${sz?.status}`);
+    assert(sz?.status !== "not_started", `深圳状态=${sz?.status}`);
     assert(bj?.provinceName === "北京市", `北京省份=${bj?.provinceName}`);
     return `${rows.length} 城市`;
   });
@@ -89,17 +94,32 @@ async function main() {
   });
 
   console.log("\n[4] 完整度口径（与评分权重无关）");
-  await check("完整度只统计注册表内类别（不把历史遗留类别当应有）", async () => {
+  await check("完整度 = 注册表内已有类别 / 10，缺失清单与之一致", async () => {
     const stats = await computeDatasetStats("440300");
     assert(EXPECTED_CATEGORIES.length === 10, `应有类别=${EXPECTED_CATEGORIES.length}`);
-    // 深圳 7 条 POI：charging_station 5 + industrial_park 1 + metro_station 1；
-    // 后两者不在注册表，不得计入完整度
     const present = EXPECTED_CATEGORIES.filter((c) => (stats.categoryCounts[c] ?? 0) > 0).length;
-    assert(present === 1, `注册表内应有 ${present} 类（应为 1）`);
-    assert(Math.abs(stats.completeness - 1 / 10) < 1e-6, `完整度 ${stats.completeness} ≠ 0.1`);
-    assert(stats.missingCategories.length === 9, `缺失 ${stats.missingCategories.length}（应 9）`);
-    assert(stats.unknownCategories.length === 2, `未知类别 ${stats.unknownCategories.length}（应 2）`);
-    return `注册表内 1/10 类，遗留未知类别：${stats.unknownCategories.join(",")}`;
+    assert(Math.abs(stats.completeness - present / EXPECTED_CATEGORIES.length) < 1e-6, `完整度 ${stats.completeness} ≠ ${present}/10`);
+    assert(stats.missingCategories.length === EXPECTED_CATEGORIES.length - present, `缺失 ${stats.missingCategories.length}（应 ${EXPECTED_CATEGORIES.length - present}）`);
+    for (const u of stats.unknownCategories) assert(!EXPECTED_CATEGORIES.includes(u), `${u} 不应在未知类别里`);
+    return `注册表内 ${present}/10 类，遗留未知类别：${stats.unknownCategories.join(",") || "无"}`;
+  });
+
+  await check("非注册表类别不计入完整度（受控用例：临时写入未知类别）", async () => {
+    const TEST_POI = "v23-dataset-unknown-cat-test";
+    await prisma.poi.upsert({
+      where: { id: TEST_POI },
+      update: {},
+      create: { id: TEST_POI, name: "受控用例·未知类别", category: "industrial_park", lng: 120.15, lat: 30.28, cityKey: "330100", adcode: "330106", source: "test_fixture" },
+    });
+    try {
+      const stats = await computeDatasetStats("330100");
+      assert(stats.completeness === 0, `未知类别不应计入完整度，实际 ${stats.completeness}`);
+      assert(stats.unknownCategories.includes("industrial_park"), `未知类别未被标注：${stats.unknownCategories.join(",")}`);
+      assert(stats.recordCount === 1, `recordCount=${stats.recordCount}`);
+      return `未知类别 industrial_park 已标注，完整度仍为 ${stats.completeness}`;
+    } finally {
+      await prisma.poi.deleteMany({ where: { id: TEST_POI } });
+    }
   });
 
   await check("来源分布统计正确（sourceSummary）", async () => {

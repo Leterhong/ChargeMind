@@ -74,10 +74,10 @@ function statusFromStats(stats: Awaited<ReturnType<typeof computeDatasetStats>>)
 
 /**
  * 重算并落库某城市数据集。
- * - `collecting` / `failed` 由采集任务维护，此处不覆盖（避免把进行中的任务误判成 partial）；
- * - 其余状态按数据事实推导。
+ * - 默认保留 `collecting` / `failed`（由采集任务维护，避免把进行中的任务误判成 partial）；
+ * - `force=true`（采集任务结束时）按数据事实重算状态，不保留 collecting。
  */
-export async function refreshDataset(cityAdcode: string): Promise<DatasetStats> {
+export async function refreshDataset(cityAdcode: string, opts?: { force?: boolean; forceStatus?: DatasetStatus }): Promise<DatasetStats> {
   const stats = await computeDatasetStats(cityAdcode);
   const derivedStatus = statusFromStats(stats);
 
@@ -85,8 +85,17 @@ export async function refreshDataset(cityAdcode: string): Promise<DatasetStats> 
     where: { cityAdcode_businessType: { cityAdcode, businessType: DATASET_BUSINESS_TYPE } },
     select: { status: true },
   });
-  const status: DatasetStatus =
-    existing?.status === "collecting" || existing?.status === "failed" ? (existing.status as DatasetStatus) : derivedStatus;
+
+  let status: DatasetStatus;
+  if (opts?.forceStatus) {
+    status = opts.forceStatus;
+  } else if (opts?.force) {
+    status = derivedStatus;
+  } else if (existing?.status === "collecting" || existing?.status === "failed") {
+    status = existing.status as DatasetStatus;
+  } else {
+    status = derivedStatus;
+  }
 
   await prisma.cityDataset.upsert({
     where: { cityAdcode_businessType: { cityAdcode, businessType: DATASET_BUSINESS_TYPE } },

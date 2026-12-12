@@ -18,7 +18,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   }
 }
 
-/** 重试任务（中断/失败/部分完成，从游标续跑）。 */
+/**
+ * 重试任务：interrupted 从游标续跑；failed/partial/cancelled 从 0 幂等重跑整城。
+ * （失败单元可能分散在游标之前，只续跑会漏掉它们。）
+ */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     await requireAdmin(req);

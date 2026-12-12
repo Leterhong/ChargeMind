@@ -2,7 +2,14 @@ import { prisma } from "@/lib/prisma";
 
 /** 种子数据：全部来自阶段0真实调用结果（2026-12-10，深圳·南山科技园片区）。
  *  竞品样本仅5站（用于演示评分链路），非1km围栏全量竞品；全量口径见 SupplySnapshot。
+ *
+ *  V2.3 修正（fresh install 真 bug）：`cityKey` 必须写 6 位市级 adcode。
+ *  原种子写的是旧业务键 `shenzhen`、且 POI 完全没有 cityKey —— 在**全新库**上
+ *  （先 migrate 再 seed）不会再有迁移回填，会导致所有 POI/候选归属为 NULL/旧键，
+ *  城市隔离查询一条也查不到；旧服务器因"先 seed 后迁移"被 0004 回填掩盖了这个问题。
  */
+const CITY_ADCODE = "440300";
+
 const POIS = [
   { id: "B0FFF4FYPR", name: "深圳湾科技生态园", category: "industrial_park", lng: 113.952743, lat: 22.530351, adcode: "440305" },
   { id: "BV10249975", name: "高新园(地铁站)", category: "metro_station", lng: 113.953842, lat: 22.540236, adcode: "440305" },
@@ -17,21 +24,22 @@ async function main() {
   for (const p of POIS) {
     await prisma.poi.upsert({
       where: { id: p.id },
-      update: { name: p.name, lng: p.lng, lat: p.lat, category: p.category, adcode: p.adcode },
-      create: { ...p, source: "stage0_verified_sample", collectedAt: new Date("2026-12-10T00:00:00+08:00") },
+      update: { name: p.name, lng: p.lng, lat: p.lat, category: p.category, adcode: p.adcode, cityKey: CITY_ADCODE },
+      create: { ...p, cityKey: CITY_ADCODE, source: "stage0_verified_sample", collectedAt: new Date("2026-12-10T00:00:00+08:00") },
     });
   }
 
   const snapshotId = "stage0-snapshot-1km";
   await prisma.supplySnapshot.upsert({
     where: { id: snapshotId },
-    update: {},
+    update: { cityKey: CITY_ADCODE },
     create: {
       id: snapshotId,
       areaName: "深圳湾科技生态园 1km 围栏",
       centerLng: 113.952743,
       centerLat: 22.530351,
       radiusM: 1000,
+      cityKey: CITY_ADCODE,
       categoryCounts: { "011100": 79, "011103": 1, "150900": 8, "150904": 158, "150905": 18, "150906": 28 },
       subjectCounts: { charging_records: 80, charging_unique_names: 76, parking_records: 212, parking_unique_names: 190 },
       note: "阶段0真实统计（原始记录292条）。名称聚合含2个疑似电动自行车站名，未做最终语义剔除；口径为POI记录/名称聚合，非枪数。",
@@ -40,11 +48,11 @@ async function main() {
   });
 
   const candidates = [
-    { id: "stage0-c1", name: "候选C1 · 高新园地铁站片区", lng: 113.953842, lat: 22.540236, note: "阶段0演示候选（锚点B），非真实储备地块", cityKey: "shenzhen", adcode: "440305" },
-    { id: "stage0-c2", name: "候选C2 · 深圳湾科技生态园片区", lng: 113.952743, lat: 22.530351, note: "阶段0演示候选（锚点A），非真实储备地块", cityKey: "shenzhen", adcode: "440305" },
+    { id: "stage0-c1", name: "候选C1 · 高新园地铁站片区", lng: 113.953842, lat: 22.540236, note: "阶段0演示候选（锚点B），非真实储备地块", cityKey: CITY_ADCODE, adcode: "440305", districtAdcode: "440305" },
+    { id: "stage0-c2", name: "候选C2 · 深圳湾科技生态园片区", lng: 113.952743, lat: 22.530351, note: "阶段0演示候选（锚点A），非真实储备地块", cityKey: CITY_ADCODE, adcode: "440305", districtAdcode: "440305" },
   ];
   for (const c of candidates) {
-    await prisma.candidate.upsert({ where: { id: c.id }, update: {}, create: c });
+    await prisma.candidate.upsert({ where: { id: c.id }, update: { cityKey: CITY_ADCODE, adcode: "440305", districtAdcode: "440305" }, create: c });
   }
 
   // 阶段0演示评分结果（与沙箱计算一致）

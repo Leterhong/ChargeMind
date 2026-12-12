@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { DEFAULT_CITY_ADCODE, normalizeCityKey } from "@/lib/city";
+import { DEFAULT_CITY_ADCODE, normalizeCityKey, resolveCity } from "@/lib/city";
 
 /**
  * 当前城市上下文（唯一事实来源：Cookie `cm_city`，值为 6 位市级 adcode）。
@@ -25,24 +25,38 @@ export interface CityResolution {
   fallbackReason: string | null;
 }
 
-/** 解析当前城市（含回落原因，供需要提示的页面使用）。 */
+/**
+ * 解析当前城市（含回落原因，供需要提示的页面使用）。
+ *
+ * 存在性校验走行政区划表：格式合法但库里不存在 / 已停用的 adcode（例如区划调整后失效、
+ * 或用户手工改过 Cookie）**不会让页面 500**，而是回落到默认城市并带明确原因，
+ * 由界面提示重新选择 —— 对应验收「不存在或已失效的城市时回退到明确的可用状态」。
+ */
 export async function getCurrentCityResolution(): Promise<CityResolution> {
   const jar = await cookies();
   const raw = jar.get(CITY_COOKIE)?.value;
   const normalized = normalizeCityKey(raw);
-  if (normalized) return { adcode: normalized, fromCookie: true, fallbackReason: null };
-  return {
-    adcode: DEFAULT_CITY_ADCODE,
-    fromCookie: false,
-    fallbackReason: raw ? `当前城市标识无效（${raw}），已回退到默认城市` : null,
-  };
+  if (!normalized) {
+    return {
+      adcode: DEFAULT_CITY_ADCODE,
+      fromCookie: false,
+      fallbackReason: raw ? `当前城市标识无效（${raw}），已回退到默认城市，请重新选择` : null,
+    };
+  }
+
+  const city = await resolveCity(normalized);
+  if (!city) {
+    return {
+      adcode: DEFAULT_CITY_ADCODE,
+      fromCookie: false,
+      fallbackReason: `当前城市（${raw}）不存在或已失效，已回退到默认城市，请重新选择`,
+    };
+  }
+
+  // 区县码 / 旧业务键统一归一到市级 adcode，保证页面、接口、地图看到同一个城市
+  return { adcode: city.adcode, fromCookie: true, fallbackReason: null };
 }
 
 export async function getCurrentCityKey(): Promise<string> {
   return (await getCurrentCityResolution()).adcode;
-}
-
-/** 供 API Route 使用：cookie 无效或缺失时回落默认城市（返回归一后的 adcode） */
-export function resolveCityKeyFromCookie(raw: string | null | undefined): string {
-  return normalizeCityKey(raw) ?? DEFAULT_CITY_ADCODE;
 }

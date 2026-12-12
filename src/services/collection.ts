@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
 import { aroundByCategory, type RawPoi } from "@/services/amap-poi";
 import { getBoundary, getRegion } from "@/services/region";
+import { resolveCity } from "@/lib/city";
 import { POI_CATEGORIES } from "@/config/poi-categories";
 import { DATASET_BUSINESS_TYPE, refreshDataset } from "@/services/city-dataset";
 
@@ -128,13 +129,26 @@ export function resolveCategories(keys: string[]): string[] {
 
 export async function createTask(input: CreateTaskInput) {
   const categories = resolveCategories(input.categories);
-  const scopeAdcode = input.districtAdcode ?? input.cityAdcode;
+
+  // 城市/区县必须真实存在，且区县必须属于该城市：
+  // 否则会出现"按 A 城的区县网格采集、却把 POI 标成 B 城"的跨城数据污染
+  // （任务书明确禁止"把一个城市的数据复制给另一个城市"）。
+  const city = await resolveCity(input.cityAdcode);
+  if (!city) throw new Error(`城市 ${input.cityAdcode} 不存在或未启用`);
+  if (input.districtAdcode) {
+    const districtCity = await resolveCity(input.districtAdcode);
+    if (!districtCity || districtCity.adcode !== city.adcode) {
+      throw new Error(`区县 ${input.districtAdcode} 不属于城市 ${city.adcode}（${city.name}）`);
+    }
+  }
+
+  const scopeAdcode = input.districtAdcode ?? city.adcode;
   const { cells, estimated } = await computeGridCells(scopeAdcode);
   const totalUnits = cells.length * categories.length;
 
   const task = await prisma.collectionTask.create({
     data: {
-      cityAdcode: input.cityAdcode,
+      cityAdcode: city.adcode,
       districtAdcode: input.districtAdcode ?? null,
       businessType: DATASET_BUSINESS_TYPE,
       categories: categories,
@@ -149,9 +163,9 @@ export async function createTask(input: CreateTaskInput) {
 
   // 标记数据集为采集中
   await prisma.cityDataset.upsert({
-    where: { cityAdcode_businessType: { cityAdcode: input.cityAdcode, businessType: DATASET_BUSINESS_TYPE } },
+    where: { cityAdcode_businessType: { cityAdcode: city.adcode, businessType: DATASET_BUSINESS_TYPE } },
     update: { status: "collecting", lastCollectedAt: new Date() },
-    create: { cityAdcode: input.cityAdcode, businessType: DATASET_BUSINESS_TYPE, status: "collecting", lastCollectedAt: new Date() },
+    create: { cityAdcode: city.adcode, businessType: DATASET_BUSINESS_TYPE, status: "collecting", lastCollectedAt: new Date() },
   });
 
   void processTask(task.id); // 异步后台执行，不阻塞创建响应
@@ -206,7 +220,20 @@ export async function processTask(taskId: string): Promise<void> {
 
   const categories = resolveCategories(task.categories as string[]);
   const scopeAdcode = task.districtAdcode ?? task.cityAdcode;
-  const { cells } = await computeGridCells(scopeAdcode);
+  let cells: GridCell[];
+  try {
+    ({ cells } = await computeGridCells(scopeAdcode));
+  } catch (e) {
+    // 网格都算不出来（区划缺失等）时明确失败，不能把任务永远卡在 running
+    const reason = e instanceof Error ? e.message : "网格计算失败";
+    logger.error("collection_grid_failed", { taskId, scopeAdcode, reason });
+    await prisma.collectionTask.update({
+      where: { id: taskId },
+      data: { status: "failed", finishedAt: new Date(), heartbeatAt: new Date(), errorSummary: [{ unit: -1, category: "", reason }] },
+    });
+    await refreshDataset(task.cityAdcode, { force: true, forceStatus: "failed" });
+    return;
+  }
 
   let cursor = task.cursor;
   let done = task.doneUnits;
@@ -214,13 +241,35 @@ export async function processTask(taskId: string): Promise<void> {
   let upserted = task.poiUpserted;
   let cacheHits = task.cacheHits;
   let requests = task.requestCount;
-  const errors: Array<{ unit: number; category: string; reason: string }> = [];
+  // 保留任务上的说明项（如"无缓存边界，网格为估算范围"），重试/续跑时不要把口径提示写丢
+  const notes: Array<{ note: string }> = Array.isArray(task.errorSummary)
+    ? (task.errorSummary as Array<{ note?: unknown }>).filter((e): e is { note: string } => Boolean(e) && typeof (e as { note?: unknown }).note === "string")
+    : [];
+  // 续跑时保留既有失败明细（同一 unit 再次失败会追加，不会抹掉历史原因）
+  const errors: Array<{ unit: number; category: string; reason: string }> = Array.isArray(task.errorSummary)
+    ? (task.errorSummary as Array<{ unit?: number; category?: string; reason?: string }>)
+        .filter((e) => e && typeof e.reason === "string")
+        .map((e, i) => ({ unit: Number(e.unit ?? i), category: String(e.category ?? ""), reason: String(e.reason) }))
+    : [];
 
   const total = cells.length * categories.length;
   const catDefs = new Map(POI_CATEGORIES.map((c) => [c.key, c]));
 
   try {
     while (cursor < total) {
+      // 取消检查：DELETE /api/collect/tasks/{id} 把状态置为 cancelled 后，
+      // 后台 runner 必须在下一个单元前停下，否则会把 cancelled 覆盖成 succeeded/partial。
+      const live = await prisma.collectionTask.findUnique({ where: { id: taskId }, select: { status: true } });
+      if (live?.status === "cancelled") {
+        await prisma.collectionTask.update({
+          where: { id: taskId },
+          data: { cursor, doneUnits: done, failedUnits: failed, poiUpserted: upserted, cacheHits, requestCount: requests, errorSummary: [...notes, ...errors] },
+        });
+        await refreshDataset(task.cityAdcode, { force: true });
+        logger.info("collection_task_cancelled", { taskId, cursor, total });
+        return;
+      }
+
       const cellIndex = Math.floor(cursor / categories.length);
       const catIndex = cursor % categories.length;
       const cat = categories[catIndex]!;
@@ -246,7 +295,7 @@ export async function processTask(taskId: string): Promise<void> {
       if (cursor % HEARTBEAT_INTERVAL_UNITS === 0 || cursor >= total) {
         await prisma.collectionTask.update({
           where: { id: taskId },
-          data: { cursor, doneUnits: done, failedUnits: failed, poiUpserted: upserted, cacheHits, requestCount: requests, errorSummary: errors, heartbeatAt: new Date() },
+          data: { cursor, doneUnits: done, failedUnits: failed, poiUpserted: upserted, cacheHits, requestCount: requests, errorSummary: [...notes, ...errors], heartbeatAt: new Date() },
         });
       }
       await sleep(RATE_LIMIT_MS);
@@ -256,7 +305,7 @@ export async function processTask(taskId: string): Promise<void> {
     logger.error("collection_task_aborted", { taskId, err: e });
     await prisma.collectionTask.update({
       where: { id: taskId },
-      data: { status: "failed", cursor, doneUnits: done, failedUnits: failed, poiUpserted: upserted, cacheHits, requestCount: requests, errorSummary: errors, finishedAt: new Date() },
+      data: { status: "failed", cursor, doneUnits: done, failedUnits: failed, poiUpserted: upserted, cacheHits, requestCount: requests, errorSummary: [...notes, ...errors], finishedAt: new Date() },
     });
     await prisma.cityDataset.update({ where: { cityAdcode_businessType: { cityAdcode: task.cityAdcode, businessType: DATASET_BUSINESS_TYPE } }, data: { status: "failed" } });
     return;
@@ -266,9 +315,10 @@ export async function processTask(taskId: string): Promise<void> {
   const status: CollectionStatus = failed > 0 ? (done > 0 ? "partial" : "failed") : "succeeded";
   await prisma.collectionTask.update({
     where: { id: taskId },
-    data: { status, cursor, doneUnits: done, failedUnits: failed, poiUpserted: upserted, cacheHits, requestCount: requests, errorSummary: errors, finishedAt: new Date(), heartbeatAt: new Date() },
+    data: { status, cursor, doneUnits: done, failedUnits: failed, poiUpserted: upserted, cacheHits, requestCount: requests, errorSummary: [...notes, ...errors], finishedAt: new Date(), heartbeatAt: new Date() },
   });
-  await refreshDataset(task.cityAdcode);
+  // 任务结束：强制按数据事实重算数据集状态（不再保留 collecting）
+  await refreshDataset(task.cityAdcode, { force: true, forceStatus: status === "failed" ? "failed" : undefined });
 }
 
 /** 把 running 且心跳超时的任务标记为 interrupted，供重试。 */
@@ -295,16 +345,35 @@ export async function listTasks(cityAdcode?: string) {
   });
 }
 
-/** 重试：queued 重新入队（cursor 续跑），interrupted/failed/partial 从游标继续。 */
+/**
+ * 重试任务。
+ * - `interrupted`（心跳超时）→ **从游标续跑**，已完成的单元不重做；
+ * - `failed` / `partial` / `cancelled` → **从 0 重跑整城**（upsert 幂等，不会产生重复数据），
+ *   因为失败单元可能分散在游标之前，只从游标继续会漏掉它们；
+ * - `attempts` 由 processTask 在执行入口统一 +1，避免重复计数。
+ */
 export async function retryTask(taskId: string) {
   const task = await prisma.collectionTask.findUnique({ where: { id: taskId } });
   if (!task) throw new Error(`任务 ${taskId} 不存在`);
   if (task.status === "running") throw new Error("任务正在运行，无需重试");
   if (task.status === "succeeded") throw new Error("任务已成功完成");
 
+  const resume = task.status === "interrupted";
   await prisma.collectionTask.update({
     where: { id: taskId },
-    data: { status: "queued", finishedAt: null, attempts: { increment: 1 } },
+    data: resume
+      ? { status: "queued", finishedAt: null }
+      : {
+          status: "queued",
+          finishedAt: null,
+          cursor: 0,
+          doneUnits: 0,
+          failedUnits: 0,
+          poiUpserted: 0,
+          cacheHits: 0,
+          requestCount: 0,
+          errorSummary: [],
+        },
   });
   void processTask(taskId);
   return taskId;

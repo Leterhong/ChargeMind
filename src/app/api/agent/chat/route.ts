@@ -4,6 +4,7 @@ import { handleApiError } from "@/lib/errors";
 import { runAgent, type AgentEvent } from "@/services/agent-orchestrator";
 import { logger } from "@/lib/logger";
 import { requireAdmin } from "@/lib/auth";
+import { getCurrentCityKey } from "@/lib/city-context";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -54,7 +55,7 @@ export async function POST(req: Request) {
         }
       };
       try {
-        await runAgent({ sessionId: sess.id, input: body.input, modelConfigId, withAiInterpretation: body.withAiInterpretation, emit });
+        await runAgent({ sessionId: sess.id, input: body.input, currentCityAdcode: await getCurrentCityKey(), modelConfigId, withAiInterpretation: body.withAiInterpretation, emit });
       } catch (e) {
         logger.error("agent_stream_error", { err: e });
         emit({ type: "error", text: e instanceof Error ? e.message : "流式执行失败" });

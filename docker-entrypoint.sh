@@ -31,5 +31,15 @@ fi
 # 种子幂等（已存在则更新），失败不阻塞启动
 npx tsx prisma/seed.ts || echo "[entrypoint] seed skipped (may already exist)"
 
+# V2.3：首次启动自动导入全国行政区划（仅当表为空且配置了高德 Web 服务 Key）
+# 全量导入只需 1 次上游调用（约 30-60 s），重复启动不会重复导入。
+REGION_COUNT=$(npx tsx prisma/region-count.ts 2>/dev/null || echo 0)
+if [ "$REGION_COUNT" = "0" ] && [ -n "$AMAP_WEBSERVICE_KEY" ]; then
+  echo "[entrypoint] administrative regions empty, importing (one upstream call)..."
+  npx tsx prisma/seed-regions.ts || echo "[entrypoint] WARN: region import failed (check key/quota); city selector will be empty"
+else
+  echo "[entrypoint] administrative regions: $REGION_COUNT (skip import)"
+fi
+
 echo "[entrypoint] starting ChargeMind on :3000"
 exec npm start
