@@ -7,11 +7,13 @@ import {
   Bot,
   FileText,
   Settings,
+  Globe2,
 } from "lucide-react";
 
 /** 全站导航与模块注册（侧边栏/路由/页面标题共用同一事实源） */
 export const NAV_ITEMS = [
   { href: "/dashboard", label: "总览", icon: LayoutDashboard, desc: "供需态势与关键指标" },
+  { href: "/cities", label: "全国城市", icon: Globe2, desc: "行政区划地图与城市数据集" },
   { href: "/site-selection", label: "智能选址", icon: MapPin, desc: "候选点地图评审与评分" },
   { href: "/business-analysis", label: "商圈分析", icon: Building2, desc: "需求锚点与供给盘点" },
   { href: "/competitor-analysis", label: "竞争分析", icon: Swords, desc: "竞品分布与距离矩阵" },

@@ -86,6 +86,7 @@ export interface AMapNS {
   CircleMarker: new (opts: Record<string, unknown>) => AMapOverlay;
   Circle: new (opts: Record<string, unknown>) => AMapOverlay;
   Polyline: new (opts: Record<string, unknown>) => AMapOverlay;
+  Polygon: new (opts: Record<string, unknown>) => AMapOverlay;
   Rectangle: new (opts: Record<string, unknown>) => AMapOverlay;
   InfoWindow: new (opts: Record<string, unknown>) => AMapInfoWindow;
   OverlayGroup: new (overlays?: AMapOverlay[]) => AMapGroup;
