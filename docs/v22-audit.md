@@ -331,7 +331,7 @@ const office = m.rings1km["office"]?.subjects ?? 0;                        // �
 | P3 | 失败渲染成 0 条 | 已修复 | 失败显示 `—` + 原因 |
 | P4 | 状态与来源混用 | 已修复 | 两个独立字段 |
 | G1 | 无 package-lock | 已修复 | 66KB lockfile + `npm ci` 严格 |
-| G2 | 无 CI | 已交付（未运行） | `.github/workflows/ci.yml`，需 push 后由 GitHub 执行 |
+| G2 | 无 CI | 已修复（首跑失败已闭环） | `.github/workflows/ci.yml` 已实际运行：run #1 单测失败 → 根因是用例依赖库内既有数据（CI 空库必失败）+ `scripts/` 未纳入 tsc 导致漏传 `cityKey`；改用例自建自清数据 + tsc 覆盖 scripts，空库复刻验证 26/26 |
 | G3 | 容器 root | 已修复 | `USER node`，uid=1000 |
 | G4 | 缺城市隔离集成测试 | 已修复 | e2e [7] |
 | G5 | gitignore 补充 | 已修复 | `.workbuddy/`、`.env*`、`*.log` |

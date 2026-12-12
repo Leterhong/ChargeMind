@@ -28,6 +28,10 @@ import {
 import { coverageBlindspots } from "../src/services/spatial-analysis";
 import { evaluateCandidate, participatesInRanking, computeDataCompleteness } from "../src/services/decision-engine";
 import { dimensionLegend } from "../src/services/evidence";
+import { prisma } from "../src/lib/prisma";
+
+/** 单测专用城市键：与业务城市隔离，用例自建自清 */
+const TEST_CITY = "unit_test_city";
 
 let passed = 0;
 let failed = 0;
@@ -233,6 +237,7 @@ async function main(): Promise<void> {
       spanM: 1000,
       cellM: 500,
       serviceRadii: [500, 1000, 3000],
+      cityKey: TEST_CITY,
       stations: [{ lng: 113.9535, lat: 22.5355 }],
     });
     const r500 = r.rings.find((x) => x.serviceRadiusM === 500)!;
@@ -249,6 +254,7 @@ async function main(): Promise<void> {
       spanM: 2000,
       cellM: 500,
       serviceRadii: [500, 1000, 3000],
+      cityKey: TEST_CITY,
       stations: [{ lng: 113.9535 - 0.05, lat: 22.5355 - 0.05 }],
     });
     const r500 = r.rings.find((x) => x.serviceRadiusM === 500)!;
@@ -259,11 +265,34 @@ async function main(): Promise<void> {
     assert(r.meta.caliber.includes("直线距离"), "口径未标注直线距离");
   });
 
-  await check("未传站点时回落库内样本并标记 stationSource=db_sample", async () => {
-    const r = await coverageBlindspots({ centerLng: 113.9535, centerLat: 22.5355, spanM: 1000, cellM: 500 });
-    assert(r.rings.length === 3, `半径档数 ${r.rings.length} ≠ 3`);
-    assert(r.stationSource === "db_sample" || r.stationSource === "provided", `数据模式异常：${r.stationSource}`);
-    assert(r.stationCount > 0, "参与计算站点为 0");
+  await check("未传站点时回落库内本城样本并标记 stationSource=db_sample", async () => {
+    // 该用例依赖库内站点：自建 2 条临时记录（独立城市键），跑完清理，
+    // 不依赖外部已有数据（CI 空库同样可跑），也不污染业务城市数据。
+    const ids = ["ut-blindspot-a", "ut-blindspot-b"];
+    await prisma.poi.deleteMany({ where: { id: { in: ids } } });
+    await prisma.poi.createMany({
+      data: [
+        { id: ids[0]!, name: "unit-test-station-a", category: "charging_station", lng: 113.9535, lat: 22.5355, cityKey: TEST_CITY, source: "unit_test" },
+        { id: ids[1]!, name: "unit-test-station-b", category: "charging_station", lng: 113.9555, lat: 22.5355, cityKey: TEST_CITY, source: "unit_test" },
+      ],
+    });
+    try {
+      const r = await coverageBlindspots({ centerLng: 113.9535, centerLat: 22.5355, spanM: 1000, cellM: 500, cityKey: TEST_CITY });
+      assert(r.rings.length === 3, `半径档数 ${r.rings.length} ≠ 3`);
+      assert(r.stationSource === "db_sample", `数据模式应回落库内样本，实际 ${r.stationSource}`);
+      assert(r.stationCount === 2, `参与计算站点应为 2（本城），实际 ${r.stationCount}`);
+
+      // 城市隔离：换一个无数据的城市必须拒绝计算，而不是伪造"无盲区"
+      let rejected = false;
+      try {
+        await coverageBlindspots({ centerLng: 113.9535, centerLat: 22.5355, spanM: 1000, cellM: 500, cityKey: "unit_test_other_city" });
+      } catch {
+        rejected = true;
+      }
+      assert(rejected, "空城市应拒绝计算，而不是返回看似无盲区的结果");
+    } finally {
+      await prisma.poi.deleteMany({ where: { id: { in: ids } } });
+    }
   });
 
   // ---------- 6. 确定性 ----------
