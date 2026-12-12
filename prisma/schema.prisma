@@ -1,0 +1,221 @@
+// ChargeMind 数据库模型（PostgreSQL）
+// 坐标统一 GCJ02；POI 数据仅存开放平台来源，遵守数据合规边界。
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// 需求锚点 / 竞品站等开放平台 POI
+model Poi {
+  id          String   @id // 高德 poiId
+  name        String
+  category    String
+  lng         Float
+  lat         Float
+  adcode      String?
+  source      String   @default("amap_webservice")
+  collectedAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  @@index([category])
+}
+
+// 选址候选点
+model Candidate {
+  id         String   @id @default(cuid())
+  name       String
+  lng        Float
+  lat        Float
+  status     String   @default("evaluating")
+  note       String?
+  createdAt  DateTime @default(now())
+  scores     Score[]
+  simulations Simulation[]
+  reports    Report[]
+  metricsSnapshot CandidateMetrics?
+  decisionScores  DecisionScore[]
+  feasibility     FeasibilityRecord?
+}
+
+// 评分记录（阶段1 demo_v0，公式与权重快照随记录保存）
+model Score {
+  id          String   @id @default(cuid())
+  candidateId String
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  caliber     String
+  weights     Json
+  metrics     Json
+  total       Float
+  createdAt   DateTime @default(now())
+
+  @@index([candidateId])
+}
+
+// 竞品供给盘点快照
+model SupplySnapshot {
+  id            String   @id @default(cuid())
+  areaName      String
+  centerLng     Float
+  centerLat     Float
+  radiusM       Int
+  categoryCounts Json
+  subjectCounts Json?
+  note          String?
+  collectedAt   DateTime
+  createdAt     DateTime @default(now())
+}
+
+// 情景模拟参数与结果
+model Simulation {
+  id          String   @id @default(cuid())
+  candidateId String
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  params      Json
+  result      Json
+  createdAt   DateTime @default(now())
+}
+
+// 用户自配置 AI 模型（密钥 AES-256-GCM 加密，任何接口不回传明文/密文）
+model ModelConfig {
+  id           String   @id @default(cuid())
+  displayName  String
+  modelName    String
+  modelId      String
+  baseUrl      String
+  protocol     String   @default("openai_chat_completions")
+  apiKeyEnc    String
+  apiKeyHint   String
+  enabled      Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// 决策报告
+model Report {
+  id          String   @id @default(cuid())
+  title       String
+  candidateId String?
+  candidate   Candidate? @relation(fields: [candidateId], references: [id], onDelete: SetNull)
+  content     Json
+  status      String   @default("draft")
+  createdAt   DateTime @default(now())
+}
+
+// 应用设置（非敏感项）
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+// ===== 阶段2：取数缓存与调用记录 =====
+
+model PoiQueryCache {
+  queryHash String   @id
+  endpoint  String
+  params    Json
+  payload   Json
+  fetchedAt DateTime @default(now())
+
+  @@index([endpoint])
+}
+
+model ApiCallLog {
+  id          String   @id @default(cuid())
+  endpoint    String
+  params      Json
+  status      String // ok / error / cache_hit
+  infocode    String?
+  resultCount Int?
+  durationMs  Int?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+// ===== 阶段3：六维评分与空间决策 =====
+
+model CandidateMetrics {
+  id            String   @id @default(cuid())
+  candidateId   String   @unique
+  candidate     Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  metrics       Json
+  dataSources   Json
+  missing       Json
+  completeness  Float
+  computedAt    DateTime @default(now())
+}
+
+model DecisionScore {
+  id          String   @id @default(cuid())
+  candidateId String
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  model       String   @default("six_dim_v1")
+  weights     Json
+  dimensions  Json
+  total       Float
+  evaluableWeight Float
+  rank        Int?
+  batchId     String?
+  reason      String?
+  createdAt   DateTime @default(now())
+
+  @@index([candidateId])
+  @@index([batchId])
+}
+
+model FeasibilityRecord {
+  id          String   @id @default(cuid())
+  candidateId String   @unique
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  powerCapacityOk Boolean?
+  landLeaseYears  Float?
+  fireCompliant   Boolean?
+  note        String?
+  updatedAt   DateTime @updatedAt
+}
+
+// ===== 阶段4：Agent 会话与工具调用 =====
+
+model ChatSession {
+  id        String   @id @default(cuid())
+  title     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  messages  ChatMessage[]
+  toolCalls AgentToolCall[]
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  sessionId String
+  session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  role      String // user / assistant / system
+  content   String
+  payload   Json?
+  createdAt DateTime @default(now())
+
+  @@index([sessionId])
+}
+
+model AgentToolCall {
+  id        String   @id @default(cuid())
+  sessionId String?
+  session   ChatSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  tool      String
+  args      Json
+  status    String // ok / error
+  resultSummary String
+  evidence  Json
+  sources   Json
+  isSimulated Boolean @default(false)
+  durationMs Int
+  createdAt DateTime @default(now())
+
+  @@index([sessionId])
+  @@index([createdAt])
+}

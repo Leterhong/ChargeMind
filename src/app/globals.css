@@ -1,0 +1,41 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  @apply bg-surface-muted text-ink antialiased;
+  font-family: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", -apple-system, "Segoe UI", sans-serif;
+}
+
+/* 统一细滚动条 */
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: #c9d2de;
+  border-radius: 4px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* 数据表 */
+.data-table {
+  @apply w-full border-collapse text-[13px];
+}
+.data-table th {
+  @apply border-b border-surface-border bg-surface-muted px-3 py-2 text-left font-semibold text-primary-deep;
+}
+.data-table td {
+  @apply border-b border-surface-border px-3 py-2 align-top;
+}

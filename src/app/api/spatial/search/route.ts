@@ -1,0 +1,70 @@
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { ok, handleApiError } from "@/lib/errors";
+import { searchText, parseLocation } from "@/services/amap-poi";
+import { categoryByCode } from "@/config/poi-categories";
+
+export const dynamic = "force-dynamic";
+
+const schema = z.object({
+  keywords: z.string().min(1).max(80),
+  city: z.string().min(1).max(30),
+});
+
+/** 地点搜索（服务端代理，Key 不下发）；结果可一键入库为分析锚点。 */
+export async function POST(req: Request) {
+  try {
+    const body = schema.parse(await req.json());
+    const pois = await searchText(body.keywords, body.city);
+    return ok({
+      count: pois.length,
+      pois: pois.map((p) => {
+        const loc = parseLocation(p.location);
+        const cat = p.typecode ? categoryByCode(p.typecode) : undefined;
+        return {
+          id: p.id,
+          name: p.name,
+          lng: loc?.lng ?? null,
+          lat: loc?.lat ?? null,
+          typecode: p.typecode ?? null,
+          categoryKey: cat?.key ?? "searched",
+          adcode: p.adcode ?? null,
+        };
+      }),
+    });
+  } catch (e) {
+    return handleApiError(e, "spatial.search");
+  }
+}
+
+const saveSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1).max(120),
+  lng: z.number(),
+  lat: z.number(),
+  categoryKey: z.string().min(1).max(40),
+  adcode: z.string().nullable().optional(),
+});
+
+/** 搜索/选点结果入库（来源标记 amap_webservice）。 */
+export async function PUT(req: Request) {
+  try {
+    const body = saveSchema.parse(await req.json());
+    const poi = await prisma.poi.upsert({
+      where: { id: body.id },
+      update: { name: body.name, lng: body.lng, lat: body.lat },
+      create: {
+        id: body.id,
+        name: body.name,
+        category: body.categoryKey,
+        lng: body.lng,
+        lat: body.lat,
+        adcode: body.adcode ?? null,
+        source: "amap_webservice",
+      },
+    });
+    return ok({ id: poi.id, source: poi.source });
+  } catch (e) {
+    return handleApiError(e, "spatial.search.save");
+  }
+}

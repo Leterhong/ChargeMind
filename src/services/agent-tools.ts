@@ -1,0 +1,320 @@
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { searchText, parseLocation, aroundByCategory } from "@/services/amap-poi";
+import { nearbyAnalysis, chargingDistribution, competitionDistance, coverageAnalysis } from "@/services/spatial-analysis";
+import { categoryByCode, CATEGORY_MAP } from "@/config/poi-categories";
+import { haversineM } from "@/services/scoring";
+import { buildMetricsSnapshot, computeDimensions, scoreWithWeights, DEFAULT_WEIGHTS, type Weights, type MetricsSnapshot } from "@/services/decision-engine";
+import { randomUUID } from "node:crypto";
+import { logger } from "@/lib/logger";
+
+/**
+ * Agent 工具注册表：8 个工具全部为真实实现，直接复用服务层与确定性引擎。
+ * 每次执行写 AgentToolCall（入参/结果摘要/状态/耗时），绝不生成虚假调用记录。
+ * 工具返回 { summary, data, evidence, sources, isSimulated }；失败抛错由编排器如实上报。
+ */
+
+export interface ToolResult {
+  summary: string;
+  data: unknown;
+  evidence: string[];
+  sources: string[];
+  isSimulated: boolean;
+}
+
+export interface ToolDef {
+  name: string;
+  label: string;
+  description: string;
+  schema: z.ZodTypeAny;
+  execute: (args: never) => Promise<ToolResult>;
+}
+
+const locSchema = z.string().regex(/^\d+(\.\d+)?,\d+(\.\d+)?$/);
+
+// ===== 1. 地点搜索 =====
+const placeSearch = {
+  name: "place_search",
+  label: "地点搜索",
+  description: "按关键词+城市检索高德 POI（服务端 Web 服务，Key 不下发）。用于定位区域锚点。",
+  schema: z.object({ keywords: z.string().min(1).max(80), city: z.string().min(1).max(30) }),
+  execute: async (args: { keywords: string; city: string }): Promise<ToolResult> => {
+    const pois = await searchText(args.keywords, args.city);
+    const items = pois.map((p) => {
+      const loc = parseLocation(p.location);
+      const cat = p.typecode ? categoryByCode(p.typecode) : undefined;
+      return { id: p.id, name: p.name, lng: loc?.lng ?? null, lat: loc?.lat ?? null, categoryKey: cat?.key ?? "searched", adcode: p.adcode ?? null };
+    });
+    return {
+      summary: `检索「${args.keywords}」（${args.city}）返回 ${items.length} 条真实 POI`,
+      data: { count: items.length, pois: items },
+      evidence: items.slice(0, 5).map((p) => `${p.name}（${p.categoryKey}）`),
+      sources: ["amap_webservice:place/text"],
+      isSimulated: false,
+    };
+  },
+};
+
+// ===== 2. POI 周边搜索 =====
+const nearbySearch = {
+  name: "nearby_search",
+  label: "周边POI搜索",
+  description: "候选/选点周边七类设施检索与多半径统计。有 Web 服务 Key 走实时；无 Key 降级库内真实样本并标注。",
+  schema: z.object({ lng: z.number(), lat: z.number(), radii: z.array(z.number().int().min(100).max(5000)).min(1).max(3).default([500, 1000, 2000]) }),
+  execute: async (args: { lng: number; lat: number; radii: number[] }): Promise<ToolResult> => {
+    const r = await nearbyAnalysis({ lng: args.lng, lat: args.lat }, args.radii);
+    const mode = (r as { sourceMode?: string }).sourceMode ?? "amap_webservice";
+    return {
+      summary: `周边七类统计完成（${mode === "amap_webservice" ? "实时取数" : "库内样本降级口径"}，最大半径 ${r.maxRadiusM}m）`,
+      data: r,
+      evidence: r.byCategory.filter((c) => c.pois.length > 0).map((c) => `${c.label}：${c.rings.map((x) => `${x.radiusM}m内${x.records}条`).join("，")}`),
+      sources: mode === "amap_webservice" ? ["amap_webservice:place/around"] : ["db_sample:stage0_verified"],
+      isSimulated: false,
+    };
+  },
+};
+
+// ===== 3. 充电站查询 =====
+const chargingQuery = {
+  name: "charging_query",
+  label: "充电站查询",
+  description: "查询指定位置周边现有充电站（竞争设施）。实时失败降级库内样本并标注，绝不编造运营数据。",
+  schema: z.object({ lng: z.number(), lat: z.number(), radiusM: z.number().int().min(100).max(5000).default(2000) }),
+  execute: async (args: { lng: number; lat: number; radiusM: number }): Promise<ToolResult> => {
+    let stations: Array<{ id: string; name: string; lng: number; lat: number; distanceM: number }>;
+    let source: string;
+    try {
+      const { pois } = await aroundByCategory({ location: `${args.lng},${args.lat}`, radiusM: args.radiusM, codes: ["011100", "011102", "011103"] });
+      stations = pois.map((p) => {
+        const loc = parseLocation(p.location)!;
+        return { id: p.id, name: p.name, lng: loc.lng, lat: loc.lat, distanceM: Math.round(haversineM(args.lng, args.lat, loc.lng, loc.lat)) };
+      });
+      source = "amap_webservice:place/around";
+    } catch (e) {
+      if (!(e instanceof Error && e.message.includes("未配置"))) throw e;
+      const db = await prisma.poi.findMany({ where: { category: "charging_station" } });
+      stations = db
+        .map((p) => ({ id: p.id, name: p.name, lng: p.lng, lat: p.lat, distanceM: Math.round(haversineM(args.lng, args.lat, p.lng, p.lat)) }))
+        .filter((p) => p.distanceM <= args.radiusM);
+      source = "db_sample:stage0_verified";
+    }
+    stations.sort((a, b) => a.distanceM - b.distanceM);
+    return {
+      summary: `${args.radiusM}m 内充电站 ${stations.length} 站（${source.startsWith("amap") ? "实时" : "库内样本降级"}）；仅点位与距离，无枪数/价格/利用率数据`,
+      data: { count: stations.length, stations, nearestM: stations[0]?.distanceM ?? null },
+      evidence: stations.slice(0, 5).map((s) => `${s.name} ${s.distanceM}m`),
+      sources: [source],
+      isSimulated: false,
+    };
+  },
+};
+
+// ===== 4. 道路路径规划 =====
+const routePlan = {
+  name: "route_plan",
+  label: "道路路径规划",
+  description: "驾车路径（速度优先）。需 Web 服务 Key；未配置如实报错，不以直线距离冒充。",
+  schema: z.object({ origin: locSchema, destination: locSchema }),
+  execute: async (args: { origin: string; destination: string }): Promise<ToolResult> => {
+    const { driving } = await import("@/services/amap-poi");
+    const route = await driving(args.origin, args.destination);
+    if (!route) throw new Error("路径规划返回空结果");
+    return {
+      summary: `驾车 ${route.distanceM}m / 约 ${Math.round(route.durationS / 60)} 分钟（速度优先，当前路况）`,
+      data: route,
+      evidence: [`驾车距离 ${route.distanceM}m`, `预计时长 ${route.durationS}s`],
+      sources: ["amap_webservice:direction/driving"],
+      isSimulated: false,
+    };
+  },
+};
+
+// ===== 5. 区域空间统计 =====
+const areaStats = {
+  name: "area_stats",
+  label: "区域空间统计",
+  description: "500m 网格覆盖分析：格网中心到最近充电站样本距离，≤800m 记覆盖（样本口径下限）。",
+  schema: z.object({ centerLng: z.number(), centerLat: z.number(), spanM: z.number().int().min(1000).max(6000).default(3000), cellM: z.number().int().min(250).max(1000).default(500) }),
+  execute: async (args: { centerLng: number; centerLat: number; spanM: number; cellM: number }): Promise<ToolResult> => {
+    const cov = await coverageAnalysis(args);
+    const uncovered = cov.cells.filter((c) => !c.covered).sort((a, b) => b.nearestM - a.nearestM);
+    return {
+      summary: `${cov.grid.n}×${cov.grid.n} 网格：覆盖 ${cov.coveredCount}/${cov.totalCount}（样本口径下限）；最大缺口格网距站 ${uncovered[0]?.nearestM ?? 0}m`,
+      data: { grid: cov.grid, coveredCount: cov.coveredCount, totalCount: cov.totalCount, topGapCells: uncovered.slice(0, 6), meta: cov.meta },
+      evidence: [`覆盖率 ${Math.round((cov.coveredCount / cov.totalCount) * 100)}%（样本下限）`, ...uncovered.slice(0, 3).map((c) => `缺口格网距最近站 ${c.nearestM}m`)],
+      sources: ["db_poi_sample:coverage_grid"],
+      isSimulated: false,
+    };
+  },
+};
+
+// ===== 6. 候选位置评分 =====
+const candidateScore = {
+  name: "candidate_score",
+  label: "候选位置评分",
+  description: "six_dim_v1 确定性六维评分：取数→指标快照→维度计算→加权归一→排名。缺失不默认满分。",
+  schema: z.object({
+    candidateIds: z.array(z.string().min(1)).min(1).max(6),
+    weights: z.record(z.string(), z.number().min(0).max(1)).optional(),
+    refreshMetrics: z.boolean().default(true),
+  }),
+  execute: async (args: { candidateIds: string[]; weights?: Record<string, number>; refreshMetrics: boolean }): Promise<ToolResult> => {
+    const weights: Weights = { ...DEFAULT_WEIGHTS, ...(args.weights as Partial<Weights> | undefined) };
+    const batchId = randomUUID();
+    const dbCharging = await prisma.poi.findMany({ where: { category: "charging_station" } });
+    const rows = [];
+    for (const cid of args.candidateIds) {
+      const candidate = await prisma.candidate.findUnique({ where: { id: cid }, include: { feasibility: true, metricsSnapshot: true } });
+      if (!candidate) throw new Error(`候选 ${cid} 不存在`);
+      let snapshot: MetricsSnapshot | null = candidate.metricsSnapshot ? (candidate.metricsSnapshot.metrics as unknown as MetricsSnapshot) : null;
+      if (args.refreshMetrics || !snapshot) {
+        const nearby = await nearbyAnalysis({ lng: candidate.lng, lat: candidate.lat }, [500, 1000, 2000]);
+        snapshot = buildMetricsSnapshot(nearby, dbCharging);
+        const mode = (nearby as { sourceMode?: string }).sourceMode ?? "amap_webservice";
+        snapshot.sources = [mode === "amap_webservice" ? "amap_place_around" : "db_sample_fallback", "db_poi_sample"];
+        const completeness = mode === "amap_webservice" ? 1 : 0.6;
+        await prisma.candidateMetrics.upsert({
+          where: { candidateId: cid },
+          update: { metrics: snapshot as object, dataSources: snapshot.sources, missing: [], completeness, computedAt: new Date() },
+          create: { candidateId: cid, metrics: snapshot as object, dataSources: snapshot.sources, missing: [], completeness },
+        });
+      }
+      const dims = computeDimensions({
+        candidateId: cid, metrics: snapshot, access: null,
+        feasibility: candidate.feasibility
+          ? { powerCapacityOk: candidate.feasibility.powerCapacityOk, landLeaseYears: candidate.feasibility.landLeaseYears, fireCompliant: candidate.feasibility.fireCompliant }
+          : null,
+      });
+      const out = scoreWithWeights(dims, weights);
+      const score = await prisma.decisionScore.create({
+        data: { candidateId: cid, model: "six_dim_v1", weights: weights as object, dimensions: dims as object, total: out.total, evaluableWeight: out.evaluableWeight, batchId },
+      });
+      rows.push({ candidateId: cid, name: candidate.name, total: out.total, evaluableWeight: out.evaluableWeight, dimensions: dims, scoreId: score.id });
+    }
+    rows.sort((a, b) => b.total - a.total);
+    for (let i = 0; i < rows.length; i++) {
+      await prisma.decisionScore.update({ where: { id: rows[i]!.scoreId }, data: { rank: i + 1 } });
+    }
+    const ranked = rows.map((r, i) => ({ ...r, rank: i + 1 }));
+    return {
+      summary: `${ranked.length} 个候选评分完成（six_dim_v1 确定性计算；可达性未实测标记缺失）`,
+      data: { batchId, weights, ranking: ranked },
+      evidence: ranked.map((r) => `${r.name}：${r.total} 分（完整度 ${Math.round(r.evaluableWeight * 100)}%）`),
+      sources: ["decision_engine:six_dim_v1", "candidate_metrics_snapshot"],
+      isSimulated: false,
+    };
+  },
+};
+
+// ===== 7. 多方案比较 =====
+const compareCandidates = {
+  name: "compare_candidates",
+  label: "多方案比较",
+  description: "对比 2~4 个候选：评分/设施/竞争/完整度/优势/风险（规则推导，非 AI 生成）。",
+  schema: z.object({ candidateIds: z.array(z.string().min(1)).min(2).max(4) }),
+  execute: async (args: { candidateIds: string[] }): Promise<ToolResult> => {
+    const columns = [];
+    for (const cid of args.candidateIds) {
+      const candidate = await prisma.candidate.findUnique({
+        where: { id: cid },
+        include: { metricsSnapshot: true, decisionScores: { orderBy: { createdAt: "desc" }, take: 1 } },
+      });
+      if (!candidate) throw new Error(`候选 ${cid} 不存在`);
+      const latest = candidate.decisionScores[0] ?? null;
+      const dims = latest ? (latest.dimensions as unknown as Array<{ key: string; label: string; normalized: number | null; evaluable: boolean; evidence: string; missingReason?: string }>) : [];
+      const comp = await competitionDistance(cid);
+      const advantages: string[] = [];
+      const risks: string[] = [];
+      for (const d of dims) {
+        if (d.evaluable && d.normalized !== null) {
+          if (d.normalized >= 70) advantages.push(`${d.label} ${d.normalized} 分`);
+          if (d.normalized <= 30) risks.push(`${d.label}仅 ${d.normalized} 分`);
+        } else risks.push(`${d.label}不可评估：${d.missingReason ?? "数据缺失"}`);
+      }
+      if (comp.within500 >= 3) risks.push(`500m 内 ${comp.within500} 站样本，直接竞争激烈`);
+      columns.push({
+        candidateId: cid, name: candidate.name, total: latest?.total ?? null,
+        completeness: latest?.evaluableWeight ?? 0,
+        competition: { nearestM: comp.nearestM, within500: comp.within500 },
+        facilities1km: candidate.metricsSnapshot ? (candidate.metricsSnapshot.metrics as unknown as MetricsSnapshot).rings1km : null,
+        advantages, risks,
+      });
+    }
+    return {
+      summary: `${columns.length} 方案对比完成（数据来自最近评分与快照）`,
+      data: { columns },
+      evidence: columns.map((c) => `${c.name}：${c.total ?? "未评分"} 分，优势 ${c.advantages.length} 项 / 风险 ${c.risks.length} 项`),
+      sources: ["decision_score_records", "candidate_metrics_snapshot"],
+      isSimulated: false,
+    };
+  },
+};
+
+// ===== 8. 决策报告生成 =====
+const reportGenerate = {
+  name: "report_generate",
+  label: "决策报告生成",
+  description: "由库内真实评分与快照生成结构化评审报告并落库。",
+  schema: z.object({ title: z.string().min(1).max(120), candidateId: z.string().optional() }),
+  execute: async (args: { title: string; candidateId?: string }): Promise<ToolResult> => {
+    const candidate = args.candidateId
+      ? await prisma.candidate.findUnique({ where: { id: args.candidateId }, include: { decisionScores: { orderBy: { createdAt: "desc" }, take: 1 }, metricsSnapshot: true } })
+      : null;
+    const snapshot = await prisma.supplySnapshot.findFirst({ orderBy: { collectedAt: "desc" } });
+    const content = {
+      sections: [
+        { heading: "评审对象", body: candidate ? candidate.name : "区域评审" },
+        { heading: "供给背景", body: snapshot ? `${snapshot.areaName}：${JSON.stringify(snapshot.categoryCounts)}。${snapshot.note ?? ""}` : "暂无快照" },
+        { heading: "评分结论", body: candidate?.decisionScores[0] ? `总分 ${candidate.decisionScores[0].total}（six_dim_v1 演示口径，完整度 ${Math.round(candidate.decisionScores[0].evaluableWeight * 100)}%）` : "该候选暂无六维评分" },
+        { heading: "待人工确认", body: "电力容量、租期、消防、竞品枪数与功率（当前为站点级口径）" },
+      ],
+      dataSources: ["db_decision_scores", "db_supply_snapshot"],
+      generatedAt: new Date().toISOString(),
+    };
+    const report = await prisma.report.create({ data: { title: args.title, candidateId: args.candidateId ?? null, content } });
+    return {
+      summary: `报告「${args.title}」已生成落库（id ${report.id}）`,
+      data: { reportId: report.id, title: report.title, content },
+      evidence: ["报告内容全部来自库内评分与快照记录"],
+      sources: ["db_reports"],
+      isSimulated: false,
+    };
+  },
+};
+
+export const AGENT_TOOLS: ToolDef[] = [
+  placeSearch, nearbySearch, chargingQuery, routePlan, areaStats, candidateScore, compareCandidates, reportGenerate,
+] as unknown as ToolDef[];
+
+export const TOOL_MAP = new Map(AGENT_TOOLS.map((t) => [t.name, t]));
+
+/** 执行工具并落库调用记录（成功与失败都记录）。 */
+export async function executeTool(name: string, rawArgs: unknown, sessionId?: string): Promise<{ result: ToolResult | null; error: string | null; callId: string; durationMs: number }> {
+  const tool = TOOL_MAP.get(name);
+  const t0 = Date.now();
+  if (!tool) {
+    const call = await prisma.agentToolCall.create({
+      data: { sessionId: sessionId ?? null, tool: name, args: (rawArgs ?? {}) as object, status: "error", resultSummary: `未知工具 ${name}`, evidence: [], sources: [], durationMs: 0 },
+    });
+    return { result: null, error: `未知工具 ${name}`, callId: call.id, durationMs: 0 };
+  }
+  try {
+    const args = tool.schema.parse(rawArgs);
+    const result = await (tool.execute as (a: unknown) => Promise<ToolResult>)(args);
+    const durationMs = Date.now() - t0;
+    const call = await prisma.agentToolCall.create({
+      data: { sessionId: sessionId ?? null, tool: name, args: args as object, status: "ok", resultSummary: result.summary, evidence: result.evidence, sources: result.sources, isSimulated: result.isSimulated, durationMs },
+    });
+    return { result, error: null, callId: call.id, durationMs };
+  } catch (e) {
+    const durationMs = Date.now() - t0;
+    const msg = e instanceof z.ZodError ? `入参不合法：${e.issues.map((i) => i.message).join(";")}` : e instanceof Error ? e.message : "工具执行失败";
+    logger.warn("agent_tool_error", { tool: name, msg });
+    const call = await prisma.agentToolCall.create({
+      data: { sessionId: sessionId ?? null, tool: name, args: (rawArgs ?? {}) as object, status: "error", resultSummary: msg, evidence: [], sources: [], isSimulated: false, durationMs },
+    });
+    return { result: null, error: msg, callId: call.id, durationMs };
+  }
+}
+
+export { CATEGORY_MAP };

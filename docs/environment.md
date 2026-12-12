@@ -1,0 +1,25 @@
+# 环境变量说明
+
+复制 `.env.example` 为 `.env`。所有变量在 `src/lib/env.ts` 中经 zod 校验：必填缺失启动报错，可选缺失时对应功能返回 `NOT_CONFIGURED` 明确错误。
+
+| 变量 | 必填 | 作用域 | 说明 |
+|---|---|---|---|
+| `DATABASE_URL` | ✅ | 服务端 | PostgreSQL 连接串，格式 `postgresql://user:pass@host:port/db?schema=public`。Prisma migrate/seed 与运行时共用 |
+| `CONFIG_ENCRYPTION_KEY` | ✅ | 服务端 | 64 位十六进制（32 字节）。AES-256-GCM 加密用户模型 API Key。**丢失将无法解密已存密钥**；生产必须重新生成并纳入密钥管理 |
+| `AMAP_WEBSERVICE_KEY` | ⭕ | 服务端 | 高德「Web服务」类型 Key。服务端 POI 检索/周边/地理编码/路径取数。**JSAPI 类型 Key 用在此处会返回 10009 类型不匹配** |
+| `NEXT_PUBLIC_AMAP_JSAPI_KEY` | ⭕ | 前端公开 | 高德「Web端 JS API」类型 Key。地图页面渲染。未配置时地图区显示配置指引 |
+| `NEXT_PUBLIC_AMAP_SECURITY_CODE` | ⭕ | 前端公开 | JSAPI 配套安全密钥（2021-12 后申请的 Key 必须配套）。前端可见属官方开发模式设计，生产建议代理转发 |
+| `LOG_LEVEL` | ⭕ | 服务端 | `debug/info/warn/error`，默认 `info`。结构化 JSON 日志，敏感字段自动脱敏 |
+| `APP_BASE_URL` | ⭕ | 服务端 | 默认 `http://127.0.0.1:3000`，预留服务端自调用 |
+
+## 安全边界
+
+- 服务端秘密（`AMAP_WEBSERVICE_KEY`、`CONFIG_ENCRYPTION_KEY`、数据库口令）不带 `NEXT_PUBLIC_` 前缀，不会进入前端 bundle；
+- 用户模型 API Key 只存 `ModelConfig.apiKeyEnc`（加密），所有 API 响应仅含 `apiKeyHint`（尾4位）；
+- 日志对 `key/secret/password/token/authorization` 字段自动 `[REDACTED]`。
+
+## 生成加密密钥
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```

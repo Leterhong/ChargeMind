@@ -1,0 +1,86 @@
+/** 共享业务类型（与 Prisma 模型和 API 契约对应） */
+
+export interface PoiDto {
+  id: string;
+  name: string;
+  category: string;
+  lng: number;
+  lat: number;
+  adcode: string | null;
+  source: string;
+}
+
+export interface CandidateDto {
+  id: string;
+  name: string;
+  lng: number;
+  lat: number;
+  status: string;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface ScoreMetrics {
+  within500: number;
+  nearestM: number | null;
+  compScore: number;
+  distScore: number;
+  distances: Array<{ id: string; name: string; distanceM: number }>;
+}
+
+export interface ScoreDto {
+  id: string;
+  candidateId: string;
+  caliber: string;
+  weights: Record<string, number>;
+  metrics: ScoreMetrics;
+  total: number;
+  createdAt: string;
+}
+
+export interface SupplySnapshotDto {
+  id: string;
+  areaName: string;
+  centerLng: number;
+  centerLat: number;
+  radiusM: number;
+  categoryCounts: Record<string, number>;
+  subjectCounts: Record<string, number> | null;
+  note: string | null;
+  collectedAt: string;
+}
+
+/** 模型配置对外视图：永不包含密钥明文或密文 */
+export interface ModelConfigDto {
+  id: string;
+  displayName: string;
+  modelName: string;
+  modelId: string;
+  baseUrl: string;
+  protocol: string;
+  apiKeyHint: string;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReportDto {
+  id: string;
+  title: string;
+  candidateId: string | null;
+  content: Record<string, unknown>;
+  status: string;
+  createdAt: string;
+}
+
+export interface DashboardSummary {
+  poiCount: number;
+  chargingStations: number;
+  candidateCount: number;
+  scoredCount: number;
+  supplySnapshots: number;
+  modelConfigured: boolean;
+  webserviceConfigured: boolean;
+  jsapiConfigured: boolean;
+  latestSnapshot: SupplySnapshotDto | null;
+}

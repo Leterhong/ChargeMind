@@ -1,0 +1,69 @@
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { handleApiError } from "@/lib/errors";
+import { runAgent, type AgentEvent } from "@/services/agent-orchestrator";
+import { logger } from "@/lib/logger";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
+const schema = z.object({
+  input: z.string().min(1).max(500),
+  sessionId: z.string().optional(),
+  modelConfigId: z.string().optional(),
+  withAiInterpretation: z.boolean().default(false),
+});
+
+/** Agent 会话入口：SSE 流式返回步骤/工具调用/结果卡片/结论。 */
+export async function POST(req: Request) {
+  let body: z.infer<typeof schema>;
+  try {
+    body = schema.parse(await req.json());
+  } catch (e) {
+    return handleApiError(e, "agent.chat.parse");
+  }
+
+  const session = body.sessionId
+    ? await prisma.chatSession.findUnique({ where: { id: body.sessionId } })
+    : null;
+  const sess = session ?? await prisma.chatSession.create({ data: { title: body.input.slice(0, 40) } });
+  await prisma.chatMessage.create({ data: { sessionId: sess.id, role: "user", content: body.input } });
+
+  // 显式开启解读但未配置模型 → 不调用模型（编排器内跳过并提示）
+  let modelConfigId: string | null = null;
+  if (body.withAiInterpretation && body.modelConfigId) {
+    const cfg = await prisma.modelConfig.findUnique({ where: { id: body.modelConfigId } });
+    if (cfg && cfg.enabled) modelConfigId = cfg.id;
+  }
+
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const emit = (e: AgentEvent) => {
+        try {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(e)}\n\n`));
+        } catch {
+          // 客户端断开：忽略写入错误
+        }
+      };
+      try {
+        await runAgent({ sessionId: sess.id, input: body.input, modelConfigId, withAiInterpretation: body.withAiInterpretation, emit });
+      } catch (e) {
+        logger.error("agent_stream_error", { err: e });
+        emit({ type: "error", text: e instanceof Error ? e.message : "流式执行失败" });
+        emit({ type: "done" });
+      } finally {
+        try { controller.close(); } catch { /* already closed */ }
+      }
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Session-Id": sess.id,
+    },
+  });
+}

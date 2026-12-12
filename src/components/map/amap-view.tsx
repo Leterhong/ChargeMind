@@ -1,0 +1,310 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { loadAmap, type AMapNS, type AMapMap, type AMapOverlay, type AMapGroup, type AMapInfoWindow } from "@/lib/amap-loader";
+import { Loading } from "@/components/ui/states";
+import { Button } from "@/components/ui/button";
+
+export interface MapLayerPoint {
+  id: string;
+  name: string;
+  lng: number;
+  lat: number;
+  color: string;
+  kind: "poi" | "candidate" | "picked";
+  detail?: string;
+}
+
+export interface MapLayerDef {
+  id: string;
+  label: string;
+  color: string;
+  points: MapLayerPoint[];
+  visible: boolean;
+}
+
+export interface MapClickEvent {
+  lng: number;
+  lat: number;
+}
+
+interface Props {
+  layers: MapLayerDef[];
+  center: [number, number];
+  zoom: number;
+  selectedId: string | null;
+  analysisCircle?: { center: [number, number]; radiusM: number } | null;
+  coverageCells?: Array<{ centerLng: number; centerLat: number; cellM: number; covered: boolean }> | null;
+  routeLine?: Array<[number, number]> | null;
+  onSelect: (id: string | null, kind: MapLayerPoint["kind"]) => void;
+  onMapClick?: (e: MapClickEvent) => void;
+  jsapiKey: string;
+  securityCode: string;
+  className?: string;
+}
+
+/**
+ * 通用业务地图：多图层注册与显隐、点击选点、信息窗口、分析圆、覆盖网格、路线。
+ * 所有点位来自真实数据；覆盖网格为真实计算结果的可视化（口径由调用方标注）。
+ */
+export function AmapView({
+  layers, center, zoom, selectedId, analysisCircle, coverageCells, routeLine,
+  onSelect, onMapClick, jsapiKey, securityCode, className,
+}: Props) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<AMapMap | null>(null);
+  const amapRef = useRef<AMapNS | null>(null);
+  const groupsRef = useRef<Map<string, AMapGroup>>(new Map());
+  const contextRef = useRef<{ circle: AMapOverlay | null; cells: AMapGroup | null; route: AMapOverlay | null }>({ circle: null, cells: null, route: null });
+  const infoRef = useRef<AMapInfoWindow | null>(null);
+  const [state, setState] = useState<"loading" | "ready" | "error" | "unconfigured">(jsapiKey && securityCode ? "loading" : "unconfigured");
+  const [errMsg, setErrMsg] = useState("");
+  const [retryTick, setRetryTick] = useState(0);
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  const onMapClickRef = useRef(onMapClick);
+  onMapClickRef.current = onMapClick;
+
+  useEffect(() => {
+    if (!jsapiKey || !securityCode) {
+      setState("unconfigured");
+      return;
+    }
+    let cancelled = false;
+    setState("loading");
+    loadAmap(jsapiKey, securityCode)
+      .then((AMap) => {
+        if (cancelled || !containerRef.current) return;
+        amapRef.current = AMap;
+        const map = new AMap.Map(containerRef.current, {
+          viewMode: "2D",
+          zoom,
+          center,
+          mapStyle: "amap://styles/whitesmoke",
+        });
+        mapRef.current = map;
+        infoRef.current = new AMap.InfoWindow({ offset: [0, -8], isCustom: false });
+        map.on("click", (e?: unknown) => {
+          const ev = e as { lnglat?: { getLng(): number; getLat(): number } };
+          if (ev?.lnglat && onMapClickRef.current) {
+            onMapClickRef.current({ lng: ev.lnglat.getLng(), lat: ev.lnglat.getLat() });
+          }
+        });
+        setState("ready");
+      })
+      .catch((e: Error) => {
+        if (cancelled) return;
+        setErrMsg(e.message === "AMAP_LOAD_TIMEOUT" ? "地图脚本加载超时，请检查网络后重试" : "地图脚本加载失败，请检查网络与 Key 配置后重试");
+        setState("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jsapiKey, securityCode, retryTick]);
+
+  useEffect(() => {
+    return () => {
+      groupsRef.current.clear();
+      contextRef.current = { circle: null, cells: null, route: null };
+      infoRef.current?.close();
+      mapRef.current?.destroy();
+      mapRef.current = null;
+    };
+  }, []);
+
+  // 城市/视野切换
+  useEffect(() => {
+    if (state === "ready" && mapRef.current) mapRef.current.setZoomAndCenter(zoom, center);
+  }, [state, center, zoom]);
+
+  const openInfo = useCallback((p: MapLayerPoint) => {
+    const map = mapRef.current;
+    const info = infoRef.current;
+    if (!map || !info) return;
+    const div = document.createElement("div");
+    div.style.cssText = "max-width:260px;font-size:12.5px;line-height:1.6;padding:4px 2px";
+    const title = document.createElement("div");
+    title.style.cssText = "font-weight:600;color:#0b3d6e";
+    title.textContent = p.name;
+    div.appendChild(title);
+    if (p.detail) {
+      const d = document.createElement("div");
+      d.style.color = "#6b7686";
+      d.textContent = p.detail;
+      div.appendChild(d);
+    }
+    info.setContent(div.outerHTML);
+    info.open(map, [p.lng, p.lat]);
+  }, []);
+
+  // 图层同步（数据量小，全量重建；显隐由 visible 驱动）
+  useEffect(() => {
+    const AMap = amapRef.current;
+    const map = mapRef.current;
+    if (state !== "ready" || !AMap || !map) return;
+
+    for (const g of groupsRef.current.values()) {
+      for (const o of g.getOverlays()) g.removeOverlay(o);
+      map.remove(g);
+    }
+    groupsRef.current.clear();
+    infoRef.current?.close();
+
+    let anyVisible = false;
+    for (const layer of layers) {
+      const group = new AMap.OverlayGroup();
+      for (const p of layer.points) {
+        const selected = p.id === selectedId;
+        let overlay: AMapOverlay;
+        if (p.kind === "candidate" || p.kind === "picked") {
+          overlay = new AMap.Marker({
+            position: [p.lng, p.lat],
+            anchor: "bottom-center",
+            bubble: true,
+            cursor: "pointer",
+            content: `<div style="width:20px;height:20px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${selected ? "#0b3d6e" : p.color};border:2px solid #fff;box-shadow:0 2px 6px rgba(11,61,110,.4)"></div>`,
+          });
+        } else {
+          overlay = new AMap.CircleMarker({
+            center: [p.lng, p.lat],
+            radius: selected ? 9 : 6,
+            fillColor: p.color,
+            fillOpacity: 0.9,
+            strokeColor: selected ? "#0b3d6e" : "#ffffff",
+            strokeWeight: selected ? 3 : 1.5,
+            bubble: true,
+            cursor: "pointer",
+          });
+        }
+        overlay.on("click", () => {
+          onSelectRef.current(p.id, p.kind);
+          openInfo(p);
+        });
+        group.addOverlay(overlay);
+      }
+      map.add(group);
+      if (!layer.visible) {
+        for (const o of group.getOverlays()) o.hide();
+      } else if (layer.points.length > 0) {
+        anyVisible = true;
+      }
+      groupsRef.current.set(layer.id, group);
+    }
+    if (anyVisible && !selectedId) map.setFitView(undefined, true, [60, 60, 60, 340]);
+  }, [state, layers, selectedId, openInfo]);
+
+  // 分析圆
+  useEffect(() => {
+    const AMap = amapRef.current;
+    const map = mapRef.current;
+    if (state !== "ready" || !AMap || !map) return;
+    if (contextRef.current.circle) {
+      map.remove(contextRef.current.circle);
+      contextRef.current.circle = null;
+    }
+    if (analysisCircle) {
+      const circle = new AMap.Circle({
+        center: analysisCircle.center,
+        radius: analysisCircle.radiusM,
+        strokeColor: "#1668dc",
+        strokeWeight: 1.5,
+        strokeStyle: "dashed",
+        fillColor: "#1668dc",
+        fillOpacity: 0.05,
+        bubble: true,
+      });
+      map.add(circle);
+      contextRef.current.circle = circle;
+    }
+  }, [state, analysisCircle]);
+
+  // 覆盖网格（真实计算结果可视化）
+  useEffect(() => {
+    const AMap = amapRef.current;
+    const map = mapRef.current;
+    if (state !== "ready" || !AMap || !map) return;
+    if (contextRef.current.cells) {
+      map.remove(contextRef.current.cells);
+      contextRef.current.cells = null;
+    }
+    if (coverageCells && coverageCells.length > 0) {
+      const group = new AMap.OverlayGroup();
+      const mPerDegLat = 111320;
+      for (const cell of coverageCells) {
+        const halfLat = cell.cellM / 2 / mPerDegLat;
+        const halfLng = cell.cellM / 2 / (111320 * Math.cos((cell.centerLat * Math.PI) / 180));
+        const rect = new AMap.Rectangle({
+          bounds: [
+            [cell.centerLng - halfLng, cell.centerLat - halfLat],
+            [cell.centerLng + halfLng, cell.centerLat + halfLat],
+          ],
+          strokeColor: cell.covered ? "#0e9f8a" : "#e02b2b",
+          strokeWeight: 0.5,
+          strokeOpacity: 0.5,
+          fillColor: cell.covered ? "#0e9f8a" : "#e02b2b",
+          fillOpacity: 0.14,
+          bubble: true,
+        });
+        group.addOverlay(rect);
+      }
+      map.add(group);
+      contextRef.current.cells = group;
+    }
+  }, [state, coverageCells]);
+
+  // 路线
+  useEffect(() => {
+    const AMap = amapRef.current;
+    const map = mapRef.current;
+    if (state !== "ready" || !AMap || !map) return;
+    if (contextRef.current.route) {
+      map.remove(contextRef.current.route);
+      contextRef.current.route = null;
+    }
+    if (routeLine && routeLine.length >= 2) {
+      const line = new AMap.Polyline({
+        path: routeLine,
+        strokeColor: "#0b3d6e",
+        strokeWeight: 4,
+        strokeOpacity: 0.85,
+        bubble: true,
+      });
+      map.add(line);
+      contextRef.current.route = line;
+    }
+  }, [state, routeLine]);
+
+  if (state === "unconfigured") {
+    return (
+      <div className={`flex items-center justify-center rounded-card border border-dashed border-surface-border bg-surface p-6 ${className ?? ""}`}>
+        <div className="max-w-md text-center text-sm">
+          <div className="font-semibold text-primary-deep">地图未配置</div>
+          <p className="mt-2 text-xs leading-relaxed text-ink-muted">
+            在 .env 中设置 NEXT_PUBLIC_AMAP_JSAPI_KEY 与 NEXT_PUBLIC_AMAP_SECURITY_CODE（高德「Web端 JS API」类型 Key），重启后地图生效。其余数据功能不受影响。
+          </p>
+        </div>
+      </div>
+    );
+  }
+  if (state === "error") {
+    return (
+      <div className={`flex items-center justify-center p-6 ${className ?? ""}`}>
+        <div className="flex flex-col items-start gap-2 rounded-card border border-red-100 bg-red-50 p-4 text-sm" role="alert">
+          <div className="font-medium text-danger">{errMsg}</div>
+          <Button variant="outline" size="sm" onClick={() => setRetryTick((t) => t + 1)}>重试加载</Button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className={`relative ${className ?? ""}`}>
+      <div ref={containerRef} className="h-full w-full rounded-card" />
+      {state === "loading" && (
+        <div className="absolute inset-0 flex items-center justify-center rounded-card bg-surface">
+          <Loading label="地图加载中" />
+        </div>
+      )}
+    </div>
+  );
+}
