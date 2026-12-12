@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { logger } from "@/lib/logger";
 import { haversineM } from "@/services/scoring";
 import { aroundByCategory, driving, parseLocation, type PoiQuerySource, type PoiQueryStatus } from "@/services/amap-poi";
 import { POI_CATEGORIES, CATEGORY_MAP, categoryByCode } from "@/config/poi-categories";
@@ -49,6 +50,24 @@ export type NearbySourceMode = "amap_webservice" | "partial_amap" | "db_sample_f
  * - db_sample_fallback：Web 服务不可用，仅用库内真实样本（只有充电站有样本），
  *   其余类别一律 queried=false，由评分引擎判为不可评估，绝不当 0 分。
  */
+/**
+ * 空间分析留痕：答案必须能追溯到「哪城、哪版数据、什么参数」。
+ * 写库失败不阻断分析结果（留痕属可观测性，不是业务主链路）。
+ */
+async function recordAnalysisRun(kind: string, cityAdcode: string, params: unknown, summary: unknown) {
+  try {
+    const ds = await prisma.cityDataset.findUnique({
+      where: { cityAdcode_businessType: { cityAdcode, businessType: "charging" } },
+      select: { datasetVersion: true },
+    });
+    await prisma.analysisRun.create({
+      data: { kind, cityAdcode, datasetVersion: ds?.datasetVersion ?? null, params: params as object, summary: summary as object },
+    });
+  } catch (e) {
+    logger.warn("analysis_run_record_failed", { kind, cityAdcode, err: e });
+  }
+}
+
 export async function nearbyAnalysis(center: { lng: number; lat: number }, radii: number[] = [500, 1000, 2000]) {
   const maxR = Math.max(...radii);
   const location = `${center.lng},${center.lat}`;
@@ -170,6 +189,12 @@ export async function competitionDistance(candidateId: string) {
     caliber: `候选到同城（${candidate.cityKey}）充电站样本的球面直线距离；500m/1km 分档为演示阈值`,
     limitations: ["样本非全量竞品；且仅含同一城市站点", "未含价格/功率/利用率维度", "直线距离非驾车绕行"],
   };
+  await recordAnalysisRun(
+    "competition",
+    candidate.cityKey,
+    { candidateId },
+    { stationCount: rows.length, nearestM: rows[0]?.distanceM ?? null, within500: rows.filter((r) => r.distanceM <= 500).length, within1000: rows.filter((r) => r.distanceM <= 1000).length },
+  );
   return {
     candidate: { id: candidate.id, name: candidate.name },
     nearestM: rows[0]?.distanceM ?? null,
@@ -215,6 +240,12 @@ export async function accessibility(candidateId: string, anchorIds: string[]) {
     caliber: "高德驾车路径规划（strategy=0 速度优先）首条方案；绕行系数=驾车距离/直线距离",
     limitations: ["单次路径为当前路况策略结果，非高峰时段均值", "未含单行线/掉头难度/进场道闸等微观条件", "锚点数量上限5个"],
   };
+  await recordAnalysisRun(
+    "accessibility",
+    candidate.cityKey,
+    { candidateId, anchorIds: anchors.map((a) => a.id) },
+    { anchorCount: results.length, routed: results.filter((r) => r.drivingDurationS !== null).length },
+  );
   return { candidate: { id: candidate.id, name: candidate.name }, results, meta };
 }
 
@@ -247,6 +278,12 @@ export async function coverageAnalysis(opts: { centerLng: number; centerLat: num
       "仅衡量空间邻近性，不代表需求满足度或排队状况",
     ],
   };
+  await recordAnalysisRun(
+    "coverage",
+    opts.cityKey,
+    { centerLng: opts.centerLng, centerLat: opts.centerLat, spanM: span, cellM: cell },
+    { coveredCount, totalCount: cells.length, stationCount: comps.length },
+  );
   return { grid: { spanM: span, cellM: cell, n }, cells, coveredCount, totalCount: cells.length, meta };
 }
 
@@ -361,6 +398,12 @@ export async function coverageBlindspots(opts: {
     };
   });
 
+  await recordAnalysisRun(
+    "blindspot",
+    opts.cityKey,
+    { centerLng: opts.centerLng, centerLat: opts.centerLat, spanM: span, cellM: cell, serviceRadii },
+    { stationCount: stations.length, stationSource, rings: rings.map((r) => ({ radius: r.serviceRadiusM, blindCells: r.blindCells })) },
+  );
   return {
     grid: { spanM: span, cellM: cell, n, totalCells: cells.length },
     rings,
