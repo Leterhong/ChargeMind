@@ -4,37 +4,67 @@ import { SESSION_COOKIE, verifySession } from "@/lib/auth-token";
 /**
  * 全局准入控制（Edge Runtime）。
  *
- * 只放行登录页、登录接口与健康探针；其余页面与 API 一律要求有效会话。
- * 会话为 HMAC 签名令牌，校验在 Edge 内完成，不依赖数据库。
- * 这是"纵深防御"的第一层——每个敏感 API 内部仍会再做一次 requireAdmin 校验。
+ * 三层职责：
+ * 1. 生产 HTTPS 强制（V2.2 S6）——未走 https 的请求直接 308，避免口令与会话走明文；
+ * 2. 安全响应头（防点击劫持 / MIME 嗅探 / Referrer 泄漏）；
+ * 3. 会话准入：只放行登录页、登录接口与健康探针；其余页面与 API 要求**签名有效**的会话。
+ *
+ * 注意：此处只验签名（Edge 无 Prisma），**权威校验在服务端**——
+ * API 走 `requireAdmin`，页面走 `requireAdminPage`，两者共用 `validateSessionToken`，
+ * 因此"登出后签名仍有效"的旧令牌不会渲染页面（V2.2 S4 修复）。
  */
 const PUBLIC_EXACT = new Set(["/login", "/api/auth/login", "/api/auth/me", "/api/health"]);
 
 function isPublic(pathname: string): boolean {
-  if (PUBLIC_EXACT.has(pathname)) return true;
-  // /api/auth/* 中仅 login/me 公开，其余仍需登录
-  return false;
+  return PUBLIC_EXACT.has(pathname);
+}
+
+function shouldForceHttps(): boolean {
+  const explicit = process.env.FORCE_HTTPS;
+  if (explicit === "true") return true;
+  if (explicit === "false") return false;
+  return process.env.NODE_ENV === "production" && process.env.ALLOW_INSECURE_DEFAULTS !== "true";
+}
+
+function harden(res: NextResponse): NextResponse {
+  res.headers.set("X-Content-Type-Options", "nosniff");
+  res.headers.set("X-Frame-Options", "DENY");
+  res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.headers.set("X-DNS-Prefetch-Control", "off");
+  return res;
 }
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
-  if (isPublic(pathname)) return NextResponse.next();
+
+  if (shouldForceHttps()) {
+    const proto = (req.headers.get("x-forwarded-proto") ?? req.nextUrl.protocol.replace(":", "")).toLowerCase();
+    if (proto !== "https") {
+      const host = req.headers.get("x-forwarded-host") ?? req.nextUrl.host;
+      const target = new URL(`https://${host}${pathname}${req.nextUrl.search}`);
+      return harden(NextResponse.redirect(target, 308));
+    }
+  }
+
+  if (isPublic(pathname)) return harden(NextResponse.next());
 
   const token = req.cookies.get(SESSION_COOKIE)?.value;
   const session = token ? await verifySession(token) : null;
-  if (session) return NextResponse.next();
+  if (session) return harden(NextResponse.next());
 
   if (pathname.startsWith("/api/")) {
-    return NextResponse.json(
-      { ok: false, error: { code: "UNAUTHORIZED", message: "未授权访问，请先登录管理员账户" } },
-      { status: 401, headers: { "Cache-Control": "no-store" } },
+    return harden(
+      NextResponse.json(
+        { ok: false, error: { code: "UNAUTHORIZED", message: "未授权访问，请先登录管理员账户" } },
+        { status: 401, headers: { "Cache-Control": "no-store" } },
+      ),
     );
   }
 
   const url = req.nextUrl.clone();
   url.pathname = "/login";
   url.search = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname)}`;
-  return NextResponse.redirect(url);
+  return harden(NextResponse.redirect(url));
 }
 
 export const config = {

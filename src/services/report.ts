@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { Errors } from "@/lib/errors";
 import { MODEL_VERSION } from "@/services/decision-engine";
+import { requireCity } from "@/lib/city";
 import { buildEvidenceChain, dimensionLegend, flattenEvidence, type EvidenceChain } from "@/services/evidence";
 
 /**
@@ -22,6 +23,7 @@ export interface ReportSection {
 export interface ReportContent {
   modelVersion: string;
   generatedAt: string;
+  city: { key: string; name: string; adcode: string };
   candidate: { id: string; name: string; lng: number; lat: number; status: string } | null;
   sections: ReportSection[];
   evidence: EvidenceChain | null;
@@ -37,30 +39,36 @@ const DISCLAIMER =
   "竞品为站点级口径（不含枪数、功率、价格、利用率）；" +
   "直线距离不等于驾车可达性；缺失数据一律标注为不可评估，不做默认填充。";
 
-export async function buildReportContent(opts: { candidateId?: string; title: string }): Promise<ReportContent> {
-  const snapshot = await prisma.supplySnapshot.findFirst({ orderBy: { collectedAt: "desc" } });
+export async function buildReportContent(opts: { candidateId?: string; title: string; cityKey: string }): Promise<ReportContent> {
+  const city = requireCity(opts.cityKey);
+  const cityInfo = { key: city.key, name: city.name, adcode: city.adcode };
+  const snapshot = await prisma.supplySnapshot.findFirst({
+    where: { cityKey: opts.cityKey },
+    orderBy: { collectedAt: "desc" },
+  });
 
   if (!opts.candidateId) {
-    // 区域级报告：只汇总确实存在于库内的记录，不虚构候选结论
+    // 区域级报告：只汇总**当前城市**确实存在的记录，不虚构候选结论
     const [candidateCount, poiCount, scoredCount] = await Promise.all([
-      prisma.candidate.count(),
-      prisma.poi.count(),
-      prisma.decisionScore.count(),
+      prisma.candidate.count({ where: { cityKey: opts.cityKey } }),
+      prisma.poi.count({ where: { cityKey: opts.cityKey } }),
+      prisma.decisionScore.count({ where: { candidate: { cityKey: opts.cityKey } } }),
     ]);
     return {
       modelVersion: MODEL_VERSION,
       generatedAt: new Date().toISOString(),
+      city: cityInfo,
       candidate: null,
       sections: [
-        { heading: "报告范围", body: "区域级供给与决策现状汇总（未指定具体候选点）" },
+        { heading: "报告范围", body: `${city.name}区域级供给与决策现状汇总（未指定具体候选点）`, note: "报告已绑定城市，不包含其他城市数据" },
         {
-          heading: "库内数据规模",
+          heading: "库内数据规模（本城）",
           body: `候选点 ${candidateCount} 个；POI 记录 ${poiCount} 条；六维评分记录 ${scoredCount} 条。`,
-          note: "以上为数据库实际计数，非估算值。",
+          note: "以上为当前城市数据库实际计数，非估算值。",
         },
         {
           heading: "供给背景",
-          body: snapshot ? `${snapshot.areaName}（半径 ${snapshot.radiusM}m）：${JSON.stringify(snapshot.categoryCounts)}。${snapshot.note ?? ""}` : "库内暂无供给快照。",
+          body: snapshot ? `${snapshot.areaName}（半径 ${snapshot.radiusM}m）：${JSON.stringify(snapshot.categoryCounts)}。${snapshot.note ?? ""}` : "本城暂无供给快照。",
           note: snapshot ? `快照采集于 ${snapshot.collectedAt.toISOString()}` : undefined,
         },
         { heading: "建议下一步", body: "在智能选址页对具体候选执行六维评分后，可生成含完整证据链的候选级决策报告。" },
@@ -79,6 +87,9 @@ export async function buildReportContent(opts: { candidateId?: string; title: st
     include: { metricsSnapshot: true, decisionScores: { orderBy: { createdAt: "desc" }, take: 1 } },
   });
   if (!candidate) throw Errors.notFound("候选点");
+  if (candidate.cityKey !== opts.cityKey) {
+    throw Errors.invalid(`候选点不属于当前城市（${opts.cityKey}），拒绝生成跨城报告`);
+  }
 
   const score = candidate.decisionScores[0] ?? null;
   const flat = flattenEvidence(chain);
@@ -88,7 +99,7 @@ export async function buildReportContent(opts: { candidateId?: string; title: st
     {
       heading: "一、评审对象与数据口径",
       body:
-        `候选点「${candidate.name}」（GCJ02 ${candidate.lng.toFixed(6)}, ${candidate.lat.toFixed(6)}），状态 ${candidate.status}。` +
+        `城市：${city.name}（adcode ${city.adcode}）。候选点「${candidate.name}」（GCJ02 ${candidate.lng.toFixed(6)}, ${candidate.lat.toFixed(6)}），状态 ${candidate.status}。` +
         `评分模型 ${chain.modelVersion}，评分时间 ${chain.scoredAt ?? "未评分"}。` +
         `数据完整度 ${chain.evaluableWeight !== null ? `${Math.round(chain.evaluableWeight * 100)}%` : "—"}（${chain.completenessBasis}）。`,
       note: "完整度 = 可评估维度权重占比；缺失维度不计分，不做默认填充。",
@@ -167,6 +178,7 @@ export async function buildReportContent(opts: { candidateId?: string; title: st
   return {
     modelVersion: chain.modelVersion,
     generatedAt: new Date().toISOString(),
+    city: cityInfo,
     candidate: { id: candidate.id, name: candidate.name, lng: candidate.lng, lat: candidate.lat, status: candidate.status },
     sections,
     evidence: chain,

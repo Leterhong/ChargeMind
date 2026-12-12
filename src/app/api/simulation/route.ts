@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { ok, handleApiError, Errors } from "@/lib/errors";
 import { runSingleCandidateScenario } from "@/services/scenario";
 import { requireAdmin } from "@/lib/auth";
+import { getCurrentCityKey } from "@/lib/city-context";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -21,8 +22,10 @@ export async function POST(req: Request) {
   try {
     await requireAdmin(req);
     const body = simSchema.parse(await req.json());
+    const cityKey = await getCurrentCityKey();
     const result = await runSingleCandidateScenario({
       candidateId: body.candidateId,
+      cityKey,
       excludeCompetitorIds: body.excludeCompetitorIds,
       weights: body.weights,
     });
@@ -35,7 +38,9 @@ export async function POST(req: Request) {
 export async function GET(req: Request) {
   try {
     await requireAdmin(req);
+    const cityKey = await getCurrentCityKey();
     const sims = await prisma.simulation.findMany({
+      where: { candidate: { cityKey } },
       orderBy: { createdAt: "desc" },
       take: 50,
       include: { candidate: { select: { name: true } } },

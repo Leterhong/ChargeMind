@@ -36,6 +36,8 @@ interface Props {
   analysisCircle?: { center: [number, number]; radiusM: number } | null;
   coverageCells?: Array<{ centerLng: number; centerLat: number; cellM: number; covered: boolean }> | null;
   routeLine?: Array<[number, number]> | null;
+  /** 外部触发的地图定位（token 变化即生效，避免 city 变化时被覆盖） */
+  focusPoint?: { lng: number; lat: number; token: number } | null;
   onSelect: (id: string | null, kind: MapLayerPoint["kind"]) => void;
   onMapClick?: (e: MapClickEvent) => void;
   jsapiKey: string;
@@ -48,7 +50,7 @@ interface Props {
  * 所有点位来自真实数据；覆盖网格为真实计算结果的可视化（口径由调用方标注）。
  */
 export function AmapView({
-  layers, center, zoom, selectedId, analysisCircle, coverageCells, routeLine,
+  layers, center, zoom, selectedId, analysisCircle, coverageCells, routeLine, focusPoint,
   onSelect, onMapClick, jsapiKey, securityCode, className,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -117,6 +119,13 @@ export function AmapView({
   useEffect(() => {
     if (state === "ready" && mapRef.current) mapRef.current.setZoomAndCenter(zoom, center);
   }, [state, center, zoom]);
+
+  // 搜索结果/候选定位：token 变化才移动视野，避免每次渲染都重置
+  useEffect(() => {
+    if (state !== "ready" || !focusPoint || !mapRef.current) return;
+    mapRef.current.setZoomAndCenter(Math.max(zoom, 15), [focusPoint.lng, focusPoint.lat]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, focusPoint?.token]);
 
   const openInfo = useCallback((p: MapLayerPoint) => {
     const map = mapRef.current;

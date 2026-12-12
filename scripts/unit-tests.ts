@@ -26,6 +26,7 @@ import {
   type MetricsSnapshot,
 } from "../src/services/decision-engine";
 import { coverageBlindspots } from "../src/services/spatial-analysis";
+import { evaluateCandidate, participatesInRanking, computeDataCompleteness } from "../src/services/decision-engine";
 import { dimensionLegend } from "../src/services/evidence";
 
 let passed = 0;
@@ -301,6 +302,107 @@ async function main(): Promise<void> {
       assert(!l.formula.includes("未定义"), `${l.label} 缺少公式`);
       assert(l.threshold.length > 0, `${l.label} 缺少阈值说明`);
     }
+  });
+
+  // ---------- 8. V2.2 子类目部分失败不得补零 ----------
+  console.log("\n[8] V2.2 子类目部分失败 / 零结果 / 全失败");
+  const mk = (queried: string[], rings: Record<string, { subjects: number }>, extra: Partial<MetricsSnapshot> = {}) =>
+    snapshotWith({
+      rings1km: Object.fromEntries(Object.entries(rings).map(([k, v]) => [k, { records: v.subjects, subjects: v.subjects }])),
+      queriedCategories: queried,
+      ...extra,
+    });
+
+  await check("residential 成功、office 失败 → 需求维度不可评估（不按 0 计）", () => {
+    const snap = mk(["residential"], { residential: { subjects: 20 } });
+    const dims = computeDimensions({ candidateId: "p1", metrics: snap, access: null, feasibility: null });
+    const demand = dims.find((d) => d.key === "demand")!;
+    assert(demand.evaluable === false, "需求维度不应可评估");
+    assert(demand.normalized === null, "不可评估维度不应有计入分");
+    assert(demand.partial === true, "应标记为部分取数");
+    assert(typeof demand.provisionalScore === "number", "应给出参考分");
+    assert(demand.inputs.missing.includes("office"), "应声明缺失 office");
+  });
+
+  await check("office 成功、residential 失败 → 同上（方向对称）", () => {
+    const snap = mk(["office"], { office: { subjects: 18 } });
+    const dims = computeDimensions({ candidateId: "p2", metrics: snap, access: null, feasibility: null });
+    const demand = dims.find((d) => d.key === "demand")!;
+    assert(demand.evaluable === false && demand.partial === true, "应为部分取数且不可评估");
+    assert(demand.inputs.missing.includes("residential"), "应声明缺失 residential");
+  });
+
+  await check("mall 成功、consumption 失败 → 商业维度不可评估", () => {
+    const snap = mk(["mall"], { mall: { subjects: 5 } });
+    const dims = computeDimensions({ candidateId: "p3", metrics: snap, access: null, feasibility: null });
+    const commercial = dims.find((d) => d.key === "commercial")!;
+    assert(commercial.evaluable === false, "商业维度不应可评估");
+    assert(commercial.partial === true && typeof commercial.provisionalScore === "number", "应标记部分取数并给参考分");
+  });
+
+  await check("充电站查询成功但为 0 → 竞争维度为有效 0 分，覆盖维度不可量化", () => {
+    const snap = mk(["charging_station"], { charging_station: { subjects: 0 } }, {
+      nearestChargingM: null,
+      chargingWithin500: 0,
+      chargingDistancesById: [],
+    });
+    const dims = computeDimensions({ candidateId: "p4", metrics: snap, access: null, feasibility: null });
+    const comp = dims.find((d) => d.key === "competition")!;
+    const cov = dims.find((d) => d.key === "coverage")!;
+    assert(comp.evaluable === true, "竞争维度应可评估（查询成功且为 0 站）");
+    assert(comp.normalized === 100, `竞争分应为 100，实际 ${comp.normalized}`);
+    assert(cov.evaluable === false, "覆盖缺口无法用最近距离量化，应不可评估");
+    assert(cov.provisionalScore === 100, "覆盖应给出参考分 100");
+  });
+
+  await check("全部类别成功 → 四维度可评估且完整度高", () => {
+    const snap = mk(
+      ["residential", "office", "mall", "consumption", "charging_station"],
+      { residential: { subjects: 12 }, office: { subjects: 8 }, mall: { subjects: 4 }, consumption: { subjects: 10 }, charging_station: { subjects: 2 } },
+      { nearestChargingM: 900, chargingWithin500: 1, chargingDistancesById: [{ id: "a", distanceM: 900, source: "live" }] },
+    );
+    const out = evaluateCandidate(
+      { candidateId: "p5", metrics: snap, access: [{ anchorName: "A", drivingDistanceM: 800, drivingDurationS: 400 }], feasibility: { powerCapacityOk: true, landLeaseYears: 8, fireCompliant: true } },
+      DEFAULT_WEIGHTS,
+    );
+    assert(out.dimensions.filter((d) => d.evaluable).length === 6, "六维应全部可评估");
+    assert(out.dataCompleteness.ratio === 1, `完整度应为 1，实际 ${out.dataCompleteness.ratio}`);
+    assert(out.dataCompleteness.status === "complete", `状态应为 complete，实际 ${out.dataCompleteness.status}`);
+    assert(out.confidence === "high", `可信度应为 high，实际 ${out.confidence}`);
+  });
+
+  await check("多维失败 → 状态 insufficient 且不参与排名", () => {
+    const snap = mk(["residential"], { residential: { subjects: 3 } });
+    const out = evaluateCandidate({ candidateId: "p6", metrics: snap, access: null, feasibility: null }, DEFAULT_WEIGHTS);
+    assert(out.dataCompleteness.status === "insufficient", `状态应为 insufficient，实际 ${out.dataCompleteness.status}`);
+    assert(participatesInRanking(out) === false, "数据严重不足的候选不应参与排名");
+    assert(out.dataCompleteness.ratio < 0.5, `完整度应 <0.5，实际 ${out.dataCompleteness.ratio}`);
+  });
+
+  await check("四个概念互不混用：改权重不改变数据完整度", () => {
+    const snap = mk(
+      ["residential", "office", "mall", "consumption", "charging_station"],
+      { residential: { subjects: 10 }, office: { subjects: 6 }, mall: { subjects: 3 }, consumption: { subjects: 8 }, charging_station: { subjects: 1 } },
+      { nearestChargingM: 1500, chargingWithin500: 0, chargingDistancesById: [{ id: "b", distanceM: 1500, source: "live" }] },
+    );
+    const base = evaluateCandidate({ candidateId: "p7", metrics: snap, access: null, feasibility: null }, DEFAULT_WEIGHTS);
+    const skewed = evaluateCandidate(
+      { candidateId: "p7", metrics: snap, access: null, feasibility: null },
+      { demand: 60, coverage: 10, competition: 10, accessibility: 5, commercial: 10, feasibility: 5 },
+    );
+    assert(base.dataCompleteness.ratio === skewed.dataCompleteness.ratio, "权重变化不应影响数据完整度");
+    assert(base.evaluableRatio === skewed.evaluableRatio, "权重变化不应影响可评估比例");
+    assert(Math.abs(base.total - skewed.total) > 0.5, "权重变化应改变总分（否则权重未生效）");
+  });
+
+  await check("完整度按采集项计算，与评分权重/可评估权重不同", () => {
+    const snap = mk(["residential", "office"], { residential: { subjects: 5 }, office: { subjects: 5 } });
+    const dims = computeDimensions({ candidateId: "p8", metrics: snap, access: null, feasibility: null });
+    const c = computeDataCompleteness({ candidateId: "p8", metrics: snap, access: null, feasibility: null }, dims);
+    // 7 项应有数据中采集到 2 项
+    assert(c.required.length === 7, `应有项应为 7，实际 ${c.required.length}`);
+    assert(c.collected.length === 2, `已采集应为 2，实际 ${c.collected.length}`);
+    assert(Math.abs(c.ratio - 2 / 7) < 0.001, `完整度应为 2/7≈0.286，实际 ${c.ratio}`);
   });
 
   console.log(`\n== 结果：通过 ${passed}，失败 ${failed} ==`);

@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { getServerEnv } from "@/lib/env";
 import { getAmapJsapiSetting } from "@/services/app-settings";
+import { getCityStatus } from "@/services/city-status";
+import { cityByKey, requireCity } from "@/lib/city";
 
 /**
  * 服务端页面公共配置（不含任何服务端密钥）。
@@ -17,12 +19,49 @@ export async function getPageConfig() {
   };
 }
 
-export async function getPois() {
-  const pois = await prisma.poi.findMany({ orderBy: { category: "asc" } });
-  return pois.map((p) => ({ id: p.id, name: p.name, category: p.category, lng: p.lng, lat: p.lat, adcode: p.adcode, source: p.source }));
+/** POI 列表（**按城市过滤**，V2.2 城市隔离） */
+export async function getPois(cityKey: string) {
+  const pois = await prisma.poi.findMany({ where: { cityKey }, orderBy: { category: "asc" } });
+  return pois.map((p) => ({ id: p.id, name: p.name, category: p.category, lng: p.lng, lat: p.lat, adcode: p.adcode, cityKey: p.cityKey, source: p.source }));
 }
 
-export async function getCandidates() {
-  const cs = await prisma.candidate.findMany({ orderBy: { createdAt: "asc" } });
-  return cs.map((c) => ({ id: c.id, name: c.name, lng: c.lng, lat: c.lat, status: c.status, note: c.note, createdAt: c.createdAt.toISOString() }));
+/**
+ * 候选点列表（**按城市过滤**），并附带最近一次六维评分与完整度，
+ * 供工作台直接展示评估状态（V2.2 M5）。
+ */
+export async function getCandidates(cityKey: string) {
+  const cs = await prisma.candidate.findMany({
+    where: { cityKey },
+    orderBy: { createdAt: "asc" },
+    include: {
+      decisionScores: { orderBy: { createdAt: "desc" }, take: 1 },
+      metricsSnapshot: { select: { completeness: true, computedAt: true } },
+    },
+  });
+  return cs.map((c) => {
+    const score = c.decisionScores[0] ?? null;
+    return {
+      id: c.id,
+      name: c.name,
+      lng: c.lng,
+      lat: c.lat,
+      cityKey: c.cityKey,
+      adcode: c.adcode,
+      status: c.status,
+      note: c.note,
+      createdAt: c.createdAt.toISOString(),
+      latestScore: score ? { total: score.total, rank: score.rank, model: score.model, createdAt: score.createdAt.toISOString() } : null,
+      dataCompleteness: c.metricsSnapshot?.completeness ?? null,
+      metricsComputedAt: c.metricsSnapshot?.computedAt.toISOString() ?? null,
+    };
+  });
 }
+
+/** 页面所需的城市上下文（城市定义 + 数据到位情况） */
+export async function getCityContext(cityKey: string) {
+  const city = requireCity(cityKey);
+  const status = await getCityStatus(cityKey);
+  return { city, status };
+}
+
+export { cityByKey };

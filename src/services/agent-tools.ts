@@ -5,12 +5,13 @@ import { nearbyAnalysis, chargingDistribution, competitionDistance, coverageAnal
 import { categoryByCode, CATEGORY_MAP } from "@/config/poi-categories";
 import { haversineM } from "@/services/scoring";
 import {
-  buildMetricsSnapshot, computeDimensions, scoreWithWeights, normalizeWeights,
+  buildMetricsSnapshot, evaluateCandidate, normalizeWeights,
   DEFAULT_WEIGHTS, MODEL_VERSION, type Weights, type MetricsSnapshot,
 } from "@/services/decision-engine";
 import { randomUUID } from "node:crypto";
 import { logger } from "@/lib/logger";
 import { buildReportContent } from "@/services/report";
+import { cityFromCoords, DEFAULT_CITY_KEY } from "@/lib/city";
 
 /**
  * Agent 工具注册表：8 个工具全部为真实实现，直接复用服务层与确定性引擎。
@@ -83,8 +84,9 @@ const chargingQuery = {
   name: "charging_query",
   label: "充电站查询",
   description: "查询指定位置周边现有充电站（竞争设施）。实时失败降级库内样本并标注，绝不编造运营数据。",
-  schema: z.object({ lng: z.number(), lat: z.number(), radiusM: z.number().int().min(100).max(5000).default(2000) }),
-  execute: async (args: { lng: number; lat: number; radiusM: number }): Promise<ToolResult> => {
+  schema: z.object({ lng: z.number(), lat: z.number(), radiusM: z.number().int().min(100).max(5000).default(2000), cityKey: z.string().max(40).optional() }),
+  execute: async (args: { lng: number; lat: number; radiusM: number; cityKey?: string }): Promise<ToolResult> => {
+    const scopeCity = args.cityKey ?? cityFromCoords(args.lng, args.lat);
     let stations: Array<{ id: string; name: string; lng: number; lat: number; distanceM: number }>;
     let source: string;
     try {
@@ -96,7 +98,7 @@ const chargingQuery = {
       source = "amap_webservice:place/around";
     } catch (e) {
       if (!(e instanceof Error && e.message.includes("未配置"))) throw e;
-      const db = await prisma.poi.findMany({ where: { category: "charging_station" } });
+      const db = await prisma.poi.findMany({ where: { category: "charging_station", cityKey: scopeCity } });
       stations = db
         .map((p) => ({ id: p.id, name: p.name, lng: p.lng, lat: p.lat, distanceM: Math.round(haversineM(args.lng, args.lat, p.lng, p.lat)) }))
         .filter((p) => p.distanceM <= args.radiusM);
@@ -138,9 +140,15 @@ const areaStats = {
   name: "area_stats",
   label: "区域空间统计",
   description: "500m 网格覆盖分析：格网中心到最近充电站样本距离，≤800m 记覆盖（样本口径下限）。",
-  schema: z.object({ centerLng: z.number(), centerLat: z.number(), spanM: z.number().int().min(1000).max(6000).default(3000), cellM: z.number().int().min(250).max(1000).default(500) }),
-  execute: async (args: { centerLng: number; centerLat: number; spanM: number; cellM: number }): Promise<ToolResult> => {
-    const cov = await coverageAnalysis(args);
+  schema: z.object({ centerLng: z.number(), centerLat: z.number(), spanM: z.number().int().min(1000).max(6000).default(3000), cellM: z.number().int().min(250).max(1000).default(500), cityKey: z.string().max(40).optional() }),
+  execute: async (args: { centerLng: number; centerLat: number; spanM: number; cellM: number; cityKey?: string }): Promise<ToolResult> => {
+    const cov = await coverageAnalysis({
+      centerLng: args.centerLng,
+      centerLat: args.centerLat,
+      spanM: args.spanM,
+      cellM: args.cellM,
+      cityKey: args.cityKey ?? cityFromCoords(args.centerLng, args.centerLat),
+    });
     const uncovered = cov.cells.filter((c) => !c.covered).sort((a, b) => b.nearestM - a.nearestM);
     return {
       summary: `${cov.grid.n}×${cov.grid.n} 网格：覆盖 ${cov.coveredCount}/${cov.totalCount}（样本口径下限）；最大缺口格网距站 ${uncovered[0]?.nearestM ?? 0}m`,
@@ -177,24 +185,20 @@ const candidateScore = {
   }): Promise<ToolResult> => {
     const weights: Weights = normalizeWeights(args.weights as Partial<Weights> | undefined);
     const batchId = randomUUID();
-    const dbCharging = await prisma.poi.findMany({ where: { category: "charging_station" } });
     const rows = [];
     const accessNotes: string[] = [];
 
     for (const cid of args.candidateIds) {
       const candidate = await prisma.candidate.findUnique({ where: { id: cid }, include: { feasibility: true, metricsSnapshot: true } });
       if (!candidate) throw new Error(`候选 ${cid} 不存在`);
+      // V2.2 隔离：库内充电站只取该候选所在城市
+      const dbCharging = await prisma.poi.findMany({
+        where: { category: "charging_station", cityKey: candidate.cityKey },
+      });
       let snapshot: MetricsSnapshot | null = candidate.metricsSnapshot ? (candidate.metricsSnapshot.metrics as unknown as MetricsSnapshot) : null;
       if (args.refreshMetrics || !snapshot) {
         const nearby = await nearbyAnalysis({ lng: candidate.lng, lat: candidate.lat }, [500, 1000, 2000]);
         snapshot = buildMetricsSnapshot(nearby, dbCharging);
-        const completeness =
-          snapshot.sourceMode === "amap_webservice" ? 1 : snapshot.sourceMode === "partial_amap" ? 0.85 : 0.6;
-        await prisma.candidateMetrics.upsert({
-          where: { candidateId: cid },
-          update: { metrics: snapshot as object, dataSources: snapshot.sources, missing: [], completeness, computedAt: new Date() },
-          create: { candidateId: cid, metrics: snapshot as object, dataSources: snapshot.sources, missing: [], completeness },
-        });
       }
 
       // 可达性：候选位置 × 需求锚点（方向必须正确：从需求点出发到拟建站）
@@ -221,23 +225,65 @@ const candidateScore = {
         access = acc.length > 0 ? acc : null;
       }
 
-      const dims = computeDimensions({
-        candidateId: cid, metrics: snapshot, access,
-        feasibility: candidate.feasibility
-          ? { powerCapacityOk: candidate.feasibility.powerCapacityOk, landLeaseYears: candidate.feasibility.landLeaseYears, fireCompliant: candidate.feasibility.fireCompliant }
-          : null,
-      });
-      const out = scoreWithWeights(dims, weights);
+      const out = evaluateCandidate(
+        {
+          candidateId: cid, metrics: snapshot, access,
+          feasibility: candidate.feasibility
+            ? { powerCapacityOk: candidate.feasibility.powerCapacityOk, landLeaseYears: candidate.feasibility.landLeaseYears, fireCompliant: candidate.feasibility.fireCompliant }
+            : null,
+        },
+        weights,
+      );
+      const dims = out.dimensions;
+
+      // 指标快照落库：完整度来自"实际采集项/应有项"（与权重无关）
+      if (snapshot) {
+        await prisma.candidateMetrics.upsert({
+          where: { candidateId: cid },
+          update: {
+            metrics: snapshot as object,
+            dataSources: snapshot.sources,
+            missing: out.dataCompleteness.missing as object,
+            completeness: out.dataCompleteness.ratio,
+            computedAt: new Date(),
+          },
+          create: {
+            candidateId: cid,
+            metrics: snapshot as object,
+            dataSources: snapshot.sources,
+            missing: out.dataCompleteness.missing as object,
+            completeness: out.dataCompleteness.ratio,
+          },
+        });
+      }
       const score = await prisma.decisionScore.create({
         data: { candidateId: cid, model: MODEL_VERSION, weights: weights as object, dimensions: dims as object, total: out.total, evaluableWeight: out.evaluableWeight, batchId },
       });
-      rows.push({ candidateId: cid, name: candidate.name, total: out.total, evaluableWeight: out.evaluableWeight, dimensions: dims, scoreId: score.id });
+      rows.push({
+        candidateId: cid,
+        name: candidate.name,
+        total: out.total,
+        evaluableWeight: out.evaluableWeight,
+        dataCompleteness: out.dataCompleteness.ratio,
+        dataStatus: out.dataCompleteness.status,
+        confidence: out.confidence,
+        dimensions: dims,
+        scoreId: score.id,
+      });
     }
-    rows.sort((a, b) => b.total - a.total);
-    for (let i = 0; i < rows.length; i++) {
-      await prisma.decisionScore.update({ where: { id: rows[i]!.scoreId }, data: { rank: i + 1 } });
+    // 数据严重不足的候选不参与正式排名（仅展示参考分）
+    const rankable = rows.filter((r) => r.dataStatus !== "insufficient" && r.evaluableWeight > 0).sort((a, b) => b.total - a.total);
+    const unranked = rows.filter((r) => !(r.dataStatus !== "insufficient" && r.evaluableWeight > 0));
+    for (let i = 0; i < rankable.length; i++) {
+      await prisma.decisionScore.update({ where: { id: rankable[i]!.scoreId }, data: { rank: i + 1 } });
     }
-    const ranked = rows.map((r, i) => ({ ...r, rank: i + 1 }));
+    for (const r of unranked) {
+      await prisma.decisionScore.update({ where: { id: r.scoreId }, data: { rank: null } });
+    }
+    const ranked = [
+      ...rankable.map((r, i) => ({ ...r, rank: i + 1 })),
+      ...unranked.map((r) => ({ ...r, rank: null })),
+    ];
     const accessMeasured = ranked.filter((r) => r.dimensions.some((d) => d.key === "accessibility" && d.evaluable)).length;
 
     return {
@@ -247,7 +293,12 @@ const candidateScore = {
         `${args.anchors ? `，需求锚点 ${args.anchors.length} 个` : "，未提供需求锚点"}）`,
       data: { batchId, weights, modelVersion: MODEL_VERSION, ranking: ranked, accessNotes },
       evidence: [
-        ...ranked.map((r) => `${r.name}：${r.total} 分（完整度 ${Math.round(r.evaluableWeight * 100)}%）`),
+        ...ranked.map(
+          (r) =>
+            `${r.name}：${r.total} 分（数据完整度 ${Math.round(r.dataCompleteness * 100)}%，可信度 ${r.confidence}${
+              r.rank === null ? "，数据严重不足·不参与排名" : ""
+            }）`,
+        ),
         ...accessNotes.slice(0, 3),
       ],
       sources: [`decision_engine:${MODEL_VERSION}`, "candidate_metrics_snapshot", ...(args.anchors ? ["amap_webservice:direction/driving"] : [])],
@@ -305,9 +356,13 @@ const reportGenerate = {
   name: "report_generate",
   label: "决策报告生成",
   description: "由库内真实评分与证据链生成结构化决策报告并落库（正文不含 AI 生成内容）。",
-  schema: z.object({ title: z.string().min(1).max(120), candidateId: z.string().optional() }),
-  execute: async (args: { title: string; candidateId?: string }): Promise<ToolResult> => {
-    const content = await buildReportContent({ title: args.title, candidateId: args.candidateId });
+  schema: z.object({ title: z.string().min(1).max(120), candidateId: z.string().optional(), cityKey: z.string().max(40).optional() }),
+  execute: async (args: { title: string; candidateId?: string; cityKey?: string }): Promise<ToolResult> => {
+    const content = await buildReportContent({
+      title: args.title,
+      candidateId: args.candidateId,
+      cityKey: args.cityKey ?? DEFAULT_CITY_KEY,
+    });
     const report = await prisma.report.create({
       data: {
         title: args.title,

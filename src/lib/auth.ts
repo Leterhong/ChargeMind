@@ -1,4 +1,5 @@
 import { scrypt as scryptCb, timingSafeEqual, createHash } from "node:crypto";
+import { isIP } from "node:net";
 import { prisma } from "@/lib/prisma";
 import { AppError, Errors } from "@/lib/errors";
 import { logger } from "@/lib/logger";
@@ -53,7 +54,13 @@ export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-/** 签发会话：返回 Cookie 值并写 AdminSession 审计记录。 */
+/**
+ * 签发会话：返回 Cookie 值并写 AdminSession 记录。
+ *
+ * **失败关闭**：写库失败即抛 503，不签发令牌。
+ * 原因：会话撤销依赖 AdminSession 记录，若记录缺失则令牌无法被撤销，
+ * 等于发放了一个永久有效的凭证（V2.2 S1 修复）。
+ */
 export async function issueSession(meta: { ip?: string; userAgent?: string }): Promise<{ token: string; expiresAt: Date }> {
   const iat = Math.floor(Date.now() / 1000);
   const exp = iat + SESSION_TTL_S;
@@ -64,8 +71,8 @@ export async function issueSession(meta: { ip?: string; userAgent?: string }): P
       data: { tokenHash: hashToken(token), ip: meta.ip ?? null, userAgent: meta.userAgent ?? null, expiresAt },
     });
   } catch (e) {
-    // 审计表写入失败不应阻断登录（令牌本身无状态可校验）
-    logger.warn("admin_session_persist_failed", { err: e });
+    logger.error("admin_session_persist_failed", { err: e });
+    throw new AppError("AUTH_UNAVAILABLE", "会话签发失败（会话存储不可用），请稍后重试", 503);
   }
   return { token, expiresAt };
 }
@@ -81,29 +88,40 @@ export function readCookie(req: Request, name: string): string | null {
   return null;
 }
 
-/** 校验当前请求的管理员身份；失败抛 401。 */
-export async function requireAdmin(req: Request): Promise<SessionPayload> {
-  const token = readCookie(req, SESSION_COOKIE);
-  if (!token) throw Errors.unauthorized("请先登录管理员账户");
+/**
+ * 权威会话校验：签名 + 服务端记录 + 撤销状态 + 过期时间。
+ *
+ * 三条失败关闭规则（V2.2 S1~S3）：
+ * 1. 数据库中**查不到**对应 AdminSession 记录 → 401（不再放行）；
+ * 2. 记录已撤销或已过期 → 401；
+ * 3. 数据库不可用 → 503 AUTH_UNAVAILABLE（不允许把"查不到"当成"没问题"）。
+ */
+export async function validateSessionToken(token: string): Promise<SessionPayload> {
   const payload = await verifySession(token);
   if (!payload) throw Errors.unauthorized("登录已过期，请重新登录");
 
-  // 服务端撤销校验：登出或强制下线后，已签发的令牌立即失效。
-  // 令牌本身无状态（middleware 可在 Edge 快速校验签名），此处再做一次权威状态确认。
+  let rec: { revokedAt: Date | null; expiresAt: Date } | null;
   try {
-    const rec = await prisma.adminSession.findUnique({
+    rec = await prisma.adminSession.findUnique({
       where: { tokenHash: hashToken(token) },
-      select: { revokedAt: true },
+      select: { revokedAt: true, expiresAt: true },
     });
-    if (rec?.revokedAt) throw Errors.unauthorized("会话已退出，请重新登录");
-    if (!rec) logger.warn("admin_session_record_missing", { sub: payload.sub });
   } catch (e) {
-    if (e instanceof AppError && e.code === "UNAUTHORIZED") throw e;
-    // 审计表不可用时不阻断业务，但留痕
-    logger.warn("admin_session_check_failed", { err: e });
+    logger.error("admin_session_check_failed", { err: e });
+    throw new AppError("AUTH_UNAVAILABLE", "会话状态校验失败（认证存储不可用），请稍后重试", 503);
   }
 
+  if (!rec) throw Errors.unauthorized("会话不存在或已被清理，请重新登录");
+  if (rec.revokedAt) throw Errors.unauthorized("会话已退出，请重新登录");
+  if (rec.expiresAt.getTime() <= Date.now()) throw Errors.unauthorized("会话已过期，请重新登录");
   return payload;
+}
+
+/** 校验当前请求的管理员身份；失败抛 401/503（失败关闭）。 */
+export async function requireAdmin(req: Request): Promise<SessionPayload> {
+  const token = readCookie(req, SESSION_COOKIE);
+  if (!token) throw Errors.unauthorized("请先登录管理员账户");
+  return validateSessionToken(token);
 }
 
 /** 撤销当前请求对应的令牌（登出）。 */
@@ -130,11 +148,58 @@ export function guarded<T>(handler: (req: Request, session: SessionPayload) => P
   };
 }
 
+/**
+ * 客户端来源信息。
+ *
+ * **IP 不被无条件信任**（V2.2 S5）：IP 头可由客户端任意伪造，直接取 X-Forwarded-For
+ * 的首个值等于把限流开关交给攻击者。
+ *
+ * - `TRUST_PROXY=false`（默认）：忽略所有 IP 头，返回固定标识 `direct`。
+ *   所有请求共用一个限流桶——粒度粗，但无法通过伪造头绕过。
+ * - `TRUST_PROXY=true`：仅在确实有反向代理时开启。客户端 IP 取
+ *   `X-Forwarded-For[len - TRUST_PROXY_HOPS]`（右侧 N 跳为我方可信代理），
+ *   且必须通过 `isIP()` 校验，否则回落 `untrusted`。
+ */
 export function clientMeta(req: Request): { ip: string; userAgent: string } {
-  const fwd = req.headers.get("x-forwarded-for");
-  const ip = (fwd ? fwd.split(",")[0] : req.headers.get("x-real-ip")) ?? "unknown";
   const userAgent = (req.headers.get("user-agent") ?? "unknown").slice(0, 300);
-  return { ip: ip?.trim() ?? "unknown", userAgent };
+  return { ip: resolveClientIp(req), userAgent };
+}
+
+export function resolveClientIp(req: Request): string {
+  const trust = process.env.TRUST_PROXY === "true";
+  if (!trust) return "direct";
+
+  const rawHops = Number(process.env.TRUST_PROXY_HOPS ?? "1");
+  const hops = Number.isFinite(rawHops) && rawHops >= 1 && rawHops <= 10 ? Math.floor(rawHops) : 1;
+
+  const xff = req.headers.get("x-forwarded-for");
+  if (xff) {
+    const parts = xff
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length > 0) {
+      const idx = parts.length - hops;
+      const candidate = idx >= 0 ? parts[idx] : parts[0];
+      if (candidate && isIP(stripPort(candidate))) return stripPort(candidate);
+    }
+  }
+  const real = req.headers.get("x-real-ip")?.trim();
+  if (real && isIP(stripPort(real))) return stripPort(real);
+  return "untrusted";
+}
+
+/** 兼容 `1.2.3.4:5678` 与 IPv6 字面量 */
+function stripPort(value: string): string {
+  const v = value.trim();
+  if (v.startsWith("[")) {
+    const end = v.indexOf("]");
+    return end > 0 ? v.slice(1, end) : v;
+  }
+  if (isIP(v)) return v;
+  const idx = v.lastIndexOf(":");
+  if (idx > 0 && /^\d+$/.test(v.slice(idx + 1)) && isIP(v.slice(0, idx))) return v.slice(0, idx);
+  return v;
 }
 
 /** 安全审计留痕：任何敏感写操作都应记录（detail 不含密钥明文）。 */

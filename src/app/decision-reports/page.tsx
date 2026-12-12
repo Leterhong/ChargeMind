@@ -1,12 +1,17 @@
+import { requireAdminPage } from "@/lib/page-guard";
 import { prisma } from "@/lib/prisma";
+import { getCurrentCityKey } from "@/lib/city-context";
 import { ReportsPanel } from "@/features/decision-reports/panel";
 
 export const dynamic = "force-dynamic";
 
 export default async function DecisionReportsPage() {
+  // 禁止未登录/已撤销会话渲染业务页面（与 API 共用同一校验）
+  await requireAdminPage();
+  const cityKey = await getCurrentCityKey();
   const [reports, candidates] = await Promise.all([
-    prisma.report.findMany({ orderBy: { createdAt: "desc" }, take: 50 }),
-    prisma.candidate.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, name: true } }),
+    prisma.report.findMany({ where: { cityKey }, orderBy: { createdAt: "desc" }, take: 50 }),
+    prisma.candidate.findMany({ where: { cityKey }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } }),
   ]);
   return (
     <ReportsPanel

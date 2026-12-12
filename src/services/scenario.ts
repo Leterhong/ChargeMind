@@ -6,9 +6,10 @@ import { logger } from "@/lib/logger";
 import {
   DIMENSIONS,
   MODEL_VERSION,
-  computeDimensions,
+  evaluateCandidate,
   normalizeWeights,
   scoreWithWeights,
+  computeDimensions,
   type DimensionKey,
   type DimensionResult,
   type MetricsSnapshot,
@@ -192,6 +193,8 @@ function applyCompetitorAdjustments(
  */
 export async function runScenarioSimulation(opts: {
   candidateIds: string[];
+  /** 当前城市（V2.2）：候选必须全部属于该城市，否则拒绝 */
+  cityKey: string;
   presetKeys?: string[];
   adjustments?: ScenarioAdjustments;
   sensitivityDeltaPoints?: number;
@@ -211,11 +214,15 @@ export async function runScenarioSimulation(opts: {
   const runId = randomUUID();
 
   const candidates = await prisma.candidate.findMany({
-    where: { id: { in: candidateIds } },
+    where: { id: { in: candidateIds }, cityKey: opts.cityKey },
     include: { metricsSnapshot: true, feasibility: true },
   });
   if (candidates.length !== candidateIds.length) {
-    throw Errors.notFound(`候选点（期望 ${candidateIds.length} 个，实际 ${candidates.length} 个）`);
+    const found = new Set(candidates.map((c) => c.id));
+    const outside = candidateIds.filter((id) => !found.has(id));
+    throw Errors.invalid(
+      `候选 ${outside.join("、")} 不属于当前城市（${opts.cityKey}）；情景模拟只能在同一城市内的候选之间比较`,
+    );
   }
 
   const matrix: ScenarioCell[] = [];
@@ -244,19 +251,22 @@ export async function runScenarioSimulation(opts: {
         continue;
       }
       const snapshot = applyCompetitorAdjustments(rawSnapshot, { lng: c.lng, lat: c.lat }, adj, applied);
-      const dims = computeDimensions({
-        candidateId: c.id,
-        metrics: snapshot,
-        access: null,
-        feasibility: c.feasibility
-          ? {
-              powerCapacityOk: c.feasibility.powerCapacityOk,
-              landLeaseYears: c.feasibility.landLeaseYears,
-              fireCompliant: c.feasibility.fireCompliant,
-            }
-          : null,
-      });
-      const out = scoreWithWeights(dims, weights);
+      const out = evaluateCandidate(
+        {
+          candidateId: c.id,
+          metrics: snapshot,
+          access: null,
+          feasibility: c.feasibility
+            ? {
+                powerCapacityOk: c.feasibility.powerCapacityOk,
+                landLeaseYears: c.feasibility.landLeaseYears,
+                fireCompliant: c.feasibility.fireCompliant,
+              }
+            : null,
+        },
+        weights,
+      );
+      const dims = out.dimensions;
       rows.push({
         presetKey: preset.key,
         presetName: preset.name,
@@ -435,6 +445,7 @@ export async function runScenarioSimulation(opts: {
 /** 单候选快速情景（兼容旧 /api/simulation 调用形状） */
 export async function runSingleCandidateScenario(opts: {
   candidateId: string;
+  cityKey: string;
   excludeCompetitorIds?: string[];
   weights?: Partial<Weights>;
 }) {
@@ -443,6 +454,9 @@ export async function runSingleCandidateScenario(opts: {
     include: { metricsSnapshot: true, feasibility: true },
   });
   if (!candidate) throw Errors.notFound("候选点");
+  if (candidate.cityKey !== opts.cityKey) {
+    throw Errors.invalid(`候选不属于当前城市（${opts.cityKey}），请先切换城市`);
+  }
   const rawSnapshot = candidate.metricsSnapshot ? (candidate.metricsSnapshot.metrics as unknown as MetricsSnapshot) : null;
   if (!rawSnapshot) throw Errors.invalid("该候选尚无周边指标快照，请先在智能选址页完成取数评分");
 

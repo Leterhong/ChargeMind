@@ -72,12 +72,18 @@ async function logCall(entry: {
   }
 }
 
-async function callCached<T extends BaseResp>(path: string, params: Record<string, string>): Promise<T> {
+export interface CachedPayload<T> {
+  body: T;
+  fromCache: boolean;
+  fetchedAt: Date;
+}
+
+async function callCached<T extends BaseResp>(path: string, params: Record<string, string>): Promise<CachedPayload<T>> {
   const hash = paramHash(path, params);
   const cached = await prisma.poiQueryCache.findUnique({ where: { queryHash: hash } });
   if (cached && Date.now() - cached.fetchedAt.getTime() < CACHE_TTL_MS) {
     await logCall({ endpoint: path, params, status: "cache_hit" });
-    return cached.payload as unknown as T;
+    return { body: cached.payload as unknown as T, fromCache: true, fetchedAt: cached.fetchedAt };
   }
 
   const key = getServerEnv().AMAP_WEBSERVICE_KEY;
@@ -106,26 +112,46 @@ async function callCached<T extends BaseResp>(path: string, params: Record<strin
     });
   }
   await logCall({ endpoint: path, params, status: "ok", infocode: body.infocode, durationMs });
+  const fetchedAt = new Date();
   await prisma.poiQueryCache.upsert({
     where: { queryHash: hash },
-    update: { payload: body as object, fetchedAt: new Date() },
+    update: { payload: body as object, fetchedAt },
     create: { queryHash: hash, endpoint: path, params: params as object, payload: body as object },
   });
-  return body;
+  return { body, fromCache: false, fetchedAt };
 }
 
-/** 周边分类检索：分页拉取（上限 MAX_PAGES）+ 按 poiId 去重。 */
+/** 工具级查询状态：来源（source）与状态（status）严格分开 */
+export type PoiQueryStatus = "success" | "empty" | "failed" | "not_queried" | "cached";
+export type PoiQuerySource = "amap_webservice" | "amap_cache" | "db_sample" | "user_input";
+
+export interface AroundResult {
+  pois: RawPoi[];
+  pages: number;
+  deduped: number;
+  status: PoiQueryStatus;
+  source: PoiQuerySource;
+  fromCache: boolean;
+  fetchedAt: string;
+  /** 失败时的原因（仅 status=failed 时有值） */
+  errorReason?: string;
+}
+
+/** 周边分类检索：分页拉取（上限 MAX_PAGES）+ 按 poiId 去重（V2.2：返回状态与来源）。 */
 export async function aroundByCategory(opts: {
   location: string;
   radiusM: number;
   codes: string[];
-}): Promise<{ pois: RawPoi[]; pages: number; deduped: number }> {
+}): Promise<AroundResult> {
   const types = opts.codes.join("|");
   const seen = new Map<string, RawPoi>();
   let pages = 0;
   let rawTotal = 0;
+  let anyCache = false;
+  let anyLive = false;
+  let fetchedAt = new Date();
   for (let page = 1; page <= MAX_PAGES; page++) {
-    const body = await callCached<BaseResp & { pois?: RawPoi[]; count?: string }>("/v3/place/around", {
+    const res = await callCached<BaseResp & { pois?: RawPoi[]; count?: string }>("/v3/place/around", {
       location: opts.location,
       types,
       radius: String(Math.min(Math.max(opts.radiusM, 100), 50000)),
@@ -135,17 +161,25 @@ export async function aroundByCategory(opts: {
       sortrule: "distance",
     });
     pages++;
-    const pois = body.pois ?? [];
+    if (res.fromCache) anyCache = true;
+    else anyLive = true;
+    if (page === 1) fetchedAt = res.fetchedAt;
+    const pois = res.body.pois ?? [];
     rawTotal += pois.length;
     for (const p of pois) if (!seen.has(p.id)) seen.set(p.id, p);
     if (pois.length < 25) break;
   }
-  return { pois: [...seen.values()], pages, deduped: rawTotal - seen.size };
+
+  const list = [...seen.values()];
+  // 状态与来源分开：status 描述"查到了什么"，source 描述"数据来自哪里"
+  const status: PoiQueryStatus = list.length === 0 ? "empty" : anyCache && !anyLive ? "cached" : "success";
+  const source: PoiQuerySource = anyLive ? "amap_webservice" : anyCache ? "amap_cache" : "amap_webservice";
+  return { pois: list, pages, deduped: rawTotal - list.length, status, source, fromCache: anyCache && !anyLive, fetchedAt: fetchedAt.toISOString() };
 }
 
 /** 关键词检索（地点搜索/消歧），单页。 */
 export async function searchText(keywords: string, city: string): Promise<RawPoi[]> {
-  const body = await callCached<BaseResp & { pois?: RawPoi[] }>("/v3/place/text", {
+  const res = await callCached<BaseResp & { pois?: RawPoi[] }>("/v3/place/text", {
     keywords,
     city,
     citylimit: "true",
@@ -153,18 +187,18 @@ export async function searchText(keywords: string, city: string): Promise<RawPoi
     page: "1",
     extensions: "base",
   });
-  return body.pois ?? [];
+  return res.body.pois ?? [];
 }
 
 /** 驾车路径（可达性分析用），返回首条方案摘要。 */
 export async function driving(origin: string, destination: string) {
-  const body = await callCached<BaseResp & { route?: { paths?: Array<{ distance: string; duration: string }> } }>(
+  const res = await callCached<BaseResp & { route?: { paths?: Array<{ distance: string; duration: string }> } }>(
     "/v3/direction/driving",
     { origin, destination, strategy: "0", extensions: "base" },
   );
-  const first = body.route?.paths?.[0];
+  const first = res.body.route?.paths?.[0];
   if (!first) return null;
-  return { distanceM: Number(first.distance), durationS: Number(first.duration) };
+  return { distanceM: Number(first.distance), durationS: Number(first.duration), fromCache: res.fromCache };
 }
 
 export function parseLocation(loc: string): { lng: number; lat: number } | null {

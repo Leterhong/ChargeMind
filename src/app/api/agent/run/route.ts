@@ -5,6 +5,7 @@ import { chatWithUserModel, type ChatMessage } from "@/services/model-client";
 import { scoreCandidate } from "@/services/scoring";
 import { logger } from "@/lib/logger";
 import { requireAdmin } from "@/lib/auth";
+import { getCurrentCityKey } from "@/lib/city-context";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -25,11 +26,12 @@ export async function POST(req: Request) {
   try {
     await requireAdmin(req);
     const body = runSchema.parse(await req.json());
+    const cityKey = await getCurrentCityKey();
     const steps: Array<{ step: string; status: "done" | "skipped"; summary: string }> = [];
 
-    // 步骤1：取数（数据库内真实 POI）
-    const competitors = await prisma.poi.findMany({ where: { category: "charging_station" } });
-    steps.push({ step: "取数", status: "done", summary: `读取竞品充电站样本 ${competitors.length} 站（库内真实 POI）` });
+    // 步骤1：取数（数据库内真实 POI，仅当前城市）
+    const competitors = await prisma.poi.findMany({ where: { category: "charging_station", cityKey } });
+    steps.push({ step: "取数", status: "done", summary: `读取本城（${cityKey}）竞品充电站样本 ${competitors.length} 站（库内真实 POI）` });
 
     // 步骤2：确定性计算
     let analysis: Record<string, unknown> = {};
@@ -37,11 +39,12 @@ export async function POST(req: Request) {
       if (!body.candidateId) throw Errors.invalid("site_review 任务需要 candidateId");
       const candidate = await prisma.candidate.findUnique({ where: { id: body.candidateId } });
       if (!candidate) throw Errors.notFound("候选点");
+      if (candidate.cityKey !== cityKey) throw Errors.invalid("候选不属于当前城市，请先切换城市");
       const result = scoreCandidate(candidate, competitors);
       analysis = { candidate: { id: candidate.id, name: candidate.name }, ...result };
       steps.push({ step: "评分计算", status: "done", summary: `演示口径 ${result.caliber} 总分 ${result.total}` });
     } else {
-      const snapshot = await prisma.supplySnapshot.findFirst({ orderBy: { collectedAt: "desc" } });
+      const snapshot = await prisma.supplySnapshot.findFirst({ where: { cityKey }, orderBy: { collectedAt: "desc" } });
       if (!snapshot) throw Errors.notFound("供给快照");
       analysis = {
         areaName: snapshot.areaName,

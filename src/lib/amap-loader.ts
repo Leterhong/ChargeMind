@@ -57,9 +57,17 @@ export interface PlaceSearchLike {
   setPageIndex(n: number): void;
 }
 
+/** 高德 Driving 返回的路径点（坐标由 SDK 提供，禁止自行插值） */
+export interface DrivingStep {
+  path?: Array<{ getLng(): number; getLat(): number }>;
+  distance?: number;
+  time?: number;
+  instruction?: string;
+}
+
 export interface DrivingRouteResult {
   info: string;
-  routes?: Array<{ distance: number; time: number }>;
+  routes?: Array<{ distance: number; time: number; steps?: DrivingStep[] }>;
 }
 
 export interface DrivingLike {

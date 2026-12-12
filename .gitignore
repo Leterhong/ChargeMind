@@ -9,3 +9,7 @@ next-env.d.ts
 # 本地工作区（部署脚本、记忆日志、临时探测文件）
 .workbuddy/
 .workbuddy.zip
+
+# 运行/调试产物
+*.log
+/tmp-*

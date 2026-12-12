@@ -1,4 +1,6 @@
+import { requireAdminPage } from "@/lib/page-guard";
 import { prisma } from "@/lib/prisma";
+import { getCurrentCityKey } from "@/lib/city-context";
 import { haversineM } from "@/services/scoring";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/primitives";
@@ -8,9 +10,12 @@ import { BlindspotPanel } from "@/features/coverage/blindspot-panel";
 export const dynamic = "force-dynamic";
 
 export default async function CompetitorAnalysisPage() {
+  // 禁止未登录/已撤销会话渲染业务页面（与 API 共用同一校验）
+  await requireAdminPage();
+  const cityKey = await getCurrentCityKey();
   const [competitors, candidates] = await Promise.all([
-    prisma.poi.findMany({ where: { category: "charging_station" }, orderBy: { name: "asc" } }),
-    prisma.candidate.findMany({ orderBy: { createdAt: "asc" } }),
+    prisma.poi.findMany({ where: { cityKey, category: "charging_station" }, orderBy: { name: "asc" } }),
+    prisma.candidate.findMany({ where: { cityKey }, orderBy: { createdAt: "asc" } }),
   ]);
 
   const matrix = candidates.map((c) => ({

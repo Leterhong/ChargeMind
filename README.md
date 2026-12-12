@@ -6,9 +6,10 @@
 
 技术栈：Next.js 15 App Router · React 19 · TypeScript Strict · Tailwind CSS · Radix UI · Zustand · Prisma · PostgreSQL 16 · ECharts · 高德 JSAPI 2.0 + Web 服务 API。
 
-- 评分模型：`six_dim_v2`（确定性六维，权重强制归一，缺失不默认满分）
+- 评分模型：`six_dim_v2`（确定性六维，权重强制归一，缺失不默认满分；**权重/数据完整度/可评估比例/可信度四者分离**）
 - Agent：11 步真实工具链，需求锚点与候选位置分离，可达性用驾车实测
-- 数据来源：`amap_webservice` / `partial_amap` / `db_sample_fallback` 三级显式标注
+- 数据来源：`amap_webservice` / `amap_cache` / `db_sample` / `user_input`，与查询状态（success/empty/failed/not_queried/cached）**分开表示**
+- 城市隔离：POI / 候选 / 覆盖 / 盲区 / 情景 / 报告全部按城市过滤，跨城计算直接拒绝
 - 安全：HMAC 会话 + 双防线鉴权 + SSRF 四关卡 + 密钥加密 + 审计留痕
 
 ## 快速开始
@@ -25,6 +26,8 @@
 npm install
 # 国内网络可用镜像：npm install --registry=https://registry.npmmirror.com
 ```
+
+依赖必须可重现：仓库已提交 `package-lock.json`，Docker 构建与 CI 一律使用 `npm ci`（lockfile 缺失或不一致会直接失败）。
 
 ### 3. 配置环境变量
 
@@ -45,6 +48,15 @@ cp .env.example .env
 - `NEXT_PUBLIC_AMAP_JSAPI_KEY` / `NEXT_PUBLIC_AMAP_SECURITY_CODE`：高德**「Web端 JS API」**类型 Key（前端地图）。也可在设置页**运行时配置**，免重新构建
 - `COOKIE_SECURE`：纯 HTTP 部署必须为 `false`；前置 TLS 后改 `true`
 - `SESSION_SECRET`：可选，缺省由 `CONFIG_ENCRYPTION_KEY` 派生
+- `NODE_ENV` / `FORCE_HTTPS` / `TRUST_PROXY` / `TRUST_PROXY_HOPS` / `ALLOW_INSECURE_DEFAULTS`：V2.2 安全闸门（见下）
+
+**V2.2 安全闸门（会实际阻断运行，不只是配置）**
+
+- 生产环境（`NODE_ENV=production`）默认强制 HTTPS：非 https 请求 308，Cookie 自动加 Secure；
+- 弱数据库口令（示例值或 <12 位）、未配置管理员密码、Cookie 未 Secure → `503 INSECURE_CONFIG`；
+- `TRUST_PROXY=false`（默认）时**忽略** `X-Forwarded-For`/`X-Real-IP`，伪造 IP 无法重置登录限流；
+  确有反向代理时设 `TRUST_PROXY=true` 并按实际跳数设 `TRUST_PROXY_HOPS`；
+- 纯 HTTP 内网/演示部署需显式 `ALLOW_INSECURE_DEFAULTS=true`（健康检查会持续报告未满足项）。
 
 完整说明见 [docs/environment.md](docs/environment.md)，高德两类 Key 的区别见 [docs/v21-amap-setup.md](docs/v21-amap-setup.md)。
 
@@ -67,11 +79,13 @@ npm run dev                       # http://localhost:3000
 ### 6. 验证
 
 ```bash
-npm run typecheck                                    # TS 严格检查
+npm run typecheck                                    # TS 严格检查（0 错误）
 curl -o /dev/null -w '%{http_code}\n' localhost:3000/api/health   # 200
-npx tsx scripts/unit-tests.ts                        # 单元测试（期望 18/18）
-ADMIN_PASSWORD=*** AMAP_BASE=http://127.0.0.1:3000 node scripts/e2e-tests.mjs  # 端到端（期望 25/25）
+npx tsx scripts/unit-tests.ts                        # 单元测试（期望 26/26）
+ADMIN_PASSWORD=*** AMAP_BASE=http://127.0.0.1:3000 node scripts/e2e-tests.mjs  # 端到端（期望 33/33）
 ```
+
+端到端含城市隔离、SSRF、限流抗伪造、登出后 SSR 拦截等用例；限流为进程内实现，重跑前重启进程。
 
 ## 功能模块
 
@@ -79,9 +93,9 @@ ADMIN_PASSWORD=*** AMAP_BASE=http://127.0.0.1:3000 node scripts/e2e-tests.mjs  #
 |---|---|---|
 | `/login` | 登录 | 管理员认证（限流 5 次/10 分钟） |
 | `/dashboard` | 总览 | 库内指标、供给快照图表、配置与健康状态 |
-| `/site-selection` | 智能选址 | 地图工作台：POI/候选图层、筛选、评分、新建候选 |
+| `/site-selection` | 智能选址 | 地图工作台：搜索地址与定位、**真实路线绘制**、三档盲区、候选去重与评估状态 |
 | `/business-analysis` | 商圈分析 | 需求锚点结构与 1km 供给快照 |
-| `/competitor-analysis` | 竞争分析 | 候选×竞品距离矩阵 + **多半径覆盖盲区识别** |
+| `/competitor-analysis` | 竞争分析 | 候选×竞品距离矩阵（**仅本城**）+ 多半径覆盖盲区识别 |
 | `/scenario-simulation` | 情景模拟 | 方案A/B/C/D 四套权重策略 × 候选矩阵、假设调整、**敏感性分析** |
 | `/ai-agent` | AI 助手 | 11 步真实工具链 + 可选 AI 解读（用户配置模型） |
 | `/decision-reports` | 决策报告 | 证据链驱动的结构化报告，可导出 HTML / 打印 PDF |
@@ -139,7 +153,13 @@ docs/             # 交付文档（见下）
 
 | 文档 | 内容 |
 |---|---|
-| [docs/v21-audit-report.md](docs/v21-audit-report.md) | 工程审计报告（逐模块状态） |
+| [docs/v22-audit.md](docs/v22-audit.md) | **V2.2 审计报告**（34 项问题、文件矩阵、实施顺序） |
+| [docs/v22-security-fixes.md](docs/v22-security-fixes.md) | **V2.2 安全修复**（认证失败关闭 / IP 抗伪造 / 生产闸门） |
+| [docs/v22-city-isolation.md](docs/v22-city-isolation.md) | **V2.2 城市隔离**（迁移、上下文、22 处查询、空态） |
+| [docs/v22-scoring-and-completeness.md](docs/v22-scoring-and-completeness.md) | **V2.2 评分与数据完整度**（部分失败不补零、四概念分离） |
+| [docs/v22-map-and-poi-status.md](docs/v22-map-and-poi-status.md) | **V2.2 地图工作台与 POI 状态**（路线绘制、搜索竞态、五态） |
+| [docs/v22-test-report.md](docs/v22-test-report.md) | **V2.2 测试报告**（26 单元 + 33 端到端，含未执行项） |
+| [docs/v21-audit-report.md](docs/v21-audit-report.md) | V2.1 工程审计报告 |
 | [docs/v21-priority-list.md](docs/v21-priority-list.md) | P0/P1/P2 问题清单 |
 | [docs/v21-database-migration.md](docs/v21-database-migration.md) | 数据库迁移记录 |
 | [docs/v21-api-changes.md](docs/v21-api-changes.md) | API 变更说明 |
@@ -168,4 +188,6 @@ docs/             # 交付文档（见下）
 - 六维阈值与预设权重为演示口径，未经真实运营数据标定；
 - 若无 IPv6 出口，出站请求必须走 `http-client`（不要改回 `fetch`）；
 - 限流为进程内实现，多副本部署前需替换；
-- 容器当前以 root 运行，纯 HTTP 部署建议前置 TLS。
+- 纯 HTTP 部署需 `ALLOW_INSECURE_DEFAULTS=true`（生产闸门会如实报告未满足项），对外请前置 TLS；
+- 城市注册表仅含深圳/成都/杭州，新增城市需同步 `config/cities.ts` 与 `lib/city.ts` 的 adcode 前缀表；
+- 搜索结果"加入图层"与候选创建只允许落在当前城市。

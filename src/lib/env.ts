@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AppError } from "@/lib/errors";
 
 /**
  * 服务端环境变量校验。
@@ -24,6 +25,19 @@ const serverSchema = z.object({
     .enum(["true", "false"])
     .optional()
     .default("false"),
+  // ===== V2.2 安全闸门 =====
+  NODE_ENV: z.enum(["development", "production", "test"]).optional().default("development"),
+  /** 强制 https：缺省在生产环境（且未显式放行不安全默认值）自动开启 */
+  FORCE_HTTPS: z.enum(["true", "false"]).optional(),
+  /** 是否信任反向代理传来的 IP 头；false 时所有请求共用一个限流桶（宁可粗，不可绕过） */
+  TRUST_PROXY: z.enum(["true", "false"]).optional().default("false"),
+  /** 可信代理跳数：客户端 IP = X-Forwarded-For[len - hops] */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(1).max(10).optional().default(1),
+  /**
+   * 显式放行不安全默认值（仅用于内网/演示部署）：
+   * 置 true 后允许生产环境使用 HTTP、非 Secure Cookie、示例数据库口令，但会在启动与健康检查中告警。
+   */
+  ALLOW_INSECURE_DEFAULTS: z.enum(["true", "false"]).optional().default("false"),
 });
 
 export type ServerEnv = z.infer<typeof serverSchema>;
@@ -48,4 +62,108 @@ export function getAmapClientConfig() {
     securityCode: process.env.NEXT_PUBLIC_AMAP_SECURITY_CODE ?? "",
     configured: Boolean(process.env.NEXT_PUBLIC_AMAP_JSAPI_KEY && process.env.NEXT_PUBLIC_AMAP_SECURITY_CODE),
   };
+}
+
+// ===== V2.2：生产安全闸门 =====
+
+export function isProduction(): boolean {
+  return (process.env.NODE_ENV ?? "development") === "production";
+}
+
+/** 是否显式放行不安全默认值（内网/演示部署） */
+export function insecureDefaultsAllowed(): boolean {
+  return process.env.ALLOW_INSECURE_DEFAULTS === "true";
+}
+
+/**
+ * 是否强制 HTTPS。
+ * - 显式 FORCE_HTTPS 优先；
+ * - 生产环境默认开启，除非显式 ALLOW_INSECURE_DEFAULTS=true。
+ */
+export function forceHttpsEnabled(): boolean {
+  const explicit = process.env.FORCE_HTTPS;
+  if (explicit === "true") return true;
+  if (explicit === "false") return false;
+  return isProduction() && !insecureDefaultsAllowed();
+}
+
+export function trustProxyEnabled(): boolean {
+  return process.env.TRUST_PROXY === "true";
+}
+
+export function trustedProxyHops(): number {
+  const n = Number(process.env.TRUST_PROXY_HOPS ?? "1");
+  return Number.isFinite(n) && n >= 1 && n <= 10 ? Math.floor(n) : 1;
+}
+
+/** Cookie 是否必须 Secure（生产 + 强制 https 时强制开启） */
+export function cookieSecureEnabled(): boolean {
+  return process.env.COOKIE_SECURE === "true" || forceHttpsEnabled();
+}
+
+/** 已知的示例/弱口令（出现在仓库示例配置里的值） */
+const WEAK_DB_PASSWORDS = new Set([
+  "chargemind_change_me",
+  "chargemind_dev",
+  "postgres",
+  "password",
+  "123456",
+  "changeme",
+]);
+
+export interface SecurityIssue {
+  key: string;
+  message: string;
+}
+
+/**
+ * 生产配置自检（供页面守卫、登录接口与健康检查调用）。
+ * 只在**运行时**执行，不参与构建期静态分析。
+ */
+export function collectSecurityIssues(): SecurityIssue[] {
+  const issues: SecurityIssue[] = [];
+  if (!isProduction()) return issues;
+
+  const url = process.env.DATABASE_URL ?? "";
+  const pwd = (() => {
+    try {
+      return decodeURIComponent(new URL(url).password);
+    } catch {
+      return "";
+    }
+  })();
+  if (!pwd || pwd.length < 12 || WEAK_DB_PASSWORDS.has(pwd)) {
+    issues.push({ key: "weak_db_password", message: "数据库口令过弱或为示例默认值（生产要求 ≥12 位随机口令）" });
+  }
+  if (!process.env.ADMIN_PASSWORD && !process.env.ADMIN_PASSWORD_HASH) {
+    issues.push({ key: "admin_password_missing", message: "未配置管理员密码，任何人都无法登录" });
+  }
+  if (process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.length < 12 && !insecureDefaultsAllowed()) {
+    issues.push({ key: "weak_admin_password", message: "管理员密码长度不足 12 位" });
+  }
+  if (!cookieSecureEnabled()) {
+    issues.push({ key: "cookie_not_secure", message: "生产环境会话 Cookie 未启用 Secure" });
+  }
+  if (!forceHttpsEnabled()) {
+    issues.push({ key: "https_not_enforced", message: "生产环境未强制 HTTPS" });
+  }
+  return issues;
+}
+
+/**
+ * 生产安全硬闸门：存在阻断级问题时抛出 503，**实际阻断业务**（不是只写日志）。
+ * 放行条件：非生产环境，或显式 ALLOW_INSECURE_DEFAULTS=true。
+ */
+export function assertProductionSafety(): void {
+  if (!isProduction() || insecureDefaultsAllowed()) return;
+  const blocking = collectSecurityIssues().filter((i) =>
+    ["weak_db_password", "admin_password_missing", "cookie_not_secure", "https_not_enforced"].includes(i.key),
+  );
+  if (blocking.length === 0) return;
+  throw new AppError(
+    "INSECURE_CONFIG",
+    `生产环境配置不安全，已拒绝提供服务：${blocking.map((i) => i.message).join("；")}。` +
+      "如为内网/演示部署，请显式设置 ALLOW_INSECURE_DEFAULTS=true。",
+    503,
+  );
 }

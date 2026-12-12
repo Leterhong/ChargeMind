@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { haversineM } from "@/services/scoring";
-import { aroundByCategory, driving, parseLocation } from "@/services/amap-poi";
+import { aroundByCategory, driving, parseLocation, type PoiQuerySource, type PoiQueryStatus } from "@/services/amap-poi";
 import { POI_CATEGORIES, CATEGORY_MAP, categoryByCode } from "@/config/poi-categories";
 import { AppError, Errors } from "@/lib/errors";
 
@@ -26,6 +26,16 @@ export interface NearbyCategoryResult {
   queried: boolean;
   /** 未取到时的原因（用于前端与评分引擎的可解释展示） */
   queryError?: string;
+  /** V2.2：查询状态（与来源严格分开） */
+  status: PoiQueryStatus;
+  /** 数据来源 */
+  source: PoiQuerySource;
+  /** 是否命中缓存（缓存不得被标记为实时） */
+  fromCache: boolean;
+  /** 数据采集时间（缓存命中时为缓存写入时间） */
+  fetchedAt: string | null;
+  /** 该类别本次返回的记录条数（去重后） */
+  count: number;
 }
 
 export type NearbySourceMode = "amap_webservice" | "partial_amap" | "db_sample_fallback";
@@ -47,11 +57,12 @@ export async function nearbyAnalysis(center: { lng: number; lat: number }, radii
 
   for (const cat of POI_CATEGORIES) {
     if (fallbackMode) {
-      byCategory.push(emptyCategory(cat.key, cat.label, cat.caliber, "Web 服务不可用，本次未取数"));
+      byCategory.push(emptyCategory(cat.key, cat.label, cat.caliber, "Web 服务不可用，本次未取数", "not_queried"));
       continue;
     }
     try {
-      const { pois, pages, deduped } = await aroundByCategory({ location, radiusM: maxR, codes: cat.codes });
+      const r = await aroundByCategory({ location, radiusM: maxR, codes: cat.codes });
+      const { pois, pages, deduped } = r;
       const withDist = pois
         .map((p) => {
           const loc = parseLocation(p.location);
@@ -71,6 +82,11 @@ export async function nearbyAnalysis(center: { lng: number; lat: number }, radii
         }),
         pois: withDist.sort((a, b) => a.distanceM - b.distanceM),
         queried: true,
+        status: r.status,
+        source: r.source,
+        fromCache: r.fromCache,
+        fetchedAt: r.fetchedAt,
+        count: r.pois.length,
       });
     } catch (err) {
       const configMissing = err instanceof AppError && err.code === "NOT_CONFIGURED";
@@ -104,34 +120,55 @@ export async function nearbyAnalysis(center: { lng: number; lat: number }, radii
   return { center, radii, maxRadiusM: maxR, byCategory, meta, sourceMode, queriedCount, totalCategories: byCategory.length };
 }
 
-function emptyCategory(key: string, label: string, caliber: string, reason: string): NearbyCategoryResult {
-  return { key, label, caliber, pages: 0, deduped: 0, rings: [], pois: [], queried: false, queryError: reason };
+function emptyCategory(
+  key: string,
+  label: string,
+  caliber: string,
+  reason: string,
+  status: PoiQueryStatus = "failed",
+): NearbyCategoryResult {
+  return {
+    key,
+    label,
+    caliber,
+    pages: 0,
+    deduped: 0,
+    rings: [],
+    pois: [],
+    queried: false,
+    queryError: reason,
+    status,
+    source: "amap_webservice",
+    fromCache: false,
+    fetchedAt: null,
+    count: 0,
+  };
 }
 
-/** 3. 现有充电设施空间分布（库内真实 POI，含来源标识） */
-export async function chargingDistribution() {
-  const pois = await prisma.poi.findMany({ where: { category: "charging_station" } });
+/** 3. 现有充电设施空间分布（**按城市过滤**；城际不混算） */
+export async function chargingDistribution(cityKey: string) {
+  const pois = await prisma.poi.findMany({ where: { cityKey, category: "charging_station" } });
   const meta: AnalysisMeta = {
-    caliber: "库内充电站 POI（阶段0平台核对样本 + 后续开放平台入库），点位分布",
+    caliber: `库内充电站 POI（城市 ${cityKey}，仅本城数据），点位分布`,
     limitations: ["当前为样本分布而非城市全量；全量盘点需配置 Web 服务 Key 后分区分页采集", "点位不含枪数与功率，功率结构分析需外部数据"],
   };
   return {
-    pois: pois.map((p) => ({ id: p.id, name: p.name, lng: p.lng, lat: p.lat, source: p.source })),
+    pois: pois.map((p) => ({ id: p.id, name: p.name, lng: p.lng, lat: p.lat, source: p.source, cityKey: p.cityKey })),
     meta,
   };
 }
 
-/** 4. 竞争设施距离分析（候选 × 充电站） */
+/** 4. 竞争设施距离分析（候选 × **同城**充电站） */
 export async function competitionDistance(candidateId: string) {
   const candidate = await prisma.candidate.findUnique({ where: { id: candidateId } });
   if (!candidate) throw Errors.notFound("候选点");
-  const comps = await prisma.poi.findMany({ where: { category: "charging_station" } });
+  const comps = await prisma.poi.findMany({ where: { category: "charging_station", cityKey: candidate.cityKey } });
   const rows = comps
     .map((p) => ({ id: p.id, name: p.name, distanceM: Math.round(haversineM(candidate.lng, candidate.lat, p.lng, p.lat)) }))
     .sort((a, b) => a.distanceM - b.distanceM);
   const meta: AnalysisMeta = {
-    caliber: "候选到库内充电站样本的球面直线距离；500m/1km 分档为演示阈值",
-    limitations: ["样本非全量竞品", "未含价格/功率/利用率维度", "直线距离非驾车绕行"],
+    caliber: `候选到同城（${candidate.cityKey}）充电站样本的球面直线距离；500m/1km 分档为演示阈值`,
+    limitations: ["样本非全量竞品；且仅含同一城市站点", "未含价格/功率/利用率维度", "直线距离非驾车绕行"],
   };
   return {
     candidate: { id: candidate.id, name: candidate.name },
@@ -147,7 +184,10 @@ export async function competitionDistance(candidateId: string) {
 export async function accessibility(candidateId: string, anchorIds: string[]) {
   const candidate = await prisma.candidate.findUnique({ where: { id: candidateId } });
   if (!candidate) throw Errors.notFound("候选点");
-  const anchors = await prisma.poi.findMany({ where: { id: { in: anchorIds.slice(0, 5) } } });
+  // 锚点必须与候选同城（跨城锚点算出的"可达性"没有业务含义）
+  const anchors = await prisma.poi.findMany({
+    where: { id: { in: anchorIds.slice(0, 5) }, cityKey: candidate.cityKey },
+  });
   const results: Array<{ anchorId: string; anchorName: string; straightM: number; drivingDistanceM: number | null; drivingDurationS: number | null; error?: string }> = [];
   for (const a of anchors) {
     const straight = Math.round(haversineM(a.lng, a.lat, candidate.lng, candidate.lat));
@@ -178,12 +218,12 @@ export async function accessibility(candidateId: string, anchorIds: string[]) {
   return { candidate: { id: candidate.id, name: candidate.name }, results, meta };
 }
 
-/** 6. 区域设施覆盖分析（网格 × 最近充电站距离，真实点位计算） */
-export async function coverageAnalysis(opts: { centerLng: number; centerLat: number; spanM?: number; cellM?: number }) {
+/** 6. 区域设施覆盖分析（网格 × 最近充电站距离，**仅同城站点**） */
+export async function coverageAnalysis(opts: { centerLng: number; centerLat: number; spanM?: number; cellM?: number; cityKey: string }) {
   const span = opts.spanM ?? 3000;
   const cell = opts.cellM ?? 500;
-  const comps = await prisma.poi.findMany({ where: { category: "charging_station" } });
-  if (comps.length === 0) throw Errors.notFound("充电站样本");
+  const comps = await prisma.poi.findMany({ where: { cityKey: opts.cityKey, category: "charging_station" } });
+  if (comps.length === 0) throw Errors.notFound(`城市 ${opts.cityKey} 的充电站样本`);
   const cells: Array<{ row: number; col: number; centerLng: number; centerLat: number; nearestM: number; covered: boolean }> = [];
   const n = Math.floor(span / cell);
   const mPerDegLat = 111320;
@@ -200,7 +240,7 @@ export async function coverageAnalysis(opts: { centerLng: number; centerLat: num
   }
   const coveredCount = cells.filter((x) => x.covered).length;
   const meta: AnalysisMeta = {
-    caliber: `${cell}m 网格中心到最近充电站样本的直线距离；≤800m 记为覆盖（演示阈值）`,
+    caliber: `${cell}m 网格中心到最近充电站（城市 ${opts.cityKey}）的直线距离；≤800m 记为覆盖（演示阈值）`,
     limitations: [
       "基于样本站点计算，非全量供给：未覆盖格网可能实际已有站（覆盖为下限）",
       "直线距离口径，实际驾车覆盖更小",
@@ -258,7 +298,9 @@ export async function coverageBlindspots(opts: {
   spanM?: number;
   cellM?: number;
   serviceRadii?: number[];
-  /** 显式传入站点（如实时取数结果）；缺省则使用库内真实样本 */
+  /** 城市归属（V2.2）：未显式传入站点时，只用本城站点参与计算 */
+  cityKey: string;
+  /** 显式传入站点（如实时取数结果）；缺省则使用库内本城样本 */
   stations?: Array<{ lng: number; lat: number }>;
   topN?: number;
 }): Promise<BlindSpotResult> {
@@ -270,11 +312,14 @@ export async function coverageBlindspots(opts: {
   let stations = opts.stations;
   let stationSource: BlindSpotResult["stationSource"] = "provided";
   if (!stations || stations.length === 0) {
-    const rows = await prisma.poi.findMany({ where: { category: "charging_station" }, select: { lng: true, lat: true } });
+    const rows = await prisma.poi.findMany({
+      where: { cityKey: opts.cityKey, category: "charging_station" },
+      select: { lng: true, lat: true },
+    });
     stations = rows;
     stationSource = "db_sample";
   }
-  if (stations.length === 0) throw Errors.notFound("充电站样本");
+  if (stations.length === 0) throw Errors.notFound(`城市 ${opts.cityKey} 的充电站样本`);
 
   const n = Math.max(1, Math.floor(span / cell));
   const mPerDegLat = 111320;
@@ -323,8 +368,8 @@ export async function coverageBlindspots(opts: {
     stationSource,
     meta: {
       dataMode: "sample_lower_bound",
-      caliber: `${cell}m 网格中心到最近充电站的球面直线距离；服务半径 ${serviceRadii.join("/")}m 三档分别统计覆盖与盲区；站点来源：${
-        stationSource === "db_sample" ? "库内真实样本（覆盖下限）" : "调用方传入站点"
+      caliber: `${cell}m 网格中心到最近充电站（城市 ${opts.cityKey}）的球面直线距离；服务半径 ${serviceRadii.join("/")}m 三档分别统计覆盖与盲区；站点来源：${
+        stationSource === "db_sample" ? "库内本城真实样本（覆盖下限）" : "调用方传入站点"
       }`,
       limitations: [
         stationSource === "db_sample" ? "站点为库内样本而非城市全量：真实站点更多，故盲区数量为上限、覆盖率为下限" : "站点为传入集合，完整性取决于取数覆盖",

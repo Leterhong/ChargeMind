@@ -40,8 +40,8 @@ async function main() {
   });
 
   const candidates = [
-    { id: "stage0-c1", name: "候选C1 · 高新园地铁站片区", lng: 113.953842, lat: 22.540236, note: "阶段0演示候选（锚点B），非真实储备地块" },
-    { id: "stage0-c2", name: "候选C2 · 深圳湾科技生态园片区", lng: 113.952743, lat: 22.530351, note: "阶段0演示候选（锚点A），非真实储备地块" },
+    { id: "stage0-c1", name: "候选C1 · 高新园地铁站片区", lng: 113.953842, lat: 22.540236, note: "阶段0演示候选（锚点B），非真实储备地块", cityKey: "shenzhen", adcode: "440305" },
+    { id: "stage0-c2", name: "候选C2 · 深圳湾科技生态园片区", lng: 113.952743, lat: 22.530351, note: "阶段0演示候选（锚点A），非真实储备地块", cityKey: "shenzhen", adcode: "440305" },
   ];
   for (const c of candidates) {
     await prisma.candidate.upsert({ where: { id: c.id }, update: {}, create: c });

@@ -7,6 +7,7 @@ export interface PoiDto {
   lng: number;
   lat: number;
   adcode: string | null;
+  cityKey?: string | null;
   source: string;
 }
 
@@ -15,9 +16,16 @@ export interface CandidateDto {
   name: string;
   lng: number;
   lat: number;
+  cityKey?: string;
+  adcode?: string | null;
   status: string;
   note: string | null;
   createdAt: string;
+  /** 最近一次六维评分（V2.2：列表直接展示评估状态） */
+  latestScore?: { total: number; rank: number | null; model: string; createdAt: string } | null;
+  /** 数据完整度（实际采集项/应有项，0~1） */
+  dataCompleteness?: number | null;
+  metricsComputedAt?: string | null;
 }
 
 export interface ScoreMetrics {

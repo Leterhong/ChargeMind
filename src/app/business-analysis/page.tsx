@@ -1,4 +1,6 @@
+import { requireAdminPage } from "@/lib/page-guard";
 import { prisma } from "@/lib/prisma";
+import { getCurrentCityKey } from "@/lib/city-context";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/primitives";
 import { SupplyChart } from "@/features/dashboard/supply-chart";
@@ -7,9 +9,12 @@ import { CATEGORY_LABELS, PoiCategoryChart } from "@/features/business-analysis/
 export const dynamic = "force-dynamic";
 
 export default async function BusinessAnalysisPage() {
+  // 禁止未登录/已撤销会话渲染业务页面（与 API 共用同一校验）
+  await requireAdminPage();
+  const cityKey = await getCurrentCityKey();
   const [pois, snapshots] = await Promise.all([
-    prisma.poi.findMany({ orderBy: { category: "asc" } }),
-    prisma.supplySnapshot.findMany({ orderBy: { collectedAt: "desc" } }),
+    prisma.poi.findMany({ where: { cityKey }, orderBy: { category: "asc" } }),
+    prisma.supplySnapshot.findMany({ where: { cityKey }, orderBy: { collectedAt: "desc" } }),
   ]);
   const byCategory = new Map<string, number>();
   for (const p of pois) byCategory.set(p.category, (byCategory.get(p.category) ?? 0) + 1);

@@ -3,6 +3,7 @@ import { ok, handleApiError } from "@/lib/errors";
 import { SCENARIO_PRESETS, runScenarioSimulation } from "@/services/scenario";
 import { MODEL_VERSION } from "@/services/decision-engine";
 import { requireAdmin } from "@/lib/auth";
+import { getCurrentCityKey } from "@/lib/city-context";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -38,8 +39,10 @@ export async function POST(req: Request) {
   try {
     await requireAdmin(req);
     const body = postSchema.parse(await req.json());
+    const cityKey = await getCurrentCityKey();
     const result = await runScenarioSimulation({
       candidateIds: body.candidateIds,
+      cityKey,
       presetKeys: body.presetKeys,
       adjustments: body.adjustments,
       sensitivityDeltaPoints: body.sensitivityDeltaPoints,

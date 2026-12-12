@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { ok, handleApiError } from "@/lib/errors";
+import { ok, handleApiError, Errors } from "@/lib/errors";
 import { searchText, parseLocation } from "@/services/amap-poi";
 import { categoryByCode } from "@/config/poi-categories";
 import { requireAdmin } from "@/lib/auth";
+import { cityFromAdcode, cityFromCoords } from "@/lib/city";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,7 @@ export async function POST(req: Request) {
         return {
           id: p.id,
           name: p.name,
+          address: typeof p.address === "string" ? p.address : (Array.isArray(p.address) ? (p.address[0] ?? "") : ""),
           lng: loc?.lng ?? null,
           lat: loc?.lat ?? null,
           typecode: p.typecode ?? null,
@@ -48,14 +50,19 @@ const saveSchema = z.object({
   adcode: z.string().nullable().optional(),
 });
 
-/** 搜索/选点结果入库（来源标记 amap_webservice）。 */
+/** 搜索/选点结果入库（来源标记 amap_webservice；V2.2：必须能归属到城市）。 */
 export async function PUT(req: Request) {
   try {
     await requireAdmin(req);
     const body = saveSchema.parse(await req.json());
+
+    // 城市归属：优先 adcode 推导，其次按坐标推断；两者都得不到则拒绝（避免脏数据）
+    const derived = cityFromAdcode(body.adcode) ?? cityFromCoords(body.lng, body.lat);
+    if (!derived) throw Errors.invalid("无法确定该 POI 所属城市（缺少 adcode 且坐标不在已注册城市范围）");
+
     const poi = await prisma.poi.upsert({
       where: { id: body.id },
-      update: { name: body.name, lng: body.lng, lat: body.lat },
+      update: { name: body.name, lng: body.lng, lat: body.lat, cityKey: derived, adcode: body.adcode ?? null },
       create: {
         id: body.id,
         name: body.name,
@@ -63,10 +70,11 @@ export async function PUT(req: Request) {
         lng: body.lng,
         lat: body.lat,
         adcode: body.adcode ?? null,
+        cityKey: derived,
         source: "amap_webservice",
       },
     });
-    return ok({ id: poi.id, source: poi.source });
+    return ok({ id: poi.id, source: poi.source, cityKey: poi.cityKey, adcode: poi.adcode });
   } catch (e) {
     return handleApiError(e, "spatial.search.save");
   }

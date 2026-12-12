@@ -1,6 +1,8 @@
+import { requireAdminPage } from "@/lib/page-guard";
 import { prisma } from "@/lib/prisma";
 import { SimulationPanel } from "@/features/scenario-simulation/panel";
 import { SCENARIO_PRESETS } from "@/services/scenario";
+import { getCurrentCityKey } from "@/lib/city-context";
 
 export const dynamic = "force-dynamic";
 
@@ -10,13 +12,17 @@ export const dynamic = "force-dynamic";
  * 计算全部在 /api/decision/scenario 内按 six_dim_v2 确定性完成。
  */
 export default async function ScenarioSimulationPage() {
+  // 禁止未登录/已撤销会话渲染业务页面（与 API 共用同一校验）
+  await requireAdminPage();
+  const cityKey = await getCurrentCityKey();
   const [candidates, stations] = await Promise.all([
     prisma.candidate.findMany({
+      where: { cityKey },
       orderBy: { createdAt: "asc" },
       select: { id: true, name: true, metricsSnapshot: { select: { id: true } } },
     }),
     prisma.poi.findMany({
-      where: { category: "charging_station" },
+      where: { cityKey, category: "charging_station" },
       orderBy: { name: "asc" },
       take: 60,
       select: { id: true, name: true },

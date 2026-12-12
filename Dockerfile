@@ -5,7 +5,8 @@ WORKDIR /app
 # 1.9G 内存级机器构建 Next.js 需要限制堆，避免 OOM
 ENV NODE_OPTIONS=--max-old-space-size=1536
 COPY package.json package-lock.json* ./
-RUN npm ci --registry=https://registry.npmmirror.com || npm install --registry=https://registry.npmmirror.com
+# V2.2 G1：只允许 npm ci（依赖必须可重现）；无 lockfile 或与 package.json 不一致时直接构建失败
+RUN npm ci --registry=https://registry.npmmirror.com
 
 FROM node:22-alpine AS builder
 WORKDIR /app
@@ -40,7 +41,12 @@ COPY --from=builder /app/src ./src
 # 验收脚本随镜像交付：unit-tests.ts / e2e-tests.mjs 可直接在容器内执行
 COPY --from=builder /app/scripts ./scripts
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
-# 兼容 Windows 检出带来的 CRLF，避免 shebang 失效
-RUN sed -i 's/\r$//' ./docker-entrypoint.sh && chmod +x ./docker-entrypoint.sh
+# 兼容 Windows 检出带来的 CRLF，避免 shebang 失效；同时把运行目录交给非 root 用户
+RUN sed -i 's/\r$//' ./docker-entrypoint.sh \
+ && chmod +x ./docker-entrypoint.sh \
+ && mkdir -p /app/.next/cache \
+ && chown -R node:node /app
+# V2.2 S6：以非 root 运行（node 镜像内置 uid/gid 1000）
+USER node
 EXPOSE 3000
 ENTRYPOINT ["./docker-entrypoint.sh"]

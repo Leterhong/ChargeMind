@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { ok, handleApiError } from "@/lib/errors";
+import { ok, handleApiError, Errors } from "@/lib/errors";
 import { buildReportContent } from "@/services/report";
+import { getCurrentCityKey } from "@/lib/city-context";
 import { requireAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -20,11 +21,20 @@ export async function POST(req: Request) {
   try {
     await requireAdmin(req);
     const body = createSchema.parse(await req.json());
-    const content = await buildReportContent({ candidateId: body.candidateId, title: body.title });
+    const cityKey = await getCurrentCityKey();
+    // 候选级报告：候选必须属于当前城市（V2.2 隔离），报告继承候选城市
+    if (body.candidateId) {
+      const cand = await prisma.candidate.findUnique({ where: { id: body.candidateId }, select: { cityKey: true } });
+      if (cand && cand.cityKey !== cityKey) {
+        throw Errors.invalid(`候选不属于当前城市（${cityKey}），请先切换城市再生成报告`);
+      }
+    }
+    const content = await buildReportContent({ candidateId: body.candidateId, title: body.title, cityKey });
     const report = await prisma.report.create({
       data: {
         title: body.title,
         candidateId: body.candidateId ?? null,
+        cityKey,
         content: JSON.parse(JSON.stringify(content)) as object,
       },
     });
@@ -61,7 +71,8 @@ export async function GET(req: Request) {
         createdAt: r.createdAt.toISOString(),
       });
     }
-    const reports = await prisma.report.findMany({ orderBy: { createdAt: "desc" }, take: 50 });
+    const cityKey = await getCurrentCityKey();
+    const reports = await prisma.report.findMany({ where: { cityKey }, orderBy: { createdAt: "desc" }, take: 50 });
     return ok(
       reports.map((r) => ({
         id: r.id,

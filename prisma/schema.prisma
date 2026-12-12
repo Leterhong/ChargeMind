@@ -17,11 +17,15 @@ model Poi {
   lng         Float
   lat         Float
   adcode      String?
+  /// 城市归属（由 adcode 推导；新入库数据必填，历史数据由迁移回填）
+  cityKey     String?
   source      String   @default("amap_webservice")
   collectedAt DateTime @default(now())
   createdAt   DateTime @default(now())
 
   @@index([category])
+  @@index([cityKey])
+  @@index([category, cityKey])
 }
 
 // 选址候选点
@@ -30,6 +34,9 @@ model Candidate {
   name       String
   lng        Float
   lat        Float
+  /// 城市归属（V2.2：必填，禁止跨城市混算）
+  cityKey    String
+  adcode     String?
   status     String   @default("evaluating")
   note       String?
   createdAt  DateTime @default(now())
@@ -39,6 +46,8 @@ model Candidate {
   metricsSnapshot CandidateMetrics?
   decisionScores  DecisionScore[]
   feasibility     FeasibilityRecord?
+
+  @@index([cityKey])
 }
 
 // 评分记录（阶段1 demo_v0，公式与权重快照随记录保存）
@@ -62,11 +71,14 @@ model SupplySnapshot {
   centerLng     Float
   centerLat     Float
   radiusM       Int
+  cityKey       String?
   categoryCounts Json
   subjectCounts Json?
   note          String?
   collectedAt   DateTime
   createdAt     DateTime @default(now())
+
+  @@index([cityKey])
 }
 
 // 情景模拟参数与结果
@@ -100,9 +112,13 @@ model Report {
   title       String
   candidateId String?
   candidate   Candidate? @relation(fields: [candidateId], references: [id], onDelete: SetNull)
+  /// 报告所属城市（候选级报告继承候选城市）
+  cityKey     String?
   content     Json
   status      String   @default("draft")
   createdAt   DateTime @default(now())
+
+  @@index([cityKey])
 }
 
 // 应用设置（非敏感项）

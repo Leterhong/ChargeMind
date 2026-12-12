@@ -1,8 +1,12 @@
+import { requireAdminPage } from "@/lib/page-guard";
 import Link from "next/link";
 import { MapPin, Database, Bot, KeyRound } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { getServerEnv } from "@/lib/env";
 import { getAmapJsapiSetting } from "@/services/app-settings";
+import { getCurrentCityKey } from "@/lib/city-context";
+import { getCityStatus } from "@/services/city-status";
+import { CitySwitcher } from "@/components/layout/city-switcher";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/primitives";
 import { SupplyChart } from "@/features/dashboard/supply-chart";
@@ -10,14 +14,21 @@ import { SupplyChart } from "@/features/dashboard/supply-chart";
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
+  // 禁止未登录/已撤销会话渲染业务页面（与 API 共用同一校验）
+  await requireAdminPage();
+  const cityKey = await getCurrentCityKey();
+  const cityStatus = await getCityStatus(cityKey);
   const env = getServerEnv();
   const jsapi = await getAmapJsapiSetting();
+  // V2.2：所有指标按当前城市过滤，绝不混入其他城市数据
   const [poiCount, charging, candidates, scored, snapshot, modelCount] = await Promise.all([
-    prisma.poi.count(),
-    prisma.poi.count({ where: { category: "charging_station" } }),
-    prisma.candidate.count(),
-    prisma.score.groupBy({ by: ["candidateId"] }).then((r) => r.length),
-    prisma.supplySnapshot.findFirst({ orderBy: { collectedAt: "desc" } }),
+    prisma.poi.count({ where: { cityKey } }),
+    prisma.poi.count({ where: { cityKey, category: "charging_station" } }),
+    prisma.candidate.count({ where: { cityKey } }),
+    prisma.decisionScore
+      .findMany({ where: { candidate: { cityKey } }, select: { candidateId: true }, distinct: ["candidateId"] })
+      .then((r) => r.length),
+    prisma.supplySnapshot.findFirst({ where: { cityKey }, orderBy: { collectedAt: "desc" } }),
     prisma.modelConfig.count({ where: { enabled: true } }),
   ]);
 
@@ -36,6 +47,25 @@ export default async function DashboardPage() {
 
   return (
     <div className="space-y-4 p-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <CitySwitcher currentKey={cityKey} cityName={cityStatus.cityName} />
+        <span className="text-xs text-ink-muted">
+          当前城市：{cityStatus.cityName}（adcode {cityStatus.adcode}
+          {cityStatus.centerVerified ? "" : "，中心为示意坐标"}）· 全部指标仅统计本城数据
+        </span>
+      </div>
+
+      {!cityStatus.hasData && (
+        <div className="rounded-card border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-warning">
+          <div className="font-semibold">{cityStatus.cityName}尚未建立数据，本页指标为 0 属正常现象（不会用其他城市数据代替）</div>
+          <ul className="mt-1 list-disc pl-4">
+            {cityStatus.missing.map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {kpis.map((k) => (
           <Link key={k.label} href={k.href}>

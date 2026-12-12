@@ -93,7 +93,11 @@ export async function verifySession(token: string): Promise<SessionPayload | nul
   }
 }
 
-/** Cookie 属性（HttpOnly + SameSite=Lax；Secure 由 COOKIE_SECURE 控制以兼容纯 HTTP 部署）。 */
+/**
+ * Cookie 属性（HttpOnly + SameSite=Lax）。
+ * `secure` 由 COOKIE_SECURE 或"生产强制 HTTPS"共同决定（V2.2 S6）：
+ * 一旦强制 HTTPS，Cookie 必须带 Secure，否则浏览器可能在明文通道回传会话。
+ */
 export function sessionCookieOptions(): {
   httpOnly: boolean;
   sameSite: "lax" | "strict";
@@ -101,10 +105,15 @@ export function sessionCookieOptions(): {
   path: string;
   maxAge: number;
 } {
+  const forceHttps =
+    process.env.FORCE_HTTPS === "true" ||
+    (process.env.FORCE_HTTPS !== "false" &&
+      process.env.NODE_ENV === "production" &&
+      process.env.ALLOW_INSECURE_DEFAULTS !== "true");
   return {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.COOKIE_SECURE === "true",
+    secure: process.env.COOKIE_SECURE === "true" || forceHttps,
     path: "/",
     maxAge: SESSION_TTL_S,
   };

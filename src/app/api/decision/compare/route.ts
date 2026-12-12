@@ -4,6 +4,7 @@ import { ok, handleApiError, Errors } from "@/lib/errors";
 import { competitionDistance } from "@/services/spatial-analysis";
 import type { DimensionResult, MetricsSnapshot } from "@/services/decision-engine";
 import { requireAdmin } from "@/lib/auth";
+import { getCurrentCityKey } from "@/lib/city-context";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,18 @@ export async function POST(req: Request) {
   try {
     await requireAdmin(req);
     const body = schema.parse(await req.json());
+    // V2.2：对比必须发生在同一城市内（跨城对比的"竞争/覆盖"没有可比性）
+    const scopeRows = await prisma.candidate.findMany({
+      where: { id: { in: body.candidateIds } },
+      select: { id: true, cityKey: true },
+    });
+    const cities = [...new Set(scopeRows.map((r) => r.cityKey))];
+    if (cities.length > 1) throw Errors.invalid(`所选候选跨城市（${cities.join("、")}），不能对比`);
+    const currentCity = await getCurrentCityKey();
+    if (cities[0] && cities[0] !== currentCity) {
+      throw Errors.invalid(`候选所属城市（${cities[0]}）与当前城市（${currentCity}）不一致，请先切换城市`);
+    }
+
     const columns = [];
     for (const cid of body.candidateIds) {
       const candidate = await prisma.candidate.findUnique({
@@ -63,7 +76,7 @@ export async function POST(req: Request) {
     }
     return ok({
       columns,
-      caliberNote: "对比数据来自各候选最近一次 six_dim_v1 评分与指标快照；缺失维度显示不可评估，不以满分填充；优势/风险由规则推导，AI 仅可在助手页另行解读",
+      caliberNote: "对比数据来自各候选最近一次 six_dim_v2 评分与指标快照；缺失维度显示不可评估，不以满分填充；竞品与覆盖仅取本城数据；优势/风险由规则推导，AI 仅可在助手页另行解读",
     });
   } catch (e) {
     return handleApiError(e, "decision.compare");

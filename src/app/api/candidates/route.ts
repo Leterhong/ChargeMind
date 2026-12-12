@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { ok, handleApiError } from "@/lib/errors";
+import { ok, handleApiError, Errors } from "@/lib/errors";
 import { requireAdmin } from "@/lib/auth";
+import { getCurrentCityKey } from "@/lib/city-context";
+import { cityFromAdcode, cityFromCoords, requireCity } from "@/lib/city";
+import { haversineM } from "@/services/scoring";
 
 export const dynamic = "force-dynamic";
 
@@ -10,14 +13,24 @@ const createSchema = z.object({
   lng: z.number().min(-180).max(180),
   lat: z.number().min(-90).max(90),
   note: z.string().max(500).optional(),
+  /** 可选：搜索结果入库时已知的行政区划码 */
+  adcode: z.string().max(12).optional(),
+  /** 可选：显式指定城市；必须与当前城市一致 */
+  cityKey: z.string().max(40).optional(),
 });
 
+/** 同城候选列表（V2.2：只返回当前城市，绝不跨城） */
 export async function GET(req: Request) {
   try {
     await requireAdmin(req);
+    const cityKey = await getCurrentCityKey();
     const candidates = await prisma.candidate.findMany({
+      where: { cityKey },
       orderBy: { createdAt: "asc" },
-      include: { scores: { orderBy: { createdAt: "desc" }, take: 1 } },
+      include: {
+        decisionScores: { orderBy: { createdAt: "desc" }, take: 1 },
+        metricsSnapshot: { select: { completeness: true, computedAt: true } },
+      },
     });
     return ok(
       candidates.map((c) => ({
@@ -25,12 +38,21 @@ export async function GET(req: Request) {
         name: c.name,
         lng: c.lng,
         lat: c.lat,
+        cityKey: c.cityKey,
+        adcode: c.adcode,
         status: c.status,
         note: c.note,
         createdAt: c.createdAt.toISOString(),
-        latestScore: c.scores[0]
-          ? { total: c.scores[0].total, caliber: c.scores[0].caliber, createdAt: c.scores[0].createdAt.toISOString() }
+        latestScore: c.decisionScores[0]
+          ? {
+              total: c.decisionScores[0].total,
+              rank: c.decisionScores[0].rank,
+              model: c.decisionScores[0].model,
+              createdAt: c.decisionScores[0].createdAt.toISOString(),
+            }
           : null,
+        dataCompleteness: c.metricsSnapshot?.completeness ?? null,
+        metricsComputedAt: c.metricsSnapshot?.computedAt.toISOString() ?? null,
       })),
     );
   } catch (e) {
@@ -38,12 +60,64 @@ export async function GET(req: Request) {
   }
 }
 
+/**
+ * 新建候选点。
+ * - 城市归属必填：优先显式 cityKey，其次 adcode 推导，最后按坐标推断最近城市；
+ * - **重复检测**（V2.2 M5）：同城 15m 内已存在候选时不再新增，复用既有记录并说明原因。
+ */
 export async function POST(req: Request) {
   try {
     await requireAdmin(req);
     const body = createSchema.parse(await req.json());
-    const c = await prisma.candidate.create({ data: body });
-    return ok({ id: c.id, name: c.name, lng: c.lng, lat: c.lat, status: c.status, note: c.note, createdAt: c.createdAt.toISOString() }, { status: 201 });
+
+    const currentCity = await getCurrentCityKey();
+    if (body.cityKey && body.cityKey !== currentCity) {
+      throw Errors.invalid(`提交的城市（${body.cityKey}）与当前城市（${currentCity}）不一致，请先切换城市`);
+    }
+    const cityKey =
+      (body.cityKey ? requireCity(body.cityKey).key : null) ||
+      cityFromAdcode(body.adcode) ||
+      cityFromCoords(body.lng, body.lat);
+
+    // 同城重复检测：15m 内视为同一位置（避免连点重复建点）
+    const sameCity = await prisma.candidate.findMany({
+      where: { cityKey },
+      select: { id: true, name: true, lng: true, lat: true },
+    });
+    const duplicate = sameCity.find((c) => haversineM(c.lng, c.lat, body.lng, body.lat) <= 15);
+    if (duplicate) {
+      const d = Math.round(haversineM(duplicate.lng, duplicate.lat, body.lng, body.lat));
+      return ok(
+        {
+          id: duplicate.id,
+          name: duplicate.name,
+          lng: duplicate.lng,
+          lat: duplicate.lat,
+          cityKey,
+          duplicated: true,
+          message: `同城 ${d}m 内已存在候选「${duplicate.name}」，已复用该候选`,
+        },
+        { status: 200 },
+      );
+    }
+
+    const c = await prisma.candidate.create({
+      data: { name: body.name, lng: body.lng, lat: body.lat, note: body.note, cityKey, adcode: body.adcode ?? null },
+    });
+    return ok(
+      {
+        id: c.id,
+        name: c.name,
+        lng: c.lng,
+        lat: c.lat,
+        cityKey: c.cityKey,
+        adcode: c.adcode,
+        status: c.status,
+        note: c.note,
+        createdAt: c.createdAt.toISOString(),
+      },
+      { status: 201 },
+    );
   } catch (e) {
     return handleApiError(e, "candidates.create");
   }

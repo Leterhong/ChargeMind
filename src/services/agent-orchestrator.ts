@@ -140,7 +140,7 @@ export async function runAgent(opts: RunOptions): Promise<void> {
       ctx.anchor = { id: firstPoi.id, name: firstPoi.name, lng: firstPoi.lng!, lat: firstPoi.lat! };
     } else {
       // 降级：库内匹配或城市已验证焦点区（如实标注，不编造坐标）
-      const dbMatch = await prisma.poi.findFirst({ where: { name: { contains: task.areaKeyword } } });
+      const dbMatch = await prisma.poi.findFirst({ where: { name: { contains: task.areaKeyword }, cityKey: task.cityKey } });
       const city = CITIES.find((c) => c.key === task.cityKey)!;
       if (dbMatch) {
         ctx.anchor = { id: dbMatch.id, name: dbMatch.name, lng: dbMatch.lng, lat: dbMatch.lat };
@@ -194,13 +194,13 @@ export async function runAgent(opts: RunOptions): Promise<void> {
 
     // 步骤5：竞争设施
     nextStep();
-    const charging = await callTool("charging_query", { lng: ctx.anchor.lng, lat: ctx.anchor.lat, radiusM: 2000 });
+    const charging = await callTool("charging_query", { lng: ctx.anchor.lng, lat: ctx.anchor.lat, radiusM: 2000, cityKey: ctx.cityKey });
     if (charging) emit({ type: "card", card: { kind: "charging", title: "现有充电站（竞争）", data: charging.data } });
     step(charging ? "done" : "failed");
 
     // 步骤6：覆盖统计
     nextStep();
-    const stats = await callTool("area_stats", { centerLng: ctx.anchor.lng, centerLat: ctx.anchor.lat, spanM: 3000, cellM: 500 });
+    const stats = await callTool("area_stats", { centerLng: ctx.anchor.lng, centerLat: ctx.anchor.lat, spanM: 3000, cellM: 500, cityKey: ctx.cityKey });
     if (stats) emit({ type: "card", card: { kind: "coverage", title: "区域覆盖格网", data: stats.data } });
     step(stats ? "done" : "failed");
 
@@ -238,7 +238,7 @@ export async function runAgent(opts: RunOptions): Promise<void> {
     }
 
     for (const spec of candidateSpecs.slice(0, 3)) {
-      const created = await prisma.candidate.create({ data: spec });
+      const created = await prisma.candidate.create({ data: { ...spec, cityKey: ctx.cityKey } });
       ctx.candidateIds.push(created.id);
     }
     emit({ type: "card", card: { kind: "candidates", title: `生成 ${ctx.candidateIds.length} 个候选位置`, data: candidateSpecs.slice(0, 3) } });
