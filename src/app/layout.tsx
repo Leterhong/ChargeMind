@@ -1,17 +1,54 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { AppShell } from "@/components/layout/app-shell";
+import { DEFAULT_CITY_ADCODE, resolveCity } from "@/lib/city";
+import { getCurrentCityResolution } from "@/lib/city-context";
 
 export const metadata: Metadata = {
   title: "ChargeMind · 充电设施智能选址决策平台",
-  description: "城市新能源汽车充电设施智能选址与运营决策平台（V2.1）",
+  description: "全国城市级新能源基础设施智能选址与空间决策平台（V2.3）",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export interface ShellCity {
+  adcode: string;
+  name: string;
+  provinceName: string | null;
+  dataConfidence: string;
+  fallbackReason: string | null;
+}
+
+/**
+ * 顶栏城市信息（服务端解析，唯一事实来源是 Cookie `cm_city`）。
+ * 数据库不可用时不得让整站 500：回落到默认城市并标记，界面照常渲染。
+ */
+async function currentCityForShell(): Promise<ShellCity> {
+  try {
+    const res = await getCurrentCityResolution();
+    const city = await resolveCity(res.adcode);
+    return {
+      adcode: res.adcode,
+      name: city?.name ?? "深圳市",
+      provinceName: city?.provinceName ?? null,
+      dataConfidence: city?.dataConfidence ?? "full",
+      fallbackReason: res.fallbackReason,
+    };
+  } catch {
+    return {
+      adcode: DEFAULT_CITY_ADCODE,
+      name: "深圳市",
+      provinceName: "广东省",
+      dataConfidence: "full",
+      fallbackReason: null,
+    };
+  }
+}
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const city = await currentCityForShell();
   return (
     <html lang="zh-CN">
       <body>
-        <AppShell>{children}</AppShell>
+        <AppShell city={city}>{children}</AppShell>
       </body>
     </html>
   );

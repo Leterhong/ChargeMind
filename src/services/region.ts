@@ -15,6 +15,9 @@ import { fetchBoundary, fetchNationalTree, type DistrictNode } from "@/services/
 
 export const REGION_SOURCE = "amap_district";
 
+/** 直辖市（与 lib/city.ts 保持一致；此处用于列表展示过滤） */
+const MUNICIPALITY_SET = new Set(["110000", "120000", "310000", "500000"]);
+
 export interface RegionRow {
   adcode: string;
   name: string;
@@ -255,6 +258,29 @@ export async function listChildren(parentAdcode: string, level?: string) {
   });
 }
 
+/**
+ * 某省下的「可选城市」列表。
+ * - 普通省：返回 level=city 的子级（省直辖县级市也在其中，高德把它标为 city）；
+ * - 直辖市：其下级是"城区/郊县"拆分单元，不能作为城市，故返回直辖市自身。
+ */
+export async function listSelectableCities(provinceAdcode: string) {
+  if (MUNICIPALITY_SET.has(provinceAdcode)) {
+    const itself = await prisma.administrativeRegion.findUnique({
+      where: { adcode: provinceAdcode },
+      select: { adcode: true, name: true, shortName: true, centerLng: true, centerLat: true },
+    });
+    return itself
+      ? [{ ...itself, level: "city" as const, isMunicipality: true }]
+      : [];
+  }
+  const rows = await prisma.administrativeRegion.findMany({
+    where: { parentAdcode: provinceAdcode, level: "city", enabled: true },
+    orderBy: { adcode: "asc" },
+    select: { adcode: true, name: true, shortName: true, centerLng: true, centerLat: true },
+  });
+  return rows.map((r) => ({ ...r, level: "city" as const, isMunicipality: false }));
+}
+
 export async function listByLevel(level: string) {
   return prisma.administrativeRegion.findMany({ where: { level, enabled: true }, orderBy: [{ adcode: "asc" }] });
 }
@@ -315,24 +341,41 @@ export async function searchRegions(q: string, opts?: { limit?: number; levels?:
     orderBy: [{ level: "asc" }, { adcode: "asc" }],
   });
 
-  // 补上级名称（搜索结果显示"城市所属省份"）
+  // 补上级（搜索结果显示"城市所属省份"，并用于剔除直辖市的拆分单元）
   const parents = new Set(rows.map((r) => r.parentAdcode).filter((x): x is string => Boolean(x)));
   const parentRows = parents.size
-    ? await prisma.administrativeRegion.findMany({ where: { adcode: { in: [...parents] } }, select: { adcode: true, name: true } })
+    ? await prisma.administrativeRegion.findMany({
+        where: { adcode: { in: [...parents] } },
+        select: { adcode: true, name: true, level: true, parentAdcode: true },
+      })
     : [];
-  const parentName = new Map(parentRows.map((p) => [p.adcode, p.name]));
+  const parentMap = new Map(parentRows.map((p) => [p.adcode, p]));
 
-  return rows.map((r) => ({
-    adcode: r.adcode,
-    name: r.name,
-    shortName: r.shortName,
-    level: r.level,
-    parentAdcode: r.parentAdcode,
-    centerLng: r.centerLng,
-    centerLat: r.centerLat,
-    dataConfidence: r.dataConfidence,
-    provinceName: r.parentAdcode ? (parentName.get(r.parentAdcode) ?? null) : null,
-  }));
+  return rows
+    .filter((r) => {
+      // "北京城区/重庆城区/重庆郊县"这类拆分单元不作为可选城市
+      if (r.level !== "city") return true;
+      return !(r.parentAdcode && MUNICIPALITY_SET.has(r.parentAdcode));
+    })
+    .map((r) => {
+      const parent = r.parentAdcode ? parentMap.get(r.parentAdcode) : undefined;
+      // 直辖市本身：所属省份显示自身（北京/上海/天津/重庆 属直辖市）
+      const provinceName = MUNICIPALITY_SET.has(r.adcode)
+        ? r.name
+        : (parent?.name ?? null);
+      return {
+        adcode: r.adcode,
+        name: r.name,
+        shortName: r.shortName,
+        level: r.level,
+        parentAdcode: r.parentAdcode,
+        centerLng: r.centerLng,
+        centerLat: r.centerLat,
+        dataConfidence: r.dataConfidence,
+        provinceName,
+        isMunicipality: MUNICIPALITY_SET.has(r.adcode),
+      };
+    });
 }
 
 // ===== 边界 =====

@@ -8,7 +8,6 @@ import { AmapView, type MapLayerDef, type MapLayerPoint, type MapClickEvent } fr
 import { loadAmap, loadPlugins, type PlaceSearchLike, type PlaceSearchResult, type DrivingLike, type DrivingRouteResult } from "@/lib/amap-loader";
 import { CATEGORY_MAP, POI_CATEGORIES } from "@/config/poi-categories";
 import { CITIES } from "@/config/cities";
-import { CitySwitcher } from "@/components/layout/city-switcher";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -516,7 +515,7 @@ export function SelectionWorkbench({
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
-            <CitySwitcher currentKey={cityKey} cityName={cityName} />
+            
             {!cityStatus.hasData && (
               <div className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-[11px] leading-relaxed text-warning">
                 {cityName}尚未建立数据（不会调用其他城市数据代替）：

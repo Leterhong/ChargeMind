@@ -6,7 +6,6 @@ import { getServerEnv } from "@/lib/env";
 import { getAmapJsapiSetting } from "@/services/app-settings";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { getCityStatus } from "@/services/city-status";
-import { CitySwitcher } from "@/components/layout/city-switcher";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/primitives";
 import { SupplyChart } from "@/features/dashboard/supply-chart";
@@ -48,7 +47,6 @@ export default async function DashboardPage() {
   return (
     <div className="space-y-4 p-5">
       <div className="flex flex-wrap items-center gap-2">
-        <CitySwitcher currentKey={cityKey} cityName={cityStatus.cityName} />
         <span className="text-xs text-ink-muted">
           当前城市：{cityStatus.cityName}（adcode {cityStatus.adcode}
           {cityStatus.centerVerified ? "" : "，中心为示意坐标"}）· 全部指标仅统计本城数据

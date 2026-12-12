@@ -2,14 +2,16 @@
 
 import { useState } from "react";
 import { usePathname } from "next/navigation";
-import { LogOut, PanelLeft } from "lucide-react";
+import { LogOut, PanelLeft, AlertTriangle } from "lucide-react";
 import { NAV_ITEMS } from "@/config/navigation";
 import { useUiStore } from "@/stores/ui-store";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/primitives";
 import { api } from "@/lib/api-client";
+import { CitySelector } from "@/components/layout/city-selector";
+import type { ShellCity } from "@/app/layout";
 
-export function Topbar() {
+export function Topbar({ city }: { city: ShellCity }) {
   const pathname = usePathname();
   const toggle = useUiStore((s) => s.toggleSidebar);
   const current = NAV_ITEMS.find((i) => pathname.startsWith(i.href));
@@ -37,8 +39,20 @@ export function Topbar() {
         <div className="text-[11px] text-ink-muted">{current?.desc ?? ""}</div>
       </div>
       <div className="ml-auto flex items-center gap-2">
-        <Badge tone="teal">V2.1 · 安全管理版</Badge>
-        <Badge tone="gray">深圳 · 科技园片区（阶段0样本）</Badge>
+        {/* 全局城市选择器：全站唯一入口，切换后服务端按新城市重新取数 */}
+        <CitySelector
+          compact
+          currentAdcode={city.adcode}
+          currentName={city.name}
+          provinceName={city.provinceName}
+          dataConfidence={city.dataConfidence}
+        />
+        {city.fallbackReason && (
+          <span className="flex items-center gap-1 text-[11px] text-warning" title={city.fallbackReason}>
+            <AlertTriangle size={12} /> 城市已回退
+          </span>
+        )}
+        <Badge tone="teal">V2.3 · 全国城市</Badge>
         <Button variant="ghost" size="sm" onClick={logout} disabled={busy} aria-label="退出登录">
           <LogOut size={14} />
           <span className="hidden sm:inline">退出</span>
