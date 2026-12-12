@@ -11,7 +11,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { logger } from "@/lib/logger";
 import { buildReportContent } from "@/services/report";
-import { cityFromCoords, DEFAULT_CITY_KEY } from "@/lib/city";
+import { cityFromCoords, DEFAULT_CITY_ADCODE } from "@/lib/city";
 
 /**
  * Agent 工具注册表：8 个工具全部为真实实现，直接复用服务层与确定性引擎。
@@ -86,7 +86,7 @@ const chargingQuery = {
   description: "查询指定位置周边现有充电站（竞争设施）。实时失败降级库内样本并标注，绝不编造运营数据。",
   schema: z.object({ lng: z.number(), lat: z.number(), radiusM: z.number().int().min(100).max(5000).default(2000), cityKey: z.string().max(40).optional() }),
   execute: async (args: { lng: number; lat: number; radiusM: number; cityKey?: string }): Promise<ToolResult> => {
-    const scopeCity = args.cityKey ?? cityFromCoords(args.lng, args.lat);
+    const scopeCity = args.cityKey ?? (await cityFromCoords(args.lng, args.lat));
     let stations: Array<{ id: string; name: string; lng: number; lat: number; distanceM: number }>;
     let source: string;
     try {
@@ -142,12 +142,14 @@ const areaStats = {
   description: "500m 网格覆盖分析：格网中心到最近充电站样本距离，≤800m 记覆盖（样本口径下限）。",
   schema: z.object({ centerLng: z.number(), centerLat: z.number(), spanM: z.number().int().min(1000).max(6000).default(3000), cellM: z.number().int().min(250).max(1000).default(500), cityKey: z.string().max(40).optional() }),
   execute: async (args: { centerLng: number; centerLat: number; spanM: number; cellM: number; cityKey?: string }): Promise<ToolResult> => {
+    const scopeCity = args.cityKey ?? (await cityFromCoords(args.centerLng, args.centerLat));
+    if (!scopeCity) throw new Error("无法确定城市归属：坐标不在任何已注册城市范围内");
     const cov = await coverageAnalysis({
       centerLng: args.centerLng,
       centerLat: args.centerLat,
       spanM: args.spanM,
       cellM: args.cellM,
-      cityKey: args.cityKey ?? cityFromCoords(args.centerLng, args.centerLat),
+      cityKey: scopeCity,
     });
     const uncovered = cov.cells.filter((c) => !c.covered).sort((a, b) => b.nearestM - a.nearestM);
     return {
@@ -361,7 +363,7 @@ const reportGenerate = {
     const content = await buildReportContent({
       title: args.title,
       candidateId: args.candidateId,
-      cityKey: args.cityKey ?? DEFAULT_CITY_KEY,
+      cityKey: args.cityKey ?? DEFAULT_CITY_ADCODE,
     });
     const report = await prisma.report.create({
       data: {

@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { getServerEnv } from "@/lib/env";
 import { getAmapJsapiSetting } from "@/services/app-settings";
 import { getCityStatus } from "@/services/city-status";
-import { cityByKey, requireCity } from "@/lib/city";
+import { requireCity } from "@/lib/city";
 
 /**
  * 服务端页面公共配置（不含任何服务端密钥）。
@@ -59,9 +59,8 @@ export async function getCandidates(cityKey: string) {
 
 /** 页面所需的城市上下文（城市定义 + 数据到位情况） */
 export async function getCityContext(cityKey: string) {
-  const city = requireCity(cityKey);
+  const city = await requireCity(cityKey);
   const status = await getCityStatus(cityKey);
   return { city, status };
 }
 
-export { cityByKey };

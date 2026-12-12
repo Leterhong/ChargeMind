@@ -138,7 +138,7 @@ export function SelectionWorkbench({
   cityName,
   cityStatus,
 }: Props) {
-  const city = CITIES.find((c) => c.key === cityKey) ?? CITIES[0]!;
+  const city = CITIES.find((c) => c.key === cityKey || c.adcode === cityKey) ?? CITIES[0]!;
   const [pois, setPois] = useState(initialPois);
   const [candidates, setCandidates] = useState(initialCandidates);
   const [selectedId, setSelectedId] = useState<string | null>(null);

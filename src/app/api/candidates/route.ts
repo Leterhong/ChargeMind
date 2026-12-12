@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { ok, handleApiError, Errors } from "@/lib/errors";
 import { requireAdmin } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
-import { cityFromAdcode, cityFromCoords, requireCity } from "@/lib/city";
+import { cityFromAdcode, cityFromCoords, normalizeCityKey } from "@/lib/city";
 import { haversineM } from "@/services/scoring";
 
 export const dynamic = "force-dynamic";
@@ -71,13 +71,18 @@ export async function POST(req: Request) {
     const body = createSchema.parse(await req.json());
 
     const currentCity = await getCurrentCityKey();
-    if (body.cityKey && body.cityKey !== currentCity) {
-      throw Errors.invalid(`提交的城市（${body.cityKey}）与当前城市（${currentCity}）不一致，请先切换城市`);
+    const submitted = normalizeCityKey(body.cityKey);
+    if (submitted && submitted !== currentCity) {
+      throw Errors.invalid(`提交的城市（${submitted}）与当前城市（${currentCity}）不一致，请先切换城市`);
     }
+    // 归属优先级：显式城市 → adcode 上溯 → 坐标（阈值内）；三者皆无则拒绝，不回落默认城市
     const cityKey =
-      (body.cityKey ? requireCity(body.cityKey).key : null) ||
-      cityFromAdcode(body.adcode) ||
-      cityFromCoords(body.lng, body.lat);
+      submitted ??
+      (await cityFromAdcode(body.adcode)) ??
+      (await cityFromCoords(body.lng, body.lat));
+    if (!cityKey) {
+      throw Errors.invalid("无法确定候选点所属城市：坐标不在任何已注册城市范围内，请提供行政区划码");
+    }
 
     // 同城重复检测：15m 内视为同一位置（避免连点重复建点）
     const sameCity = await prisma.candidate.findMany({

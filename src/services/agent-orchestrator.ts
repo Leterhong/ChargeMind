@@ -56,7 +56,7 @@ export function parseTask(input: string): { cityKey: string; cityName: string; a
   }
   area = area.trim().slice(0, 30);
   if (!area) area = city.focusArea?.name.replace("（示意）", "") ?? `${city.name}中心`;
-  return { cityKey: city.key, cityName: city.name, areaKeyword: area };
+  return { cityKey: city.adcode, cityName: city.name, areaKeyword: area };
 }
 
 export interface RunOptions {
@@ -141,7 +141,7 @@ export async function runAgent(opts: RunOptions): Promise<void> {
     } else {
       // 降级：库内匹配或城市已验证焦点区（如实标注，不编造坐标）
       const dbMatch = await prisma.poi.findFirst({ where: { name: { contains: task.areaKeyword }, cityKey: task.cityKey } });
-      const city = CITIES.find((c) => c.key === task.cityKey)!;
+      const city = CITIES.find((c) => c.key === task.cityKey || c.adcode === task.cityKey) ?? CITIES[0]!;
       if (dbMatch) {
         ctx.anchor = { id: dbMatch.id, name: dbMatch.name, lng: dbMatch.lng, lat: dbMatch.lat };
         emit({ type: "message", text: `搜索不可用，降级使用库内真实锚点「${dbMatch.name}」（阶段0核对样本）。` });

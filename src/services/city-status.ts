@@ -7,7 +7,7 @@ import { describeMissing, requireCity, type CityStatus } from "@/lib/city";
  * 所有计数都按城市过滤——绝不把其他城市的数据算进来充数。
  */
 export async function getCityStatus(cityKey: string): Promise<CityStatus> {
-  const city = requireCity(cityKey);
+  const city = await requireCity(cityKey);
 
   const [poiCount, chargingStationCount, candidateCount, scoredRows, reportCount] = await Promise.all([
     prisma.poi.count({ where: { cityKey } }),
@@ -24,7 +24,7 @@ export async function getCityStatus(cityKey: string): Promise<CityStatus> {
     cityKey,
     cityName: city.name,
     adcode: city.adcode,
-    centerVerified: city.centerVerified,
+    centerVerified: city.dataConfidence === "full",
     hasData,
     poiCount,
     chargingStationCount,

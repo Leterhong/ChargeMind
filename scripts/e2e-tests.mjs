@@ -203,7 +203,7 @@ async function main() {
   await check("候选列表属于当前城市并带完整度", async () => {
     must(ids.length >= 2, `候选数=${ids.length}`);
     const first = candidates[0];
-    must(first.cityKey === "shenzhen", `cityKey=${first.cityKey}`);
+    must(first.cityKey === "440300", `cityKey=${first.cityKey}（V2.3 起统一为市级 adcode）`);
     must("dataCompleteness" in first, "缺少 dataCompleteness");
     return `${ids.length} 个候选（${first.cityKey}）`;
   });
@@ -249,10 +249,11 @@ async function main() {
 
   console.log("\n[7] 城市隔离（V2.2 核心）");
   await check("切换到成都：返回该城市数据到位情况", async () => {
+    // 故意仍传旧业务键，验证 V2.3 的旧值兼容（归一为 510100）
     const r = await req("/api/city/switch", { method: "POST", body: { cityKey: "chengdu" } });
     must(r.status === 200, `status=${r.status}`);
     const d = r.json.data;
-    must(d.cityKey === "chengdu", `cityKey=${d.cityKey}`);
+    must(d.cityKey === "510100", `cityKey=${d.cityKey}（旧键 chengdu 应归一为 510100）`);
     must(typeof d.hasData === "boolean", "缺少 hasData");
     must(Array.isArray(d.missing) && d.missing.length > 0, "缺少 missing 清单");
     return `hasData=${d.hasData}，缺失 ${d.missing.length} 项`;
@@ -262,7 +263,7 @@ async function main() {
     const r = await req("/api/candidates");
     must(r.status === 200, `status=${r.status}`);
     const list = Array.isArray(r.json.data) ? r.json.data : [];
-    must(list.every((c) => c.cityKey === "chengdu"), "返回了其他城市的候选");
+    must(list.every((c) => c.cityKey === "510100"), "返回了其他城市的候选");
     must(list.length === 0, `成都应无候选，实际 ${list.length} 条`);
     return "候选 0 条（隔离生效）";
   });
@@ -285,7 +286,7 @@ async function main() {
     const r = await req("/api/spatial/coverage?lng=104.0657&lat=30.5723&radii=500,1000,3000");
     must(r.status === 200, `status=${r.status}`);
     const d = r.json.data;
-    must(d.cityKey === "chengdu", `cityKey=${d.cityKey}`);
+    must(d.cityKey === "510100", `cityKey=${d.cityKey}`);
     must(d.blindspots === null, "成都无站点却返回了盲区数据");
     must(Boolean(d.emptyReason), "缺少空态原因");
     return `空态：${d.emptyReason}`;
@@ -307,7 +308,7 @@ async function main() {
       must(r.status === 201, `status=${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
       const c = r.json.data.content;
       reportId = r.json.data.id;
-      must(c.city?.key === "shenzhen", `报告城市=${c.city?.key}`);
+      must(c.city?.key === "440300", `报告城市=${c.city?.key}`);
       must(c.sections.some((s) => s.heading.includes("证据链")), "缺少证据链章节");
       must(c.legend.length === 6, "公式表维度数不为 6");
       return `${c.sections.length} 章节，城市 ${c.city.name}`;

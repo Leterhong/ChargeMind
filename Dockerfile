@@ -6,7 +6,9 @@ WORKDIR /app
 ENV NODE_OPTIONS=--max-old-space-size=1536
 COPY package.json package-lock.json* ./
 # V2.2 G1：只允许 npm ci（依赖必须可重现）；无 lockfile 或与 package.json 不一致时直接构建失败
-RUN npm ci --registry=https://registry.npmmirror.com
+# V2.3：显式 --include=dev —— 若宿主/CI 注入了 NODE_ENV=production，npm 会静默跳过 devDependencies，
+#       导致构建期缺 typescript/tailwind、运行期缺 tsx 与 seed 所需依赖（实测踩过）。
+RUN npm ci --include=dev --registry=https://registry.npmmirror.com
 
 FROM node:22-alpine AS builder
 WORKDIR /app

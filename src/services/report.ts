@@ -40,8 +40,8 @@ const DISCLAIMER =
   "直线距离不等于驾车可达性；缺失数据一律标注为不可评估，不做默认填充。";
 
 export async function buildReportContent(opts: { candidateId?: string; title: string; cityKey: string }): Promise<ReportContent> {
-  const city = requireCity(opts.cityKey);
-  const cityInfo = { key: city.key, name: city.name, adcode: city.adcode };
+  const city = await requireCity(opts.cityKey);
+  const cityInfo = { key: city.adcode, name: city.name, adcode: city.adcode };
   const snapshot = await prisma.supplySnapshot.findFirst({
     where: { cityKey: opts.cityKey },
     orderBy: { collectedAt: "desc" },

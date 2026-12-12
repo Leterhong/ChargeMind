@@ -57,7 +57,7 @@ export async function PUT(req: Request) {
     const body = saveSchema.parse(await req.json());
 
     // 城市归属：优先 adcode 推导，其次按坐标推断；两者都得不到则拒绝（避免脏数据）
-    const derived = cityFromAdcode(body.adcode) ?? cityFromCoords(body.lng, body.lat);
+    const derived = (await cityFromAdcode(body.adcode)) ?? (await cityFromCoords(body.lng, body.lat));
     if (!derived) throw Errors.invalid("无法确定该 POI 所属城市（缺少 adcode 且坐标不在已注册城市范围）");
 
     const poi = await prisma.poi.upsert({

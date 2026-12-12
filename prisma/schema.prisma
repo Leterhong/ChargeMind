@@ -17,8 +17,12 @@ model Poi {
   lng         Float
   lat         Float
   adcode      String?
-  /// 城市归属（由 adcode 推导；新入库数据必填，历史数据由迁移回填）
+  /// 城市归属（V2.3：值为 6 位市级 adcode，如 440300）
   cityKey     String?
+  /// 数据集版本（该记录由哪一版城市数据集采集而来）
+  datasetVersion String?
+  /// 来源采集任务 id（可追溯是哪次任务写入）
+  collectedFromTask String?
   source      String   @default("amap_webservice")
   collectedAt DateTime @default(now())
   createdAt   DateTime @default(now())
@@ -26,6 +30,7 @@ model Poi {
   @@index([category])
   @@index([cityKey])
   @@index([category, cityKey])
+  @@index([datasetVersion])
 }
 
 // 选址候选点
@@ -34,9 +39,11 @@ model Candidate {
   name       String
   lng        Float
   lat        Float
-  /// 城市归属（V2.2：必填，禁止跨城市混算）
+  /// 城市归属（V2.3：值为 6 位市级 adcode；禁止跨城市混算）
   cityKey    String
   adcode     String?
+  /// 区县归属（可选；直筒子市无区县时为空）
+  districtAdcode String?
   status     String   @default("evaluating")
   note       String?
   createdAt  DateTime @default(now())
@@ -48,6 +55,7 @@ model Candidate {
   feasibility     FeasibilityRecord?
 
   @@index([cityKey])
+  @@index([districtAdcode])
 }
 
 // 评分记录（阶段1 demo_v0，公式与权重快照随记录保存）
@@ -86,9 +94,13 @@ model Simulation {
   id          String   @id @default(cuid())
   candidateId String
   candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  /// 分析城市（V2.3：6 位市级 adcode）
+  cityKey     String?
   params      Json
   result      Json
   createdAt   DateTime @default(now())
+
+  @@index([cityKey])
 }
 
 // 用户自配置 AI 模型（密钥 AES-256-GCM 加密，任何接口不回传明文/密文）
@@ -148,9 +160,15 @@ model ApiCallLog {
   infocode    String?
   resultCount Int?
   durationMs  Int?
+  /// 归属城市（V2.3：采集统计与配额估算依据）
+  cityKey     String?
+  /// 来源采集任务
+  taskId      String?
   createdAt   DateTime @default(now())
 
   @@index([createdAt])
+  @@index([cityKey])
+  @@index([taskId])
 }
 
 // ===== 阶段3：六维评分与空间决策 =====
@@ -253,6 +271,8 @@ model AgentToolCall {
   session   ChatSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
   tool      String
   args      Json
+  /// 执行时的分析城市（V2.3：6 位市级 adcode）
+  cityKey   String?
   status    String // ok / error
   resultSummary String
   evidence  Json
@@ -262,5 +282,126 @@ model AgentToolCall {
   createdAt DateTime @default(now())
 
   @@index([sessionId])
+  @@index([createdAt])
+  @@index([cityKey])
+}
+
+// ===== V2.3：全国城市体系 =====
+
+/// 全国行政区划（国家标准 adcode 为唯一权威标识；名称不作唯一键）
+model AdministrativeRegion {
+  adcode         String   @id // 6 位国标码（高德返回的单位码）
+  name           String // 全称，如「深圳市」
+  shortName      String? // 简称，如「深圳」
+  pinyin         String? // 全拼小写，用于拼音搜索
+  initials       String? // 首字母小写，如「sz」
+  level          String // country | province | city | district | street
+  parentAdcode   String? // 上级 adcode；country 为 null
+  centerLng      Float?
+  centerLat      Float?
+  citycode       String? // 高德 citycode（港澳台为 1852/1853/1886）
+  /// 边界数据引用（指向 RegionBoundary.adcode，不把大文本放主表）
+  boundaryRef    String?
+  source         String   @default("amap_district")
+  datasetVersion String // 区划数据版本，如 2026-12
+  /// 数据可信度：full 完整 / partial 部分（港澳台等） / unsupported 仅有区划无业务数据
+  dataConfidence String   @default("full")
+  unsupportedReason String?
+  enabled        Boolean  @default(true)
+  /// 失效标记：行政区划调整后旧码不删除，只置 false（保留历史可追溯）
+  deprecatedAt   DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([level])
+  @@index([parentAdcode])
+  @@index([name])
+  @@index([pinyin])
+  @@index([initials])
+  @@index([level, parentAdcode])
+}
+
+/// 行政区划边界（真实 polyline，按需拉取；省级单条约 0.5 MB）
+model RegionBoundary {
+  adcode     String   @id
+  level      String
+  /// 原始格式：lng,lat;lng,lat|（多段用 | 分隔），坐标系 GCJ02
+  format     String   @default("amap_polyline")
+  polyline   String
+  pointCount Int
+  byteSize   Int
+  /// 是否为抽稀版本（大边界按需简化）
+  simplified Boolean  @default(false)
+  source     String   @default("amap_district")
+  fetchedAt  DateTime @default(now())
+}
+
+/// 城市独立数据集（每个城市 × 业务类型 唯一；禁止共享或默认继承其他城市）
+model CityDataset {
+  id                String   @id @default(cuid())
+  cityAdcode        String
+  businessType      String   @default("charging")
+  datasetVersion    String   @default("v1")
+  /// not_started | collecting | partial | completed | failed
+  status            String   @default("not_started")
+  recordCount       Int      @default(0)
+  candidatesCount   Int      @default(0)
+  categoryCounts    Json? // { charging_station: 123, ... }
+  /// 数据完整度 0~1：按「应有类别中已取到数据的比例」计算，与评分权重无关
+  completeness      Float    @default(0)
+  sourceSummary     Json? // { amap_webservice: n, amap_cache: n, db_sample: n, user_input: n }
+  failedCategories  Json? // [{ key, reason }]
+  missingCategories Json? // ["education", ...]
+  lastCollectedAt   DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([cityAdcode, businessType])
+  @@index([status])
+  @@index([lastCollectedAt])
+}
+
+/// 城市数据采集任务（数据库任务机制，可恢复、可重试；不引入队列中间件）
+model CollectionTask {
+  id             String   @id @default(cuid())
+  cityAdcode     String
+  districtAdcode String?
+  businessType   String   @default("charging")
+  /// 目标 POI 类别 key 数组
+  categories     Json
+  /// queued | running | succeeded | partial | failed | interrupted | cancelled
+  status         String   @default("queued")
+  /// 分片总数（网格 × 类别）、已完成、失败
+  totalUnits     Int      @default(0)
+  doneUnits      Int      @default(0)
+  failedUnits    Int      @default(0)
+  poiUpserted    Int      @default(0)
+  cacheHits      Int      @default(0)
+  requestCount   Int      @default(0)
+  /// 失败明细：[{ unit, category, cellIndex, reason, infocode }]
+  errorSummary   Json?
+  attempts       Int      @default(0)
+  heartbeatAt    DateTime?
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  createdAt      DateTime @default(now())
+
+  @@index([cityAdcode, status])
+  @@index([status])
+  @@index([createdAt])
+}
+
+/// 空间分析留痕（答案必须能追溯到「哪城、哪版数据、什么参数」）
+model AnalysisRun {
+  id             String   @id @default(cuid())
+  /// coverage | blindspot | competition | accessibility | nearby
+  kind           String
+  cityAdcode     String
+  datasetVersion String?
+  params         Json
+  summary        Json
+  createdAt      DateTime @default(now())
+
+  @@index([cityAdcode, kind])
   @@index([createdAt])
 }
