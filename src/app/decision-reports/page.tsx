@@ -2,6 +2,7 @@ import { requireAdminPage } from "@/lib/page-guard";
 import { prisma } from "@/lib/prisma";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { ReportsPanel } from "@/features/decision-reports/panel";
+import { CityDataNotice } from "@/components/city-data-notice";
 
 export const dynamic = "force-dynamic";
 
@@ -14,16 +15,19 @@ export default async function DecisionReportsPage() {
     prisma.candidate.findMany({ where: { cityKey }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } }),
   ]);
   return (
-    <ReportsPanel
-      candidates={candidates}
-      initialReports={reports.map((r) => ({
-        id: r.id,
-        title: r.title,
-        candidateId: r.candidateId,
-        content: r.content as Record<string, unknown>,
-        status: r.status,
-        createdAt: r.createdAt.toISOString(),
-      }))}
-    />
+    <div className="space-y-4 p-5">
+      <CityDataNotice cityKey={cityKey} />
+      <ReportsPanel
+        candidates={candidates}
+        initialReports={reports.map((r) => ({
+          id: r.id,
+          title: r.title,
+          candidateId: r.candidateId,
+          content: r.content as Record<string, unknown>,
+          status: r.status,
+          createdAt: r.createdAt.toISOString(),
+        }))}
+      />
+    </div>
   );
 }

@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/primitives";
 import { SupplyChart } from "@/features/dashboard/supply-chart";
 import { CATEGORY_LABELS, PoiCategoryChart } from "@/features/business-analysis/category-chart";
+import { CityDataNotice } from "@/components/city-data-notice";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,7 @@ export default async function BusinessAnalysisPage() {
 
   return (
     <div className="space-y-4 p-5">
+      <CityDataNotice cityKey={cityKey} />
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>

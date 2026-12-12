@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { SimulationPanel } from "@/features/scenario-simulation/panel";
 import { SCENARIO_PRESETS } from "@/services/scenario";
 import { getCurrentCityKey } from "@/lib/city-context";
+import { CityDataNotice } from "@/components/city-data-notice";
 
 export const dynamic = "force-dynamic";
 
@@ -30,10 +31,13 @@ export default async function ScenarioSimulationPage() {
   ]);
 
   return (
-    <SimulationPanel
-      candidates={candidates.map((c) => ({ id: c.id, name: c.name, hasMetrics: Boolean(c.metricsSnapshot) }))}
-      stations={stations.map((s) => ({ id: s.id, name: s.name }))}
-      presets={SCENARIO_PRESETS.map((p) => ({ key: p.key, name: p.name, intent: p.intent, weights: p.weights }))}
-    />
+    <div className="space-y-4 p-5">
+      <CityDataNotice cityKey={cityKey} />
+      <SimulationPanel
+        candidates={candidates.map((c) => ({ id: c.id, name: c.name, hasMetrics: Boolean(c.metricsSnapshot) }))}
+        stations={stations.map((s) => ({ id: s.id, name: s.name }))}
+        presets={SCENARIO_PRESETS.map((p) => ({ key: p.key, name: p.name, intent: p.intent, weights: p.weights }))}
+      />
+    </div>
   );
 }

@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/primitives";
 import { DistanceChart } from "@/features/competitor-analysis/distance-chart";
 import { BlindspotPanel } from "@/features/coverage/blindspot-panel";
+import { CityDataNotice } from "@/components/city-data-notice";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +31,7 @@ export default async function CompetitorAnalysisPage() {
 
   return (
     <div className="space-y-4 p-5">
+      <CityDataNotice cityKey={cityKey} />
       <Card>
         <CardHeader>
           <CardTitle>候选 × 竞品距离矩阵（球面直线距离）</CardTitle>
