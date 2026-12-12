@@ -43,8 +43,10 @@ async function main() {
   let t = task;
   for (let i = 0; i < 180; i += 1) {
     await sleep(3000);
-    t = await getTask(task.id)!;
-    if (t && ["succeeded", "partial", "failed", "interrupted"].includes(t.status)) break;
+    const latest = await getTask(task.id);
+    if (!latest) break;
+    t = latest;
+    if (["succeeded", "partial", "failed", "interrupted"].includes(t.status)) break;
   }
   console.log(`  最终状态=${t!.status}，doneUnits=${t!.doneUnits}/${t!.totalUnits}，failedUnits=${t!.failedUnits}，poiUpserted=${t!.poiUpserted}，cacheHits=${t!.cacheHits}，requestCount=${t!.requestCount}`);
   check("任务结束（非卡死）", ["succeeded", "partial"].includes(t!.status), t!.status);
