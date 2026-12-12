@@ -1,11 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import { ok, handleApiError, Errors } from "@/lib/errors";
+import { requireAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 /** 会话列表 */
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    await requireAdmin(req);
     const sessions = await prisma.chatSession.findMany({
       orderBy: { updatedAt: "desc" },
       take: 30,
@@ -22,6 +24,7 @@ export async function GET() {
 
 export async function DELETE(req: Request) {
   try {
+    await requireAdmin(req);
     const id = new URL(req.url).searchParams.get("id");
     if (!id) throw Errors.invalid("缺少 id");
     await prisma.chatSession.delete({ where: { id } });

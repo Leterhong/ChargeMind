@@ -1,11 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import { ok, handleApiError, Errors } from "@/lib/errors";
+import { requireAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 /** 会话历史：消息 + 真实工具调用记录（含失败与模拟标识） */
 export async function GET(req: Request) {
   try {
+    await requireAdmin(req);
     const id = new URL(req.url).searchParams.get("id");
     if (!id) throw Errors.invalid("缺少 id");
     const session = await prisma.chatSession.findUnique({

@@ -1,12 +1,16 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { searchText, parseLocation, aroundByCategory } from "@/services/amap-poi";
+import { searchText, parseLocation, aroundByCategory, driving } from "@/services/amap-poi";
 import { nearbyAnalysis, chargingDistribution, competitionDistance, coverageAnalysis } from "@/services/spatial-analysis";
 import { categoryByCode, CATEGORY_MAP } from "@/config/poi-categories";
 import { haversineM } from "@/services/scoring";
-import { buildMetricsSnapshot, computeDimensions, scoreWithWeights, DEFAULT_WEIGHTS, type Weights, type MetricsSnapshot } from "@/services/decision-engine";
+import {
+  buildMetricsSnapshot, computeDimensions, scoreWithWeights, normalizeWeights,
+  DEFAULT_WEIGHTS, MODEL_VERSION, type Weights, type MetricsSnapshot,
+} from "@/services/decision-engine";
 import { randomUUID } from "node:crypto";
 import { logger } from "@/lib/logger";
+import { buildReportContent } from "@/services/report";
 
 /**
  * Agent 工具注册表：8 个工具全部为真实实现，直接复用服务层与确定性引擎。
@@ -152,17 +156,31 @@ const areaStats = {
 const candidateScore = {
   name: "candidate_score",
   label: "候选位置评分",
-  description: "six_dim_v1 确定性六维评分：取数→指标快照→维度计算→加权归一→排名。缺失不默认满分。",
+  description:
+    "six_dim_v2 确定性六维评分：取数→指标快照→维度计算→加权归一→排名。缺失不默认满分。" +
+    "传入 anchors（需求锚点）时，对每个候选实测多锚点驾车可达性并真实参与评分。",
   schema: z.object({
     candidateIds: z.array(z.string().min(1)).min(1).max(6),
     weights: z.record(z.string(), z.number().min(0).max(1)).optional(),
     refreshMetrics: z.boolean().default(true),
+    /** 需求锚点（住宅/商圈/写字楼/枢纽的真实点位），用于驾车可达性实测 */
+    anchors: z
+      .array(z.object({ name: z.string().min(1).max(80), lng: z.number(), lat: z.number() }))
+      .max(3)
+      .optional(),
   }),
-  execute: async (args: { candidateIds: string[]; weights?: Record<string, number>; refreshMetrics: boolean }): Promise<ToolResult> => {
-    const weights: Weights = { ...DEFAULT_WEIGHTS, ...(args.weights as Partial<Weights> | undefined) };
+  execute: async (args: {
+    candidateIds: string[];
+    weights?: Record<string, number>;
+    refreshMetrics: boolean;
+    anchors?: Array<{ name: string; lng: number; lat: number }>;
+  }): Promise<ToolResult> => {
+    const weights: Weights = normalizeWeights(args.weights as Partial<Weights> | undefined);
     const batchId = randomUUID();
     const dbCharging = await prisma.poi.findMany({ where: { category: "charging_station" } });
     const rows = [];
+    const accessNotes: string[] = [];
+
     for (const cid of args.candidateIds) {
       const candidate = await prisma.candidate.findUnique({ where: { id: cid }, include: { feasibility: true, metricsSnapshot: true } });
       if (!candidate) throw new Error(`候选 ${cid} 不存在`);
@@ -170,24 +188,48 @@ const candidateScore = {
       if (args.refreshMetrics || !snapshot) {
         const nearby = await nearbyAnalysis({ lng: candidate.lng, lat: candidate.lat }, [500, 1000, 2000]);
         snapshot = buildMetricsSnapshot(nearby, dbCharging);
-        const mode = (nearby as { sourceMode?: string }).sourceMode ?? "amap_webservice";
-        snapshot.sources = [mode === "amap_webservice" ? "amap_place_around" : "db_sample_fallback", "db_poi_sample"];
-        const completeness = mode === "amap_webservice" ? 1 : 0.6;
+        const completeness =
+          snapshot.sourceMode === "amap_webservice" ? 1 : snapshot.sourceMode === "partial_amap" ? 0.85 : 0.6;
         await prisma.candidateMetrics.upsert({
           where: { candidateId: cid },
           update: { metrics: snapshot as object, dataSources: snapshot.sources, missing: [], completeness, computedAt: new Date() },
           create: { candidateId: cid, metrics: snapshot as object, dataSources: snapshot.sources, missing: [], completeness },
         });
       }
+
+      // 可达性：候选位置 × 需求锚点（方向必须正确：从需求点出发到拟建站）
+      let access: Array<{ anchorName: string; drivingDistanceM: number; drivingDurationS: number }> | null = null;
+      if (args.anchors && args.anchors.length > 0) {
+        const acc: Array<{ anchorName: string; drivingDistanceM: number; drivingDurationS: number }> = [];
+        for (const a of args.anchors) {
+          const straight = Math.round(haversineM(a.lng, a.lat, candidate.lng, candidate.lat));
+          if (straight < 30) {
+            accessNotes.push(`${a.name} 距候选仅 ${straight}m，起终点过近，跳过路径规划以免失真`);
+            continue;
+          }
+          try {
+            const route = await driving(`${a.lng},${a.lat}`, `${candidate.lng},${candidate.lat}`);
+            if (route) {
+              acc.push({ anchorName: a.name, drivingDistanceM: route.distanceM, drivingDurationS: route.durationS });
+            } else {
+              accessNotes.push(`${a.name} 路径规划无结果`);
+            }
+          } catch (e) {
+            accessNotes.push(`${a.name} 路径失败：${e instanceof Error ? e.message : "未知原因"}`);
+          }
+        }
+        access = acc.length > 0 ? acc : null;
+      }
+
       const dims = computeDimensions({
-        candidateId: cid, metrics: snapshot, access: null,
+        candidateId: cid, metrics: snapshot, access,
         feasibility: candidate.feasibility
           ? { powerCapacityOk: candidate.feasibility.powerCapacityOk, landLeaseYears: candidate.feasibility.landLeaseYears, fireCompliant: candidate.feasibility.fireCompliant }
           : null,
       });
       const out = scoreWithWeights(dims, weights);
       const score = await prisma.decisionScore.create({
-        data: { candidateId: cid, model: "six_dim_v1", weights: weights as object, dimensions: dims as object, total: out.total, evaluableWeight: out.evaluableWeight, batchId },
+        data: { candidateId: cid, model: MODEL_VERSION, weights: weights as object, dimensions: dims as object, total: out.total, evaluableWeight: out.evaluableWeight, batchId },
       });
       rows.push({ candidateId: cid, name: candidate.name, total: out.total, evaluableWeight: out.evaluableWeight, dimensions: dims, scoreId: score.id });
     }
@@ -196,11 +238,19 @@ const candidateScore = {
       await prisma.decisionScore.update({ where: { id: rows[i]!.scoreId }, data: { rank: i + 1 } });
     }
     const ranked = rows.map((r, i) => ({ ...r, rank: i + 1 }));
+    const accessMeasured = ranked.filter((r) => r.dimensions.some((d) => d.key === "accessibility" && d.evaluable)).length;
+
     return {
-      summary: `${ranked.length} 个候选评分完成（six_dim_v1 确定性计算；可达性未实测标记缺失）`,
-      data: { batchId, weights, ranking: ranked },
-      evidence: ranked.map((r) => `${r.name}：${r.total} 分（完整度 ${Math.round(r.evaluableWeight * 100)}%）`),
-      sources: ["decision_engine:six_dim_v1", "candidate_metrics_snapshot"],
+      summary:
+        `${ranked.length} 个候选评分完成（${MODEL_VERSION} 确定性计算；` +
+        `可达性实测成功 ${accessMeasured}/${ranked.length} 个候选` +
+        `${args.anchors ? `，需求锚点 ${args.anchors.length} 个` : "，未提供需求锚点"}）`,
+      data: { batchId, weights, modelVersion: MODEL_VERSION, ranking: ranked, accessNotes },
+      evidence: [
+        ...ranked.map((r) => `${r.name}：${r.total} 分（完整度 ${Math.round(r.evaluableWeight * 100)}%）`),
+        ...accessNotes.slice(0, 3),
+      ],
+      sources: [`decision_engine:${MODEL_VERSION}`, "candidate_metrics_snapshot", ...(args.anchors ? ["amap_webservice:direction/driving"] : [])],
       isSimulated: false,
     };
   },
@@ -254,29 +304,26 @@ const compareCandidates = {
 const reportGenerate = {
   name: "report_generate",
   label: "决策报告生成",
-  description: "由库内真实评分与快照生成结构化评审报告并落库。",
+  description: "由库内真实评分与证据链生成结构化决策报告并落库（正文不含 AI 生成内容）。",
   schema: z.object({ title: z.string().min(1).max(120), candidateId: z.string().optional() }),
   execute: async (args: { title: string; candidateId?: string }): Promise<ToolResult> => {
-    const candidate = args.candidateId
-      ? await prisma.candidate.findUnique({ where: { id: args.candidateId }, include: { decisionScores: { orderBy: { createdAt: "desc" }, take: 1 }, metricsSnapshot: true } })
-      : null;
-    const snapshot = await prisma.supplySnapshot.findFirst({ orderBy: { collectedAt: "desc" } });
-    const content = {
-      sections: [
-        { heading: "评审对象", body: candidate ? candidate.name : "区域评审" },
-        { heading: "供给背景", body: snapshot ? `${snapshot.areaName}：${JSON.stringify(snapshot.categoryCounts)}。${snapshot.note ?? ""}` : "暂无快照" },
-        { heading: "评分结论", body: candidate?.decisionScores[0] ? `总分 ${candidate.decisionScores[0].total}（six_dim_v1 演示口径，完整度 ${Math.round(candidate.decisionScores[0].evaluableWeight * 100)}%）` : "该候选暂无六维评分" },
-        { heading: "待人工确认", body: "电力容量、租期、消防、竞品枪数与功率（当前为站点级口径）" },
-      ],
-      dataSources: ["db_decision_scores", "db_supply_snapshot"],
-      generatedAt: new Date().toISOString(),
-    };
-    const report = await prisma.report.create({ data: { title: args.title, candidateId: args.candidateId ?? null, content } });
+    const content = await buildReportContent({ title: args.title, candidateId: args.candidateId });
+    const report = await prisma.report.create({
+      data: {
+        title: args.title,
+        candidateId: args.candidateId ?? null,
+        content: JSON.parse(JSON.stringify(content)) as object,
+      },
+    });
+    const evidenceCount = content.evidence?.nodes.length ?? 0;
     return {
-      summary: `报告「${args.title}」已生成落库（id ${report.id}）`,
-      data: { reportId: report.id, title: report.title, content },
-      evidence: ["报告内容全部来自库内评分与快照记录"],
-      sources: ["db_reports"],
+      summary: `报告「${args.title}」已生成落库（id ${report.id}，${content.sections.length} 个章节，证据节点 ${evidenceCount} 个）`,
+      data: { reportId: report.id, title: report.title, sections: content.sections },
+      evidence: [
+        `章节全部由库内记录拼装：${content.dataSources.join("、")}`,
+        `缺失数据 ${content.missing.length} 项已显式列出`,
+      ],
+      sources: ["db_reports", ...content.dataSources],
       isSimulated: false,
     };
   },

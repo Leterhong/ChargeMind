@@ -2,15 +2,26 @@ import { prisma } from "@/lib/prisma";
 import { decryptSecret } from "@/lib/crypto";
 import { Errors } from "@/lib/errors";
 import { logger } from "@/lib/logger";
+import { safeHttpsPost } from "@/lib/ssrf-guard";
 
 /**
  * 用户自配置模型调用层。
- * - 无默认供应商、无内置 Key；未配置/未启用时抛出 NOT_CONFIGURED，绝不自动发起调用。
+ * - 无默认供应商、无内置 Key；未配置/未启用时抛 NOT_CONFIGURED，绝不自动发起调用。
  * - 当前实现 openai_chat_completions 兼容协议；其他协议显式报错而非猜测。
+ * - 出站请求统一走 ssrf-guard：https 强校验 + DNS 后 IP 校验 + 连接钉住 IP + 不跟随重定向 + 超时 + 响应体上限。
+ * - API Key 只在服务端内存中使用，日志仅记录 configId / modelId / host。
  */
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
+}
+
+function endpointHost(baseUrl: string): string {
+  try {
+    return new URL(baseUrl).host;
+  } catch {
+    return "[invalid-url]";
+  }
 }
 
 export async function chatWithUserModel(configId: string, messages: ChatMessage[]): Promise<string> {
@@ -20,26 +31,33 @@ export async function chatWithUserModel(configId: string, messages: ChatMessage[
   if (cfg.protocol !== "openai_chat_completions") {
     throw Errors.invalid(`暂不支持协议 ${cfg.protocol}，当前支持 openai_chat_completions`);
   }
-  const apiKey = decryptSecret(cfg.apiKeyEnc); // 仅服务端内存中使用，绝不返回前端
+
+  const apiKey = decryptSecret(cfg.apiKeyEnc);
   const endpoint = `${cfg.baseUrl.replace(/\/+$/, "")}/chat/completions`;
-  logger.info("model_call", { configId, modelId: cfg.modelId, endpoint: cfg.baseUrl });
-  let res: Response;
+  logger.info("model_call", { configId, modelId: cfg.modelId, host: endpointHost(cfg.baseUrl) });
+
+  const { status, bodyText } = await safeHttpsPost({
+    url: endpoint,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ model: cfg.modelId, messages, temperature: 0.3 }),
+    timeoutMs: 60000,
+  });
+
+  if (status < 200 || status >= 300) {
+    // 不回显上游响应体（可能包含密钥回显或内部信息）
+    throw Errors.upstream("模型服务", { httpStatus: status });
+  }
+
+  let body: { choices?: Array<{ message?: { content?: string } }> };
   try {
-    res = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model: cfg.modelId, messages, temperature: 0.3 }),
-      signal: AbortSignal.timeout(60000),
-    });
-  } catch (e) {
-    throw Errors.upstream("模型服务", { reason: e instanceof Error ? e.message : "network" });
+    body = JSON.parse(bodyText) as typeof body;
+  } catch {
+    throw Errors.upstream("模型服务", { reason: "响应非合法 JSON" });
   }
-  if (!res.ok) {
-    throw Errors.upstream("模型服务", { httpStatus: res.status });
-  }
-  const body = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
   const content = body.choices?.[0]?.message?.content;
   if (!content) throw Errors.upstream("模型服务", { reason: "响应缺少内容" });
   return content;

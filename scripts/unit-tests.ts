@@ -1,0 +1,317 @@
+/**
+ * ChargeMind V2.1 单元测试（纯函数 + 服务层确定性计算，无网络依赖）。
+ *
+ * 运行方式（容器内）：
+ *   npx tsx scripts/unit-tests.ts
+ * 退出码：0 = 全部通过；1 = 存在失败项（便于 CI / 验收脚本判定）。
+ *
+ * 覆盖范围：
+ * - 距离计算（球面直线距离）
+ * - 权重归一（含非法输入）
+ * - 六维评分：缺失数据不默认满分、"查询成功且为 0" 与 "未取到数据" 严格区分
+ * - 指标快照：实时 POI 与库内样本按 POI ID 去重；失败类别不写入指标
+ * - 覆盖盲区：多服务半径口径、盲区排序、口径与局限字段
+ * - 引擎确定性：同输入两次结果完全一致
+ * - 证据链公式字典完整性
+ */
+import { haversineM } from "../src/services/scoring";
+import {
+  computeDimensions,
+  normalizeWeights,
+  scoreWithWeights,
+  buildMetricsSnapshot,
+  DIMENSIONS,
+  MODEL_VERSION,
+  DEFAULT_WEIGHTS,
+  type MetricsSnapshot,
+} from "../src/services/decision-engine";
+import { coverageBlindspots } from "../src/services/spatial-analysis";
+import { dimensionLegend } from "../src/services/evidence";
+
+let passed = 0;
+let failed = 0;
+const failures: string[] = [];
+
+async function check(name: string, fn: () => void | Promise<void>): Promise<void> {
+  try {
+    await fn();
+    passed += 1;
+    console.log(`  ✓ ${name}`);
+  } catch (e) {
+    failed += 1;
+    const msg = e instanceof Error ? e.message : String(e);
+    failures.push(`${name} → ${msg}`);
+    console.log(`  ✗ ${name} → ${msg}`);
+  }
+}
+
+function assert(cond: boolean, msg: string): void {
+  if (!cond) throw new Error(msg);
+}
+
+function approx(a: number, b: number, tol = 1e-6): boolean {
+  return Math.abs(a - b) <= tol;
+}
+
+function snapshotWith(partial: Partial<MetricsSnapshot>): MetricsSnapshot {
+  return {
+    rings1km: {},
+    nearestChargingM: null,
+    chargingWithin500: 0,
+    computedAt: "test",
+    sources: ["test"],
+    queriedCategories: [],
+    sourceMode: "amap_webservice",
+    chargingDistancesById: [],
+    ...partial,
+  };
+}
+
+async function main(): Promise<void> {
+  console.log(`\n== ChargeMind 单元测试（模型 ${MODEL_VERSION}）==\n`);
+
+  // ---------- 1. 距离计算 ----------
+  console.log("[1] 距离计算");
+  await check("同一点距离为 0", () => {
+    assert(haversineM(113.9535, 22.5355, 113.9535, 22.5355) === 0, "同点距离应为 0");
+  });
+  await check("纬度 +0.001° ≈ 111m", () => {
+    const d = haversineM(113.9535, 22.5355, 113.9535, 22.5365);
+    assert(d > 108 && d < 115, `实测 ${d.toFixed(2)}m 超出 108~115m`);
+  });
+  await check("距离计算对称", () => {
+    const a = haversineM(113.95, 22.53, 114.05, 22.62);
+    const b = haversineM(114.05, 22.62, 113.95, 22.53);
+    assert(approx(a, b, 1e-9), "正反算距离不一致");
+  });
+
+  // ---------- 2. 权重归一 ----------
+  console.log("\n[2] 权重归一");
+  await check("默认权重归一后之和为 1", () => {
+    const w = normalizeWeights(DEFAULT_WEIGHTS);
+    const sum = DIMENSIONS.reduce((s, d) => s + w[d.key], 0);
+    assert(approx(sum, 1, 1e-9), `归一后和为 ${sum}`);
+  });
+  await check("比例权重按比例归一（25/20/15/15/15/10）", () => {
+    const w = normalizeWeights({ demand: 25, coverage: 20, competition: 15, accessibility: 15, commercial: 15, feasibility: 10 });
+    assert(approx(w.demand, 0.25), `demand=${w.demand}`);
+    assert(approx(w.coverage, 0.2), `coverage=${w.coverage}`);
+    assert(approx(w.feasibility, 0.1), `feasibility=${w.feasibility}`);
+  });
+  await check("全 0 权重必须抛错（不允许静默兜底）", () => {
+    let threw = false;
+    try {
+      normalizeWeights({ demand: 0, coverage: 0, competition: 0, accessibility: 0, commercial: 0, feasibility: 0 });
+    } catch {
+      threw = true;
+    }
+    assert(threw, "全 0 权重未抛错");
+  });
+  await check("负数权重被忽略且不产生负分", () => {
+    const w = normalizeWeights({ demand: -5, coverage: 50 } as never);
+    assert(w.demand >= 0, "出现负权重");
+    const sum = DIMENSIONS.reduce((s, d) => s + w[d.key], 0);
+    assert(approx(sum, 1, 1e-9), "归一后和不为 1");
+  });
+
+  // ---------- 3. 缺失数据 vs 0 值 ----------
+  console.log("\n[3] 六维评分：缺失不默认满分");
+  await check("无指标快照 → 六维全部不可评估，总分 0、有效权重 0", () => {
+    const dims = computeDimensions({ candidateId: "t1", metrics: null, access: null, feasibility: null });
+    assert(dims.length === 6, `维度数 ${dims.length} ≠ 6`);
+    assert(dims.every((d) => !d.evaluable), "存在被误判为可评估的维度");
+    assert(dims.every((d) => d.normalized === null), "不可评估维度不应有分数");
+    const out = scoreWithWeights(dims, DEFAULT_WEIGHTS);
+    assert(out.total === 0, `总分 ${out.total} ≠ 0`);
+    assert(out.evaluableWeight === 0, `有效权重 ${out.evaluableWeight} ≠ 0`);
+  });
+
+  await check("查询成功但设施为 0 → 需求维度可评估且为 0 分（非缺失）", () => {
+    const snapshot = snapshotWith({
+      rings1km: { residential: { records: 0, subjects: 0 }, office: { records: 0, subjects: 0 } },
+      queriedCategories: ["residential", "office"],
+    });
+    const dims = computeDimensions({ candidateId: "t2", metrics: snapshot, access: null, feasibility: null });
+    const demand = dims.find((d) => d.key === "demand");
+    assert(!!demand, "缺少需求维度");
+    assert(demand!.evaluable === true, "需求维度应可评估（取数成功，值为 0）");
+    assert(demand!.normalized === 0, `需求分数 ${demand!.normalized} ≠ 0`);
+    const coverage = dims.find((d) => d.key === "coverage");
+    assert(coverage!.evaluable === false, "无充电站数据时覆盖缺口必须不可评估，不能按 0 计");
+  });
+
+  await check("部分类别未取数 → 对应维度不可评估，其余照常计分", () => {
+    const snapshot = snapshotWith({
+      rings1km: { residential: { records: 12, subjects: 10 }, office: { records: 6, subjects: 5 } },
+      nearestChargingM: 1500,
+      queriedCategories: ["residential", "office", "charging_station"],
+      sourceMode: "partial_amap",
+      chargingDistancesById: [{ id: "x", distanceM: 1500, source: "live" }],
+    });
+    const dims = computeDimensions({ candidateId: "t3", metrics: snapshot, access: null, feasibility: null });
+    const byKey: Record<string, (typeof dims)[number]> = {};
+    for (const d of dims) byKey[d.key] = d;
+    assert(byKey.demand!.evaluable === true, "demand 应可评估");
+    assert(byKey.coverage!.evaluable === true, "coverage 应可评估");
+    assert(byKey.commercial!.evaluable === false, "commercial 未取数应不可评估");
+    assert(byKey.accessibility!.evaluable === false, "无驾车实测时可达性不可评估");
+    const out = scoreWithWeights(dims, DEFAULT_WEIGHTS);
+    assert(out.evaluableWeight < 1 && out.evaluableWeight > 0, `有效权重 ${out.evaluableWeight} 应介于 0~1`);
+  });
+
+  await check("缺失维度按可评估权重重新归一（而非按 0 分计入）", () => {
+    const dims = computeDimensions({ candidateId: "t4", metrics: null, access: null, feasibility: null });
+    const onlyDemand = dims.map((d) =>
+      d.key === "demand" ? { ...d, evaluable: true, normalized: 100, raw: {} } : { ...d, evaluable: false, normalized: null },
+    );
+    const out = scoreWithWeights(onlyDemand, DEFAULT_WEIGHTS);
+    assert(out.total === 100, `仅一个维度满分时总分应 100，实际 ${out.total}`);
+    assert(approx(out.evaluableWeight, 0.25), `有效权重应为 0.25，实际 ${out.evaluableWeight}`);
+  });
+
+  // ---------- 4. 去重 ----------
+  console.log("\n[4] 指标快照去重（实时 POI vs 库内样本）");
+  await check("同一 POI ID 被实时与库内同时命中时只计一次", () => {
+    const nearby = {
+      center: { lng: 113.9535, lat: 22.5355 },
+      radii: [500, 1000, 2000],
+      maxRadiusM: 2000,
+      sourceMode: "amap_webservice" as const,
+      queriedCount: 10,
+      totalCategories: 10,
+      meta: { caliber: "", limitations: [] },
+      byCategory: [
+        {
+          key: "charging_station",
+          label: "充电站",
+          caliber: "",
+          pages: 1,
+          deduped: 0,
+          queried: true,
+          rings: [{ radiusM: 1000, records: 1, subjects: 1 }],
+          pois: [{ id: "POI_A", name: "A站", lng: 113.9545, lat: 22.5355, distanceM: 102 }],
+        },
+      ],
+    };
+    const db = [
+      { id: "POI_A", lng: 113.9545, lat: 22.5355 }, // 与实时结果同一站，应被去重
+      { id: "POI_B", lng: 113.9565, lat: 22.5355 }, // 约 310m，仅库内样本
+    ];
+    const snap = buildMetricsSnapshot(nearby as never, db);
+    assert(snap.chargingDistancesById!.length === 2, `去重后应 2 条，实际 ${snap.chargingDistancesById!.length}`);
+    assert(snap.chargingWithin500 === 2, `500m 内应 2 站，实际 ${snap.chargingWithin500}`);
+    assert(snap.nearestChargingM !== null && snap.nearestChargingM < 200, `最近距离异常 ${snap.nearestChargingM}`);
+  });
+
+  await check("未取数的类别不写入 rings1km（避免被当成 0 值）", () => {
+    const nearby = {
+      center: { lng: 113.9535, lat: 22.5355 },
+      radii: [1000],
+      maxRadiusM: 1000,
+      sourceMode: "partial_amap" as const,
+      queriedCount: 1,
+      totalCategories: 2,
+      meta: { caliber: "", limitations: [] },
+      byCategory: [
+        { key: "residential", label: "住宅", caliber: "", pages: 1, deduped: 0, queried: true, rings: [{ radiusM: 1000, records: 3, subjects: 2 }], pois: [] },
+        { key: "office", label: "办公", caliber: "", pages: 0, deduped: 0, queried: false, rings: [], pois: [], queryError: "上游失败" },
+      ],
+    };
+    const snap = buildMetricsSnapshot(nearby as never, []);
+    assert(!("office" in snap.rings1km), "失败类别被写入了 rings1km");
+    assert(snap.queriedCategories!.includes("residential"), "成功类别未被记录");
+    assert(!snap.queriedCategories!.includes("office"), "失败类别被误记为已取数");
+  });
+
+  // ---------- 5. 覆盖盲区（真实调用服务层） ----------
+  console.log("\n[5] 覆盖盲区（多服务半径，调用真实服务层）");
+  await check("站点位于中心：500m 档全覆盖、3000m 档 0 盲区", async () => {
+    const r = await coverageBlindspots({
+      centerLng: 113.9535,
+      centerLat: 22.5355,
+      spanM: 1000,
+      cellM: 500,
+      serviceRadii: [500, 1000, 3000],
+      stations: [{ lng: 113.9535, lat: 22.5355 }],
+    });
+    const r500 = r.rings.find((x) => x.serviceRadiusM === 500)!;
+    assert(r500.blindCells === 0, `500m 档盲区 ${r500.blindCells} ≠ 0`);
+    assert(r500.coverageRatio === 1, `覆盖率 ${r500.coverageRatio} ≠ 1`);
+    assert(r.stationSource === "provided", `数据模式 ${r.stationSource} ≠ provided`);
+    assert(r.grid.totalCells === 4, `格网总数 ${r.grid.totalCells} ≠ 4`);
+  });
+
+  await check("站点远在中心外：出现盲区且按缺口深度降序", async () => {
+    const r = await coverageBlindspots({
+      centerLng: 113.9535,
+      centerLat: 22.5355,
+      spanM: 2000,
+      cellM: 500,
+      serviceRadii: [500, 1000, 3000],
+      stations: [{ lng: 113.9535 - 0.05, lat: 22.5355 - 0.05 }],
+    });
+    const r500 = r.rings.find((x) => x.serviceRadiusM === 500)!;
+    assert(r500.blindCells > 0, "500m 档应存在盲区");
+    const sorted = r500.blindspots.every((c, i, arr) => i === 0 || arr[i - 1]!.nearestM >= c.nearestM);
+    assert(sorted, "盲区未按缺口深度降序");
+    assert(r.meta.limitations.length >= 3, "局限说明不足 3 条");
+    assert(r.meta.caliber.includes("直线距离"), "口径未标注直线距离");
+  });
+
+  await check("未传站点时回落库内样本并标记 stationSource=db_sample", async () => {
+    const r = await coverageBlindspots({ centerLng: 113.9535, centerLat: 22.5355, spanM: 1000, cellM: 500 });
+    assert(r.rings.length === 3, `半径档数 ${r.rings.length} ≠ 3`);
+    assert(r.stationSource === "db_sample" || r.stationSource === "provided", `数据模式异常：${r.stationSource}`);
+    assert(r.stationCount > 0, "参与计算站点为 0");
+  });
+
+  // ---------- 6. 确定性 ----------
+  console.log("\n[6] 引擎确定性（同输入两次结果一致）");
+  await check("两次计算的总分与维度明细完全一致", () => {
+    const snapshot = snapshotWith({
+      rings1km: {
+        residential: { records: 20, subjects: 15 },
+        office: { records: 10, subjects: 8 },
+        mall: { records: 4, subjects: 3 },
+        consumption: { records: 12, subjects: 10 },
+        charging_station: { records: 3, subjects: 3 },
+      },
+      nearestChargingM: 780,
+      chargingWithin500: 1,
+      queriedCategories: ["residential", "office", "mall", "consumption", "charging_station"],
+      chargingDistancesById: [{ id: "a", distanceM: 780, source: "live" }],
+    });
+    const access = [{ anchorName: "锚点1", drivingDistanceM: 1200, drivingDurationS: 420 }];
+    const feas = { powerCapacityOk: true, landLeaseYears: 8, fireCompliant: true };
+    const d1 = computeDimensions({ candidateId: "d", metrics: snapshot, access, feasibility: feas });
+    const d2 = computeDimensions({ candidateId: "d", metrics: snapshot, access, feasibility: feas });
+    assert(JSON.stringify(d1) === JSON.stringify(d2), "两次计算结果不一致（引擎不确定）");
+    const o1 = scoreWithWeights(d1, DEFAULT_WEIGHTS);
+    const o2 = scoreWithWeights(d2, DEFAULT_WEIGHTS);
+    assert(o1.total === o2.total, `总分不一致 ${o1.total} vs ${o2.total}`);
+    assert(approx(o1.evaluableWeight, 1, 1e-9), `全部维度可评估时完整度应为 1，实际 ${o1.evaluableWeight}`);
+  });
+
+  // ---------- 7. 公式字典 ----------
+  console.log("\n[7] 证据链公式字典");
+  await check("六维均有公式与阈值说明", () => {
+    const legend = dimensionLegend();
+    assert(legend.length === 6, `维度数 ${legend.length} ≠ 6`);
+    for (const l of legend) {
+      assert(!l.formula.includes("未定义"), `${l.label} 缺少公式`);
+      assert(l.threshold.length > 0, `${l.label} 缺少阈值说明`);
+    }
+  });
+
+  console.log(`\n== 结果：通过 ${passed}，失败 ${failed} ==`);
+  if (failed > 0) {
+    console.log("失败项：");
+    for (const f of failures) console.log(` - ${f}`);
+    process.exit(1);
+  }
+}
+
+main().catch((e) => {
+  console.error("测试运行异常：", e);
+  process.exit(2);
+});

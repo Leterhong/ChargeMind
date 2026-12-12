@@ -3,6 +3,7 @@ import { haversineM } from "@/services/scoring";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/primitives";
 import { DistanceChart } from "@/features/competitor-analysis/distance-chart";
+import { BlindspotPanel } from "@/features/coverage/blindspot-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,8 @@ export default async function CompetitorAnalysisPage() {
       distanceM: Math.round(haversineM(c.lng, c.lat, p.lng, p.lat)),
     })),
   }));
+
+  const focus = candidates[0] ?? { lng: 113.9535, lat: 22.5355 };
 
   return (
     <div className="space-y-4 p-5">
@@ -74,6 +77,8 @@ export default async function CompetitorAnalysisPage() {
           />
         </CardContent>
       </Card>
+
+      <BlindspotPanel defaultLng={focus.lng} defaultLat={focus.lat} />
     </div>
   );
 }

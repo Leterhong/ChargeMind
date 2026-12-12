@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { FilePlus2, FileText } from "lucide-react";
+import { FilePlus2, FileText, Printer, Download } from "lucide-react";
 import { api, ApiClientError } from "@/lib/api-client";
 import type { ReportDto } from "@/types";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -14,6 +14,8 @@ import { formatDate, cn } from "@/lib/utils";
 interface Section {
   heading: string;
   body: string;
+  table?: { headers: string[]; rows: string[][] };
+  note?: string;
 }
 
 export function ReportsPanel({
@@ -32,6 +34,7 @@ export function ReportsPanel({
 
   const active = reports.find((r) => r.id === activeId) ?? null;
   const sections = (active?.content?.sections ?? []) as Section[];
+  const modelVersion = (active?.content?.modelVersion as string | undefined) ?? "—";
 
   async function generate() {
     if (!title.trim()) {
@@ -52,13 +55,19 @@ export function ReportsPanel({
     }
   }
 
+  function openExport(mode: "view" | "download") {
+    if (!active) return;
+    const url = `/api/reports/${active.id}/export${mode === "download" ? "?download=1" : ""}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
   return (
     <div className="grid gap-4 p-5 lg:grid-cols-[320px_1fr]">
       <div className="space-y-3">
         <Card>
           <CardHeader>
-            <CardTitle>生成评审报告</CardTitle>
-            <CardDescription>内容来自库内真实数据与评分记录</CardDescription>
+            <CardTitle>生成决策报告</CardTitle>
+            <CardDescription>正文与证据链全部取自库内真实记录，不含 AI 生成段落</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
             <div className="space-y-1">
@@ -115,24 +124,59 @@ export function ReportsPanel({
 
       <Card>
         <CardHeader>
-          <CardTitle>{active?.title ?? "报告内容"}</CardTitle>
-          {active && (
-            <CardDescription>
-              <Badge tone="gray">{active.status}</Badge> · {formatDate(active.createdAt)} · 数据来源：{((active.content?.dataSources ?? []) as string[]).join("、")}
-            </CardDescription>
-          )}
+          <div className="flex items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <CardTitle>{active?.title ?? "报告内容"}</CardTitle>
+              {active && (
+                <CardDescription>
+                  <Badge tone="gray">{active.status}</Badge> · {formatDate(active.createdAt)} · 模型 {modelVersion} · 数据来源：
+                  {((active.content?.dataSources ?? []) as string[]).join("、")}
+                </CardDescription>
+              )}
+            </div>
+            {active && (
+              <div className="flex shrink-0 gap-1.5">
+                <Button size="sm" variant="outline" onClick={() => openExport("view")}>
+                  <Printer size={13} /> 打印 / PDF
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => openExport("download")}>
+                  <Download size={13} /> 导出 HTML
+                </Button>
+              </div>
+            )}
+          </div>
         </CardHeader>
         <CardContent>
           {!active ? (
             <EmptyState title="选择或生成一份报告" />
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-5">
               {sections.map((s) => (
                 <section key={s.heading}>
                   <h4 className="mb-1 border-l-2 border-primary pl-2 text-sm font-semibold text-primary-deep">{s.heading}</h4>
                   <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-ink">{s.body}</p>
+                  {s.table && (
+                    <div className="mt-1.5 overflow-x-auto">
+                      <table className="data-table text-[12px]">
+                        <thead>
+                          <tr>{s.table.headers.map((h, i) => <th key={i}>{h}</th>)}</tr>
+                        </thead>
+                        <tbody>
+                          {s.table.rows.map((row, ri) => (
+                            <tr key={ri}>
+                              {row.map((cell, ci) => <td key={ci} className="align-top">{cell}</td>)}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  {s.note && <p className="mt-1.5 rounded bg-surface-muted p-1.5 text-[11px] leading-relaxed text-ink-muted">口径提示：{s.note}</p>}
                 </section>
               ))}
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] leading-relaxed text-warning">
+                {(active.content?.disclaimer as string | undefined) ?? "本报告由系统自动生成，评分口径未经业务验证。"}
+              </div>
             </div>
           )}
         </CardContent>

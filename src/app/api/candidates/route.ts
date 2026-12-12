@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ok, handleApiError } from "@/lib/errors";
+import { requireAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -11,8 +12,9 @@ const createSchema = z.object({
   note: z.string().max(500).optional(),
 });
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    await requireAdmin(req);
     const candidates = await prisma.candidate.findMany({
       orderBy: { createdAt: "asc" },
       include: { scores: { orderBy: { createdAt: "desc" }, take: 1 } },
@@ -38,6 +40,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    await requireAdmin(req);
     const body = createSchema.parse(await req.json());
     const c = await prisma.candidate.create({ data: body });
     return ok({ id: c.id, name: c.name, lng: c.lng, lat: c.lat, status: c.status, note: c.note, createdAt: c.createdAt.toISOString() }, { status: 201 });

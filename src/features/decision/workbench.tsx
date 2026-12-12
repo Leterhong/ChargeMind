@@ -44,12 +44,6 @@ interface CompareColumn {
   advantages: string[]; risks: string[];
 }
 
-interface ScenarioResponse {
-  scenario: { key: string; name: string; description: string };
-  isSimulated: boolean; simulationNotice: string; weights: Weights;
-  results: Array<{ name: string; total: number; rank: number; evaluableWeight: number; dimensions: DimResult[] }>;
-}
-
 interface CandidateInfo {
   id: string; name: string; hasMetrics: boolean;
   feasibility: { powerCapacityOk: boolean | null; landLeaseYears: number | null; fireCompliant: boolean | null } | null;
@@ -71,8 +65,6 @@ export function DecisionWorkbench({ candidates, dimensions, defaultWeights }: Pr
   const [refreshMetrics, setRefreshMetrics] = useState(false);
   const [score, setScore] = useState<ScoreResponse | null>(null);
   const [compare, setCompare] = useState<CompareColumn[] | null>(null);
-  const [scenarioKey, setScenarioKey] = useState("commercial_center");
-  const [scenario, setScenario] = useState<ScenarioResponse | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "err" | "info"; text: string } | null>(null);
   // 台账回填表单
@@ -114,18 +106,6 @@ export function DecisionWorkbench({ candidates, dimensions, defaultWeights }: Pr
     }
   }
 
-  async function runScenario() {
-    setBusy("scenario");
-    try {
-      const r = await api.post<ScenarioResponse>("/api/decision/scenario", { scenario: scenarioKey });
-      setScenario(r);
-    } catch (e) {
-      flash("err", e instanceof ApiClientError ? e.message : "推演失败");
-    } finally {
-      setBusy(null);
-    }
-  }
-
   async function saveFeasibility() {
     setBusy("feas");
     try {
@@ -159,7 +139,7 @@ export function DecisionWorkbench({ candidates, dimensions, defaultWeights }: Pr
         },
         series: [
           {
-            type: "radar",
+            type: "radar" as const,
             data: score.ranking.slice(0, 4).map((r) => ({
               name: r.candidateName,
               value: dimensions.map((d) => {
@@ -361,46 +341,19 @@ export function DecisionWorkbench({ candidates, dimensions, defaultWeights }: Pr
         </Card>
       )}
 
-      {/* 业务推演 */}
+      {/* 情景模拟已迁移至独立页面（四预设矩阵 + 敏感性分析） */}
       <Card>
         <CardHeader>
-          <CardTitle><Sparkles size={14} className="mr-1 inline" />业务推演（模拟数据）</CardTitle>
-          <CardDescription>三个示例场景使用构造输入演示引擎行为，全部强制标注模拟；评分逻辑与真实链路一致</CardDescription>
+          <CardTitle><Sparkles size={14} className="mr-1 inline" />多方案情景模拟</CardTitle>
+          <CardDescription>
+            已迁移至「情景模拟」页：在真实指标快照上跑 方案A/B/C/D 四套权重策略，输出候选×策略矩阵、
+            各策略第一名对比与权重敏感性分析（不再使用构造的模拟数据）。
+          </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex gap-1.5">
-            <Select value={scenarioKey} onChange={(e) => setScenarioKey(e.target.value)} className="max-w-xs" aria-label="选择推演场景">
-              <option value="commercial_center">商业中心充电站布局</option>
-              <option value="residential_supplement">居住区充电设施补充</option>
-              <option value="transit_hub">城市交通枢纽充电设施布局</option>
-            </Select>
-            <Button size="sm" onClick={() => void runScenario()} disabled={busy === "scenario"}><Play size={13} /> 运行推演</Button>
-          </div>
-          {scenario && (
-            <div className="space-y-2">
-              <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs font-medium text-warning">{scenario.simulationNotice}</div>
-              <p className="text-xs text-ink-muted">{scenario.scenario.description}</p>
-              <div className="grid gap-2 md:grid-cols-2">
-                {scenario.results.map((r) => (
-                  <div key={r.name} className="rounded-lg border border-surface-border p-2.5">
-                    <div className="flex items-center gap-2 text-[13px]">
-                      <Badge tone="gray">模拟 #{r.rank}</Badge>
-                      <span className="min-w-0 flex-1 truncate font-medium">{r.name}</span>
-                      <span className="text-lg font-bold text-primary-deep">{r.total}</span>
-                    </div>
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {r.dimensions.map((d) => (
-                        <span key={d.key} title={d.evaluable ? d.evidence : d.missingReason ?? ""} className={cn("rounded px-1.5 py-0.5 text-[10.5px]", d.evaluable ? "bg-primary-soft text-primary-deep" : "bg-amber-50 text-warning")}>
-                          {d.label} {d.evaluable ? d.normalized : "缺失"}
-                        </span>
-                      ))}
-                    </div>
-                    <div className="mt-1 text-[11px] text-ink-muted">完整度 {Math.round(r.evaluableWeight * 100)}%</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+        <CardContent>
+          <p className="text-xs text-ink-muted">
+            本页保留评分、对比与台账回填功能；情景推演请在左侧导航进入「情景模拟」。
+          </p>
         </CardContent>
       </Card>
 

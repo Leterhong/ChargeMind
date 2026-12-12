@@ -12,10 +12,18 @@ import { Input, Select } from "@/components/ui/input";
 import { Badge, Label, Switch } from "@/components/ui/primitives";
 import { EmptyState, ErrorState, Loading } from "@/components/ui/states";
 import { formatDate } from "@/lib/utils";
+import { AmapJsapiCard } from "@/features/settings/amap-jsapi-card";
 
 interface Health {
   database: { connected: boolean; error: string | null };
-  config: { webserviceKey: boolean; jsapi: boolean; encryptionKey: boolean; logLevel: string };
+  config: {
+    webserviceKey: boolean;
+    jsapi: boolean;
+    jsapiSource?: "db" | "env" | "none";
+    encryptionKey: boolean;
+    adminPasswordConfigured?: boolean;
+    logLevel: string;
+  };
   time: string;
 }
 
@@ -175,8 +183,9 @@ export function SettingsPanel() {
               <div className="space-y-2 text-sm">
                 <Row label="PostgreSQL" ok={health.data.database.connected} hint={health.data.database.error ?? "连接正常"} />
                 <Row label="密钥加密配置" ok={health.data.config.encryptionKey} hint="CONFIG_ENCRYPTION_KEY 格式合法" />
+                <Row label="管理员密码" ok={health.data.config.adminPasswordConfigured !== false} hint={health.data.config.adminPasswordConfigured === false ? "未配置：需设置 ADMIN_PASSWORD，否则无法登录" : "已配置（服务端环境变量）"} />
                 <Row label="Web 服务取数 Key" ok={health.data.config.webserviceKey} hint={health.data.config.webserviceKey ? "AMAP_WEBSERVICE_KEY 已配置" : "未配置：设置 .env 中 AMAP_WEBSERVICE_KEY（Web服务类型）"} />
-                <Row label="JSAPI 地图" ok={health.data.config.jsapi} hint={health.data.config.jsapi ? "已配置" : "未配置：设置 NEXT_PUBLIC_AMAP_JSAPI_KEY 与安全密钥"} />
+                <Row label="JSAPI 地图" ok={health.data.config.jsapi} hint={health.data.config.jsapi ? `已配置（来源：${health.data.config.jsapiSource === "db" ? "设置页" : "环境变量"}）` : "未配置：可在下方「高德 Web端 JS API 配置」中填写"} />
                 <div className="flex items-center justify-between border-t border-surface-border pt-2 text-xs text-ink-muted">
                   <span>日志级别：{health.data.config.logLevel} · 检查时间 {formatDate(health.data.time)}</span>
                   <Button variant="ghost" size="sm" onClick={health.reload}>
@@ -187,6 +196,8 @@ export function SettingsPanel() {
             ) : null}
           </CardContent>
         </Card>
+
+        <AmapJsapiCard />
 
         <Card>
           <CardHeader>

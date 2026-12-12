@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ok, handleApiError } from "@/lib/errors";
 import { nearbyAnalysis } from "@/services/spatial-analysis";
+import { requireAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -14,6 +15,7 @@ const schema = z.object({
 /** 选点触发的周边 POI 分析 + 多半径统计（真实取数，未配置 Key 返回 409）。 */
 export async function POST(req: Request) {
   try {
+    await requireAdmin(req);
     const body = schema.parse(await req.json());
     const result = await nearbyAnalysis({ lng: body.lng, lat: body.lat }, body.radii);
     return ok(result);

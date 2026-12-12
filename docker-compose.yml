@@ -18,8 +18,8 @@ services:
     build:
       context: .
       args:
-        NEXT_PUBLIC_AMAP_JSAPI_KEY: ${NEXT_PUBLIC_AMAP_JSAPI_KEY}
-        NEXT_PUBLIC_AMAP_SECURITY_CODE: ${NEXT_PUBLIC_AMAP_SECURITY_CODE}
+        NEXT_PUBLIC_AMAP_JSAPI_KEY: ${NEXT_PUBLIC_AMAP_JSAPI_KEY:-}
+        NEXT_PUBLIC_AMAP_SECURITY_CODE: ${NEXT_PUBLIC_AMAP_SECURITY_CODE:-}
     restart: unless-stopped
     depends_on:
       db:
@@ -28,9 +28,15 @@ services:
       DATABASE_URL: postgresql://chargemind:${POSTGRES_PASSWORD:-chargemind_change_me}@db:5432/chargemind?schema=public
       CONFIG_ENCRYPTION_KEY: ${CONFIG_ENCRYPTION_KEY}
       AMAP_WEBSERVICE_KEY: ${AMAP_WEBSERVICE_KEY}
+      # V2.1 安全配置：管理员密码必须设置，否则无法登录（无默认密码）
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      # 生产 HTTPS 环境设为 true；纯 HTTP 部署必须为 false，否则浏览器不发送会话 Cookie
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # 可选：会话签名密钥（缺省由 CONFIG_ENCRYPTION_KEY 派生）
+      SESSION_SECRET: ${SESSION_SECRET:-}
       LOG_LEVEL: info
     ports:
-      - "3000:3000"
+      - "8080:3000"
 
 volumes:
   pgdata:

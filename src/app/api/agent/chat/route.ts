@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { handleApiError } from "@/lib/errors";
 import { runAgent, type AgentEvent } from "@/services/agent-orchestrator";
 import { logger } from "@/lib/logger";
+import { requireAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -16,6 +17,12 @@ const schema = z.object({
 
 /** Agent 会话入口：SSE 流式返回步骤/工具调用/结果卡片/结论。 */
 export async function POST(req: Request) {
+  try {
+    await requireAdmin(req);
+  } catch (e) {
+    return handleApiError(e, "agent.chat.auth");
+  }
+
   let body: z.infer<typeof schema>;
   try {
     body = schema.parse(await req.json());

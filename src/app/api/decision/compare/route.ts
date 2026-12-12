@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { ok, handleApiError, Errors } from "@/lib/errors";
 import { competitionDistance } from "@/services/spatial-analysis";
 import type { DimensionResult, MetricsSnapshot } from "@/services/decision-engine";
+import { requireAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +12,7 @@ const schema = z.object({ candidateIds: z.array(z.string().min(1)).min(2).max(4)
 /** 多方案对比：综合评分/周边设施/竞争/可达性/数据完整度/优势/风险，七项全部来自库内记录。 */
 export async function POST(req: Request) {
   try {
+    await requireAdmin(req);
     const body = schema.parse(await req.json());
     const columns = [];
     for (const cid of body.candidateIds) {

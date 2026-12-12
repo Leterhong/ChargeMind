@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { ok, handleApiError } from "@/lib/errors";
 import { searchText, parseLocation } from "@/services/amap-poi";
 import { categoryByCode } from "@/config/poi-categories";
+import { requireAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,7 @@ const schema = z.object({
 /** 地点搜索（服务端代理，Key 不下发）；结果可一键入库为分析锚点。 */
 export async function POST(req: Request) {
   try {
+    await requireAdmin(req);
     const body = schema.parse(await req.json());
     const pois = await searchText(body.keywords, body.city);
     return ok({
@@ -49,6 +51,7 @@ const saveSchema = z.object({
 /** 搜索/选点结果入库（来源标记 amap_webservice）。 */
 export async function PUT(req: Request) {
   try {
+    await requireAdmin(req);
     const body = saveSchema.parse(await req.json());
     const poi = await prisma.poi.upsert({
       where: { id: body.id },

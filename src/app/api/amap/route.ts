@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ok, handleApiError } from "@/lib/errors";
 import { searchPoi, searchAround, geocode, drivingRoute } from "@/services/amap-webservice";
+import { requireAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -30,12 +31,14 @@ const bodySchema = z.discriminatedUnion("action", [
 /** 服务端高德取数入口：Key 只存服务端；未配置返回 NOT_CONFIGURED。 */
 export async function POST(req: Request) {
   try {
+    await requireAdmin(req);
     const body = bodySchema.parse(await req.json());
     if (body.action === "search") {
       const pois = await searchPoi(body.keywords, body.city);
       if (body.save) {
         for (const p of pois) {
           const [lng, lat] = p.location.split(",").map(Number);
+          if (lng === undefined || lat === undefined) continue;
           if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
           await prisma.poi.upsert({
             where: { id: p.id },

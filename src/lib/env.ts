@@ -13,6 +13,17 @@ const serverSchema = z.object({
   AMAP_WEBSERVICE_KEY: z.string().optional().default(""),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   APP_BASE_URL: z.string().url().default("http://127.0.0.1:3000"),
+  /** 管理员登录密码（明文仅存于服务端环境变量 .env，600 权限）。无固定默认值。 */
+  ADMIN_PASSWORD: z.string().min(8).optional(),
+  /** 可选：预置 scrypt 哈希，格式 scrypt:<saltHex>:<hashHex>；设置后优先于 ADMIN_PASSWORD */
+  ADMIN_PASSWORD_HASH: z.string().optional(),
+  /** 可选：会话签名密钥（hex，≥32 字节）。缺省时由 CONFIG_ENCRYPTION_KEY 派生。 */
+  SESSION_SECRET: z.string().optional(),
+  /** 生产 HTTPS 环境置 true；纯 HTTP 部署必须为 false，否则浏览器不发送 Cookie。 */
+  COOKIE_SECURE: z
+    .enum(["true", "false"])
+    .optional()
+    .default("false"),
 });
 
 export type ServerEnv = z.infer<typeof serverSchema>;

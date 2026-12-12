@@ -1,56 +1,40 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ok, handleApiError, Errors } from "@/lib/errors";
-import { scoreCandidate } from "@/services/scoring";
+import { runSingleCandidateScenario } from "@/services/scenario";
+import { requireAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
+/**
+ * 单候选反事实模拟（six_dim_v2）。
+ * 在真实指标快照上按"假设移除竞品 / 调整六维权重"重算，假设项逐条标注。
+ */
 const simSchema = z.object({
   candidateId: z.string().min(1),
-  // 反事实参数：假设移除部分竞品（按 poiId），或调整权重
-  excludeCompetitorIds: z.array(z.string()).max(50).default([]),
-  weights: z
-    .object({ competition: z.number().min(0).max(1), nearestDistance: z.number().min(0).max(1) })
-    .optional(),
+  excludeCompetitorIds: z.array(z.string()).max(100).default([]),
+  weights: z.record(z.string(), z.number().min(0).max(100)).optional(),
 });
 
-/** 情景模拟：在真实 POI 数据上调整假设参数重算，结果与参数快照落库。 */
 export async function POST(req: Request) {
   try {
+    await requireAdmin(req);
     const body = simSchema.parse(await req.json());
-    const candidate = await prisma.candidate.findUnique({ where: { id: body.candidateId } });
-    if (!candidate) throw Errors.notFound("候选点");
-    const all = await prisma.poi.findMany({ where: { category: "charging_station" } });
-    const competitors = all.filter((p) => !body.excludeCompetitorIds.includes(p.id));
-    const base = scoreCandidate(candidate, competitors);
-    let total = base.total;
-    const weights = body.weights ?? base.weights;
-    if (body.weights) {
-      const sum = body.weights.competition + body.weights.nearestDistance;
-      if (sum <= 0) throw Errors.invalid("权重之和必须大于 0");
-      total =
-        Math.round(
-          ((body.weights.competition * base.metrics.compScore +
-            body.weights.nearestDistance * base.metrics.distScore) /
-            sum) *
-            10,
-        ) / 10;
-    }
-    const sim = await prisma.simulation.create({
-      data: {
-        candidateId: body.candidateId,
-        params: { excludeCompetitorIds: body.excludeCompetitorIds, weights },
-        result: { total, metrics: base.metrics, caliber: base.caliber, caliberNote: base.caliberNote },
-      },
+    const result = await runSingleCandidateScenario({
+      candidateId: body.candidateId,
+      excludeCompetitorIds: body.excludeCompetitorIds,
+      weights: body.weights,
     });
-    return ok({ id: sim.id, candidateId: body.candidateId, total, metrics: base.metrics, weights, caliber: base.caliber }, { status: 201 });
+    return ok(result, { status: 201 });
   } catch (e) {
     return handleApiError(e, "simulation");
   }
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    await requireAdmin(req);
     const sims = await prisma.simulation.findMany({
       orderBy: { createdAt: "desc" },
       take: 50,
@@ -68,5 +52,18 @@ export async function GET() {
     );
   } catch (e) {
     return handleApiError(e, "simulation.list");
+  }
+}
+
+export async function DELETE(req: Request) {
+  try {
+    await requireAdmin(req);
+    const url = new URL(req.url);
+    const id = url.searchParams.get("id");
+    if (!id) throw Errors.invalid("缺少 id");
+    await prisma.simulation.delete({ where: { id } });
+    return ok({ id, deleted: true });
+  } catch (e) {
+    return handleApiError(e, "simulation.delete");
   }
 }

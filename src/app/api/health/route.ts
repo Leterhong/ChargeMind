@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { ok, handleApiError } from "@/lib/errors";
-import { getServerEnv, getAmapClientConfig } from "@/lib/env";
+import { getServerEnv } from "@/lib/env";
+import { getAmapJsapiSetting } from "@/services/app-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -16,12 +17,15 @@ export async function GET() {
       dbError = e instanceof Error ? e.message.slice(0, 200) : "unknown";
     }
     const env = getServerEnv();
+    const jsapi = await getAmapJsapiSetting();
     return ok({
       database: { connected: db, error: dbError },
       config: {
         webserviceKey: Boolean(env.AMAP_WEBSERVICE_KEY),
-        jsapi: getAmapClientConfig().configured,
+        jsapi: jsapi.source !== "none",
+        jsapiSource: jsapi.source,
         encryptionKey: true, // 启动校验已保证格式合法
+        adminPasswordConfigured: Boolean(process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSWORD_HASH),
         logLevel: env.LOG_LEVEL,
       },
       time: new Date().toISOString(),

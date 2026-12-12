@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { MapPin, Database, Bot, KeyRound } from "lucide-react";
 import { prisma } from "@/lib/prisma";
-import { getServerEnv, getAmapClientConfig } from "@/lib/env";
+import { getServerEnv } from "@/lib/env";
+import { getAmapJsapiSetting } from "@/services/app-settings";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/primitives";
 import { SupplyChart } from "@/features/dashboard/supply-chart";
@@ -10,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
   const env = getServerEnv();
-  const jsapi = getAmapClientConfig();
+  const jsapi = await getAmapJsapiSetting();
   const [poiCount, charging, candidates, scored, snapshot, modelCount] = await Promise.all([
     prisma.poi.count(),
     prisma.poi.count({ where: { category: "charging_station" } }),
@@ -29,7 +30,7 @@ export default async function DashboardPage() {
   const configs = [
     { label: "数据库", ok: true, hint: "PostgreSQL 已连接（页面数据即来自库内）", icon: Database },
     { label: "Web 服务取数", ok: Boolean(env.AMAP_WEBSERVICE_KEY), hint: env.AMAP_WEBSERVICE_KEY ? "已配置" : "未配置 AMAP_WEBSERVICE_KEY", icon: KeyRound },
-    { label: "JSAPI 地图", ok: jsapi.configured, hint: jsapi.configured ? "已配置" : "未配置 NEXT_PUBLIC_AMAP_JSAPI_KEY", icon: MapPin },
+    { label: "JSAPI 地图", ok: jsapi.source !== "none", hint: jsapi.source === "db" ? "已配置（设置页）" : jsapi.source === "env" ? "已配置（环境变量）" : "未配置：可在设置页填写 Web端 JS API Key", icon: MapPin },
     { label: "AI 模型", ok: modelCount > 0, hint: modelCount > 0 ? `${modelCount} 个启用配置` : "未配置（不会发起模型调用）", icon: Bot },
   ];
 

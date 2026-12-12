@@ -1,13 +1,19 @@
 # ChargeMind 生产镜像（多阶段构建）
+# V2.1：补齐 public 目录、构建期内存上限、runner 阶段 tsconfig/src（种子脚本别名解析所需）
 FROM node:22-alpine AS deps
 WORKDIR /app
+# 1.9G 内存级机器构建 Next.js 需要限制堆，避免 OOM
+ENV NODE_OPTIONS=--max-old-space-size=1536
 COPY package.json package-lock.json* ./
 RUN npm ci --registry=https://registry.npmmirror.com || npm install --registry=https://registry.npmmirror.com
 
 FROM node:22-alpine AS builder
 WORKDIR /app
+ENV NODE_OPTIONS=--max-old-space-size=1536
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# 仓库未跟踪空目录，prisma/seed 与入口脚本均不依赖 public，但 Next 构建产物可能引用
+RUN mkdir -p /app/public
 # NEXT_PUBLIC_ 变量在构建期注入（JSAPI Key 为前端公开变量，属官方设计）
 ARG NEXT_PUBLIC_AMAP_JSAPI_KEY=""
 ARG NEXT_PUBLIC_AMAP_SECURITY_CODE=""
@@ -20,6 +26,7 @@ RUN npx prisma generate && npm run build
 
 FROM node:22-alpine AS runner
 WORKDIR /app
+ENV NODE_OPTIONS=--max-old-space-size=1536
 ENV NODE_ENV=production
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/node_modules ./node_modules
@@ -27,7 +34,13 @@ COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/next.config.mjs ./next.config.mjs
+# entrypoint 用 tsx 执行 prisma/seed.ts，seed 通过 @/* 别名引用 src，故必须一并保留
+COPY --from=builder /app/tsconfig.json ./tsconfig.json
+COPY --from=builder /app/src ./src
+# 验收脚本随镜像交付：unit-tests.ts / e2e-tests.mjs 可直接在容器内执行
+COPY --from=builder /app/scripts ./scripts
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
-RUN chmod +x ./docker-entrypoint.sh
+# 兼容 Windows 检出带来的 CRLF，避免 shebang 失效
+RUN sed -i 's/\r$//' ./docker-entrypoint.sh && chmod +x ./docker-entrypoint.sh
 EXPOSE 3000
 ENTRYPOINT ["./docker-entrypoint.sh"]

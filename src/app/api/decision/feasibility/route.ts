@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ok, handleApiError, Errors } from "@/lib/errors";
+import { requireAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,7 @@ const schema = z.object({
 /** 建设可行性台账回填（踏勘结果）；null=未核实，评分中该维度不可评估。 */
 export async function PUT(req: Request) {
   try {
+    await requireAdmin(req);
     const body = schema.parse(await req.json());
     const candidate = await prisma.candidate.findUnique({ where: { id: body.candidateId } });
     if (!candidate) throw Errors.notFound("候选点");
@@ -31,6 +33,7 @@ export async function PUT(req: Request) {
 
 export async function GET(req: Request) {
   try {
+    await requireAdmin(req);
     const cid = new URL(req.url).searchParams.get("candidateId");
     const rows = await prisma.feasibilityRecord.findMany({ where: cid ? { candidateId: cid } : undefined });
     return ok(rows.map((r) => ({ candidateId: r.candidateId, powerCapacityOk: r.powerCapacityOk, landLeaseYears: r.landLeaseYears, fireCompliant: r.fireCompliant, note: r.note, updatedAt: r.updatedAt.toISOString() })));

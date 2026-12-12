@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ok, handleApiError, Errors } from "@/lib/errors";
 import { haversineM } from "@/services/scoring";
+import { requireAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,7 @@ const batchSchema = z.object({
 /** 批量添加候选（地图选点/区域筛选/手工清单均可走此接口）。 */
 export async function POST(req: Request) {
   try {
+    await requireAdmin(req);
     const body = batchSchema.parse(await req.json());
     const created = [];
     for (const item of body.items) {
@@ -40,6 +42,7 @@ const filterSchema = z.object({
 /** 区域筛选：按中心+半径筛出区域内候选与库内 POI 锚点（供批量评分选择）。 */
 export async function PUT(req: Request) {
   try {
+    await requireAdmin(req);
     const body = filterSchema.parse(await req.json());
     const [candidates, pois] = await Promise.all([prisma.candidate.findMany(), prisma.poi.findMany()]);
     const inRange = <T extends { lng: number; lat: number }>(x: T) =>

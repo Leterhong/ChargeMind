@@ -1,8 +1,12 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ok, handleApiError, Errors } from "@/lib/errors";
+import { requireAdmin } from "@/lib/auth";
 import { nearbyAnalysis, accessibility } from "@/services/spatial-analysis";
-import { buildMetricsSnapshot, computeDimensions, scoreWithWeights, DEFAULT_WEIGHTS, DIMENSIONS, type Weights, type MetricsSnapshot } from "@/services/decision-engine";
+import {
+  buildMetricsSnapshot, computeDimensions, scoreWithWeights, normalizeWeights,
+  DEFAULT_WEIGHTS, DIMENSIONS, MODEL_VERSION, type Weights, type MetricsSnapshot,
+} from "@/services/decision-engine";
 import { randomUUID } from "node:crypto";
 
 export const dynamic = "force-dynamic";
@@ -32,9 +36,10 @@ const runSchema = z.object({
  */
 export async function POST(req: Request) {
   try {
+    await requireAdmin(req);
     const body = runSchema.parse(await req.json());
-    const weights: Weights = body.weights ?? DEFAULT_WEIGHTS;
-    if (Object.values(weights).reduce((s, w) => s + w, 0) <= 0) throw Errors.invalid("权重之和必须大于0");
+    // 权重强制归一为 100%：输入可为任意非负配比
+    const weights: Weights = normalizeWeights(body.weights ?? DEFAULT_WEIGHTS);
     const batchId = randomUUID();
     const dbCharging = await prisma.poi.findMany({ where: { category: "charging_station" } });
 
@@ -55,10 +60,12 @@ export async function POST(req: Request) {
         try {
           const nearby = await nearbyAnalysis({ lng: candidate.lng, lat: candidate.lat }, [500, 1000, 2000]);
           snapshot = buildMetricsSnapshot(nearby, dbCharging);
+          const completeness =
+            snapshot.sourceMode === "amap_webservice" ? 1 : snapshot.sourceMode === "partial_amap" ? 0.85 : 0.6;
           await prisma.candidateMetrics.upsert({
             where: { candidateId: cid },
-            update: { metrics: snapshot as object, dataSources: snapshot.sources, missing: [], completeness: 1, computedAt: new Date() },
-            create: { candidateId: cid, metrics: snapshot as object, dataSources: snapshot.sources, missing: [], completeness: 1 },
+            update: { metrics: snapshot as object, dataSources: snapshot.sources, missing: [], completeness, computedAt: new Date() },
+            create: { candidateId: cid, metrics: snapshot as object, dataSources: snapshot.sources, missing: [], completeness },
           });
         } catch (e) {
           // 取数失败（如未配置 Key）：保留旧快照或置空，缺失维度如实标记
@@ -117,7 +124,7 @@ export async function POST(req: Request) {
 
       const score = await prisma.decisionScore.create({
         data: {
-          candidateId: cid, model: "six_dim_v1", weights: weights as object,
+          candidateId: cid, model: MODEL_VERSION, weights: weights as object,
           dimensions: dims as object, total: out.total, evaluableWeight: out.evaluableWeight,
           batchId, reason,
         },
@@ -132,8 +139,8 @@ export async function POST(req: Request) {
     }
 
     return ok({
-      batchId, weights, model: "six_dim_v1",
-      caliberNote: "six_dim_v1：标准化函数与饱和阈值为演示口径，未经业务验证；缺失维度不计入总分且权重归一；评分全部由确定性代码计算",
+      batchId, weights, model: MODEL_VERSION, weightsNormalized: true,
+      caliberNote: "six_dim_v2：权重强制归一为100%；标准化函数与饱和阈值为演示口径，未经业务验证；实时与库内POI按ID去重；缺失维度不计入总分且权重归一；评分全部由确定性代码计算",
       ranking: rows.map((r, i) => ({ ...r, rank: i + 1 })),
       recommended: rows[0] ? { candidateId: rows[0].candidateId, name: rows[0].candidateName, note: "建议优先评估（总分最高；数据完整度见 evaluableWeight）" } : null,
     }, { status: 201 });
@@ -143,8 +150,9 @@ export async function POST(req: Request) {
 }
 
 /** 查询最新批次评分与维度定义 */
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    await requireAdmin(req);
     const latest = await prisma.decisionScore.findFirst({ orderBy: { createdAt: "desc" } });
     if (!latest) return ok({ dimensions: DIMENSIONS, defaultWeights: DEFAULT_WEIGHTS, batch: null });
     const batch = await prisma.decisionScore.findMany({

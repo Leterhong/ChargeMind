@@ -179,6 +179,35 @@ model FeasibilityRecord {
   updatedAt   DateTime @updatedAt
 }
 
+// ===== V2.1：管理员认证与安全审计 =====
+
+// 管理员会话（服务端可撤销记录；Cookie 本身为 HMAC 签名令牌，校验不依赖本表）
+model AdminSession {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  ip        String?
+  userAgent String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
+}
+
+// 安全审计日志：敏感操作留痕（不含任何密钥明文）
+model AuditLog {
+  id        String   @id @default(cuid())
+  action    String // login.success / login.fail / model_config.create / amap_jsapi.update ...
+  actor     String   @default("admin")
+  ip        String?
+  userAgent String?
+  detail    Json?
+  createdAt DateTime @default(now())
+
+  @@index([action])
+  @@index([createdAt])
+}
+
 // ===== 阶段4：Agent 会话与工具调用 =====
 
 model ChatSession {

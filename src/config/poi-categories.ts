@@ -61,6 +61,29 @@ export const POI_CATEGORIES: PoiCategoryDef[] = [
     color: "#d6699e",
     caliber: "中餐厅/快餐厅/宾馆酒店/综合医院汇总码；仅作驻留场景强度示意，不含全部小类细分",
   },
+  {
+    key: "gas_station",
+    label: "加油站",
+    codes: ["010100"],
+    color: "#b45309",
+    caliber:
+      "010100 汽车服务-加油站（实测返回「中国石化/中国石油」子类）；作为充电替代竞争场景，不等于充电站，也不含枪数与油品销量",
+  },
+  {
+    key: "education",
+    label: "教育机构",
+    codes: ["141200", "141201", "141202", "141203"],
+    color: "#0f766e",
+    caliber:
+      "141200 学校汇总码 + 高等院校/中学/小学细分（实测 typecode 为「科教文化服务;学校;*」）；学校数不等于在校人数，仅作日间驻留需求代理",
+  },
+  {
+    key: "sports",
+    label: "运动场馆",
+    codes: ["080100"],
+    color: "#7c3aed",
+    caliber: "080100 体育休闲服务-运动场馆（实测返回羽毛球场/台球厅/健身中心）；场馆数不等于客流，仅作周末驻留场景代理",
+  },
 ];
 
 export const CATEGORY_MAP = new Map(POI_CATEGORIES.map((c) => [c.key, c]));

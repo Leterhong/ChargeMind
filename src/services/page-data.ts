@@ -1,11 +1,20 @@
 import { prisma } from "@/lib/prisma";
-import { getServerEnv, getAmapClientConfig } from "@/lib/env";
+import { getServerEnv } from "@/lib/env";
+import { getAmapJsapiSetting } from "@/services/app-settings";
 
-/** 服务端页面公共配置（不含任何密钥值） */
+/**
+ * 服务端页面公共配置（不含任何服务端密钥）。
+ * JSAPI Key 优先读取设置页保存的运行时配置，回落构建期环境变量。
+ */
 export async function getPageConfig() {
   const env = getServerEnv();
-  const jsapi = getAmapClientConfig();
-  return { jsapiKey: jsapi.key, securityCode: jsapi.securityCode, webserviceConfigured: Boolean(env.AMAP_WEBSERVICE_KEY) };
+  const jsapi = await getAmapJsapiSetting();
+  return {
+    jsapiKey: jsapi.key,
+    securityCode: jsapi.securityCode,
+    jsapiSource: jsapi.source,
+    webserviceConfigured: Boolean(env.AMAP_WEBSERVICE_KEY),
+  };
 }
 
 export async function getPois() {

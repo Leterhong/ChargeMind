@@ -1,13 +1,15 @@
 import { prisma } from "@/lib/prisma";
 import { ok, handleApiError } from "@/lib/errors";
 import { getServerEnv } from "@/lib/env";
-import { getAmapClientConfig } from "@/lib/env";
+import { getAmapJsapiSetting } from "@/services/app-settings";
+import { requireAdmin } from "@/lib/auth";
 import type { DashboardSummary } from "@/types";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    await requireAdmin(req);
     const env = getServerEnv();
     const [poiCount, chargingStations, candidateCount, scoredCount, supplySnapshots, modelCount, latest] =
       await Promise.all([
@@ -19,6 +21,7 @@ export async function GET() {
         prisma.modelConfig.count({ where: { enabled: true } }),
         prisma.supplySnapshot.findFirst({ orderBy: { collectedAt: "desc" } }),
       ]);
+    const jsapi = await getAmapJsapiSetting();
     const data: DashboardSummary = {
       poiCount,
       chargingStations,
@@ -27,7 +30,7 @@ export async function GET() {
       supplySnapshots,
       modelConfigured: modelCount > 0,
       webserviceConfigured: Boolean(env.AMAP_WEBSERVICE_KEY),
-      jsapiConfigured: getAmapClientConfig().configured,
+      jsapiConfigured: jsapi.source !== "none",
       latestSnapshot: latest
         ? {
             id: latest.id,

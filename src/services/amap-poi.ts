@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { getServerEnv } from "@/lib/env";
 import { AppError, Errors } from "@/lib/errors";
+import { OutboundError, getJson } from "@/lib/http-client";
 import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 
@@ -29,6 +30,17 @@ interface BaseResp {
   status: string;
   info: string;
   infocode: string;
+}
+
+/** 兜底取网络错误码（非 OutboundError 的异常走这里）。 */
+function extractNetworkCode(err: unknown): string {
+  let cur: unknown = err;
+  for (let i = 0; i < 5 && cur && typeof cur === "object"; i += 1) {
+    const code = (cur as { code?: unknown }).code;
+    if (typeof code === "string" && code) return code;
+    cur = (cur as { cause?: unknown }).cause;
+  }
+  return "UNKNOWN";
 }
 
 function paramHash(path: string, params: Record<string, string>): string {
@@ -74,19 +86,21 @@ async function callCached<T extends BaseResp>(path: string, params: Record<strin
   const url = new URL(path, BASE);
   for (const [k, v] of Object.entries({ ...params, key })) url.searchParams.set(k, v);
   const t0 = Date.now();
-  let res: Response;
+  let result: { status: number; body: T };
   try {
-    res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    result = await getJson<T>(url, { timeoutMs: 15000, attempts: 2 });
   } catch (e) {
-    await logCall({ endpoint: path, params, status: "error", infocode: "NETWORK", durationMs: Date.now() - t0 });
-    throw Errors.upstream("高德 Web 服务", { reason: e instanceof Error ? e.message : "network" });
+    const code = e instanceof OutboundError ? e.code : extractNetworkCode(e);
+    await logCall({ endpoint: path, params, status: "error", infocode: `NETWORK:${code}`, durationMs: Date.now() - t0 });
+    logger.error("amap_fetch_failed", { path, code });
+    throw Errors.upstream("高德 Web 服务", { reason: "network", networkCode: code });
   }
-  const body = (await res.json()) as T;
+  const body = result.body;
   const durationMs = Date.now() - t0;
-  if (!res.ok || body.status !== "1") {
-    await logCall({ endpoint: path, params, status: "error", infocode: body.infocode ?? String(res.status), durationMs });
+  if (result.status !== 200 || body.status !== "1") {
+    await logCall({ endpoint: path, params, status: "error", infocode: body.infocode ?? String(result.status), durationMs });
     logger.warn("amap_error", { infocode: body.infocode, info: body.info });
-    throw new AppError("UPSTREAM_ERROR", `高德 Web 服务调用失败（${body.infocode ?? res.status}）`, 502, {
+    throw new AppError("UPSTREAM_ERROR", `高德 Web 服务调用失败（${body.infocode ?? result.status}）`, 502, {
       infocode: body.infocode,
       info: body.info,
     });

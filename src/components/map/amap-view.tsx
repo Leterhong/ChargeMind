@@ -281,7 +281,7 @@ export function AmapView({
         <div className="max-w-md text-center text-sm">
           <div className="font-semibold text-primary-deep">地图未配置</div>
           <p className="mt-2 text-xs leading-relaxed text-ink-muted">
-            在 .env 中设置 NEXT_PUBLIC_AMAP_JSAPI_KEY 与 NEXT_PUBLIC_AMAP_SECURITY_CODE（高德「Web端 JS API」类型 Key），重启后地图生效。其余数据功能不受影响。
+            请到「系统设置」页填写高德「Web端 JS API」类型的 Key 与配套安全密钥，保存后刷新本页即可生效。服务端 Web 服务 Key 与 JSAPI Key 是不同类型，需分别申请。其余数据功能不受影响。
           </p>
         </div>
       </div>

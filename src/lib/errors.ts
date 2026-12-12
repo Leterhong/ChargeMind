@@ -22,6 +22,11 @@ export const Errors = {
   upstream: (what: string, detail?: unknown) =>
     new AppError("UPSTREAM_ERROR", `${what}调用失败`, 502, detail),
   invalid: (msg: string) => new AppError("INVALID_INPUT", msg, 422),
+  unauthorized: (msg = "未授权访问，请先登录") => new AppError("UNAUTHORIZED", msg, 401),
+  forbidden: (msg = "无权执行该操作") => new AppError("FORBIDDEN", msg, 403),
+  rateLimited: (retryAfterS: number) =>
+    new AppError("RATE_LIMITED", `请求过于频繁，请 ${retryAfterS} 秒后重试`, 429, { retryAfterS }),
+  blocked: (msg: string) => new AppError("BLOCKED_TARGET", msg, 400),
 } as const;
 
 export function ok<T>(data: T, init?: ResponseInit) {

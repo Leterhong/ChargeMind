@@ -1,11 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import { ok, handleApiError } from "@/lib/errors";
+import { requireAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 /** 接口调用记录（验收追溯）：不含任何密钥字段。 */
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    await requireAdmin(req);
     const [logs, stats] = await Promise.all([
       prisma.apiCallLog.findMany({ orderBy: { createdAt: "desc" }, take: 100 }),
       prisma.apiCallLog.groupBy({ by: ["status"], _count: { _all: true } }),

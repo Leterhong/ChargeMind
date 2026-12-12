@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ok, handleApiError, Errors } from "@/lib/errors";
 import { scoreCandidate } from "@/services/scoring";
+import { requireAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +11,7 @@ const postSchema = z.object({ candidateId: z.string().min(1) });
 /** 对候选执行评分：竞品来自库内 charging_station POI；结果与口径快照落库。 */
 export async function POST(req: Request) {
   try {
+    await requireAdmin(req);
     const { candidateId } = postSchema.parse(await req.json());
     const candidate = await prisma.candidate.findUnique({ where: { id: candidateId } });
     if (!candidate) throw Errors.notFound("候选点");
@@ -32,6 +34,7 @@ export async function POST(req: Request) {
 
 export async function GET(req: Request) {
   try {
+    await requireAdmin(req);
     const candidateId = new URL(req.url).searchParams.get("candidateId");
     const scores = await prisma.score.findMany({
       where: candidateId ? { candidateId } : undefined,

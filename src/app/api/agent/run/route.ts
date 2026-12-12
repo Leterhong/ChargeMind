@@ -4,6 +4,7 @@ import { ok, handleApiError, Errors } from "@/lib/errors";
 import { chatWithUserModel, type ChatMessage } from "@/services/model-client";
 import { scoreCandidate } from "@/services/scoring";
 import { logger } from "@/lib/logger";
+import { requireAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -22,6 +23,7 @@ const runSchema = z.object({
  */
 export async function POST(req: Request) {
   try {
+    await requireAdmin(req);
     const body = runSchema.parse(await req.json());
     const steps: Array<{ step: string; status: "done" | "skipped"; summary: string }> = [];
 

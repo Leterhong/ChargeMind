@@ -2,6 +2,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ok, handleApiError, Errors } from "@/lib/errors";
 import { encryptSecret, keyHint } from "@/lib/crypto";
+import { requireAdmin, audit, clientMeta } from "@/lib/auth";
+import { assertSafeUrl } from "@/lib/ssrf-guard";
 import type { ModelConfigDto } from "@/types";
 
 export const dynamic = "force-dynamic";
@@ -34,8 +36,10 @@ function toDto(c: {
   };
 }
 
-export async function GET() {
+/** 列表（含 baseUrl 等拓扑信息，仅管理员可见）。 */
+export async function GET(req: Request) {
   try {
+    await requireAdmin(req);
     const configs = await prisma.modelConfig.findMany({ orderBy: { createdAt: "asc" } });
     return ok(configs.map(toDto));
   } catch (e) {
@@ -44,8 +48,13 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const meta = clientMeta(req);
   try {
+    await requireAdmin(req);
     const body = createSchema.parse(await req.json());
+    // 保存前即拦截内网/保留地址（DNS 层校验在每次实际调用时执行）
+    assertSafeUrl(body.baseUrl);
+
     const created = await prisma.modelConfig.create({
       data: {
         displayName: body.displayName,
@@ -56,6 +65,11 @@ export async function POST(req: Request) {
         apiKeyEnc: encryptSecret(body.apiKey),
         apiKeyHint: keyHint(body.apiKey),
       },
+    });
+    await audit("model_config.create", {
+      ip: meta.ip,
+      userAgent: meta.userAgent,
+      detail: { id: created.id, modelId: created.modelId, host: (() => { try { return new URL(body.baseUrl).host; } catch { return null; } })() },
     });
     return ok(toDto(created), { status: 201 });
   } catch (e) {
@@ -71,7 +85,9 @@ const patchSchema = z.object({
 });
 
 export async function PATCH(req: Request) {
+  const meta = clientMeta(req);
   try {
+    await requireAdmin(req);
     const body = patchSchema.parse(await req.json());
     const existing = await prisma.modelConfig.findUnique({ where: { id: body.id } });
     if (!existing) throw Errors.notFound("模型配置");
@@ -83,6 +99,11 @@ export async function PATCH(req: Request) {
         ...(body.apiKey ? { apiKeyEnc: encryptSecret(body.apiKey), apiKeyHint: keyHint(body.apiKey) } : {}),
       },
     });
+    await audit("model_config.update", {
+      ip: meta.ip,
+      userAgent: meta.userAgent,
+      detail: { id: body.id, changed: Object.keys(body).filter((k) => k !== "id") },
+    });
     return ok(toDto(updated));
   } catch (e) {
     return handleApiError(e, "model-config.patch");
@@ -90,10 +111,13 @@ export async function PATCH(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  const meta = clientMeta(req);
   try {
+    await requireAdmin(req);
     const id = new URL(req.url).searchParams.get("id");
     if (!id) throw Errors.invalid("缺少 id");
     await prisma.modelConfig.delete({ where: { id } });
+    await audit("model_config.delete", { ip: meta.ip, userAgent: meta.userAgent, detail: { id } });
     return ok({ deleted: id });
   } catch (e) {
     return handleApiError(e, "model-config.delete");
