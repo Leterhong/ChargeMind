@@ -142,6 +142,8 @@ export async function aroundByCategory(opts: {
   location: string;
   radiusM: number;
   codes: string[];
+  /** 分页间隔（毫秒）：采集任务传入以规避高德 QPS 限频；实时取数可传 0 */
+  pageDelayMs?: number;
 }): Promise<AroundResult> {
   const types = opts.codes.join("|");
   const seen = new Map<string, RawPoi>();
@@ -168,6 +170,9 @@ export async function aroundByCategory(opts: {
     rawTotal += pois.length;
     for (const p of pois) if (!seen.has(p.id)) seen.set(p.id, p);
     if (pois.length < 25) break;
+    if (opts.pageDelayMs && opts.pageDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, opts.pageDelayMs));
+    }
   }
 
   const list = [...seen.values()];

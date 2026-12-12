@@ -375,6 +375,8 @@ model CollectionTask {
   totalUnits     Int      @default(0)
   doneUnits      Int      @default(0)
   failedUnits    Int      @default(0)
+  /// 断点续跑游标：下一个待处理单元下标（稳定序 cells × categories）
+  cursor         Int      @default(0)
   poiUpserted    Int      @default(0)
   cacheHits      Int      @default(0)
   requestCount   Int      @default(0)
