@@ -21,6 +21,7 @@ const EXPECTED_CATEGORIES = POI_CATEGORIES.map((c) => c.key);
 export interface DatasetStats {
   cityAdcode: string;
   businessType: string;
+  datasetVersion: string;
   status: DatasetStatus;
   recordCount: number;
   candidatesCount: number;
@@ -55,6 +56,7 @@ export async function computeDatasetStats(cityAdcode: string) {
   const completeness = EXPECTED_CATEGORIES.length > 0 ? presentCategories.size / EXPECTED_CATEGORIES.length : 0;
 
   return {
+    datasetVersion: "v1",
     recordCount: pois.length,
     candidatesCount,
     categoryCounts,
@@ -134,6 +136,7 @@ export async function getDataset(cityAdcode: string): Promise<DatasetStats | nul
   return {
     cityAdcode: row.cityAdcode,
     businessType: row.businessType,
+    datasetVersion: row.datasetVersion,
     status: row.status as DatasetStatus,
     recordCount: row.recordCount,
     candidatesCount: row.candidatesCount,

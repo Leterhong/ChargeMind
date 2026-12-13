@@ -28,6 +28,16 @@ export interface MapClickEvent {
   lat: number;
 }
 
+export interface SpatialCellView {
+  centerLng: number;
+  centerLat: number;
+  cellM: number;
+  color: string;
+  opacity?: number;
+  label?: string;
+  detail?: string;
+}
+
 interface Props {
   layers: MapLayerDef[];
   center: [number, number];
@@ -35,6 +45,9 @@ interface Props {
   selectedId: string | null;
   analysisCircle?: { center: [number, number]; radiusM: number } | null;
   coverageCells?: Array<{ centerLng: number; centerLat: number; cellM: number; covered: boolean }> | null;
+  /** V2.4 空间分析色阶格网（密度/盲区/机会热力） */
+  spatialCells?: SpatialCellView[] | null;
+  onSpatialCellClick?: (cell: SpatialCellView) => void;
   routeLine?: Array<[number, number]> | null;
   /** 外部触发的地图定位（token 变化即生效，避免 city 变化时被覆盖） */
   focusPoint?: { lng: number; lat: number; token: number } | null;
@@ -50,14 +63,14 @@ interface Props {
  * 所有点位来自真实数据；覆盖网格为真实计算结果的可视化（口径由调用方标注）。
  */
 export function AmapView({
-  layers, center, zoom, selectedId, analysisCircle, coverageCells, routeLine, focusPoint,
+  layers, center, zoom, selectedId, analysisCircle, coverageCells, spatialCells, onSpatialCellClick, routeLine, focusPoint,
   onSelect, onMapClick, jsapiKey, securityCode, className,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<AMapMap | null>(null);
   const amapRef = useRef<AMapNS | null>(null);
   const groupsRef = useRef<Map<string, AMapGroup>>(new Map());
-  const contextRef = useRef<{ circle: AMapOverlay | null; cells: AMapGroup | null; route: AMapOverlay | null }>({ circle: null, cells: null, route: null });
+  const contextRef = useRef<{ circle: AMapOverlay | null; cells: AMapGroup | null; spatial: AMapGroup | null; route: AMapOverlay | null }>({ circle: null, cells: null, spatial: null, route: null });
   const infoRef = useRef<AMapInfoWindow | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error" | "unconfigured">(jsapiKey && securityCode ? "loading" : "unconfigured");
   const [errMsg, setErrMsg] = useState("");
@@ -66,6 +79,8 @@ export function AmapView({
   onSelectRef.current = onSelect;
   const onMapClickRef = useRef(onMapClick);
   onMapClickRef.current = onMapClick;
+  const onSpatialCellClickRef = useRef(onSpatialCellClick);
+  onSpatialCellClickRef.current = onSpatialCellClick;
 
   useEffect(() => {
     if (!jsapiKey || !securityCode) {
@@ -108,7 +123,7 @@ export function AmapView({
   useEffect(() => {
     return () => {
       groupsRef.current.clear();
-      contextRef.current = { circle: null, cells: null, route: null };
+      contextRef.current = { circle: null, cells: null, spatial: null, route: null };
       infoRef.current?.close();
       mapRef.current?.destroy();
       mapRef.current = null;
@@ -261,6 +276,61 @@ export function AmapView({
       contextRef.current.cells = group;
     }
   }, [state, coverageCells]);
+
+  // 空间分析色阶格网（V2.4：密度热力 / 盲区等级 / 机会区域）
+  useEffect(() => {
+    const AMap = amapRef.current;
+    const map = mapRef.current;
+    if (state !== "ready" || !AMap || !map) return;
+    if (contextRef.current.spatial) {
+      map.remove(contextRef.current.spatial);
+      contextRef.current.spatial = null;
+    }
+    if (spatialCells && spatialCells.length > 0) {
+      const group = new AMap.OverlayGroup();
+      const mPerDegLat = 111320;
+      for (const cell of spatialCells) {
+        if (!Number.isFinite(cell.centerLng) || !Number.isFinite(cell.centerLat)) continue;
+        const halfLat = cell.cellM / 2 / mPerDegLat;
+        const halfLng = cell.cellM / 2 / (111320 * Math.cos((cell.centerLat * Math.PI) / 180));
+        const rect = new AMap.Rectangle({
+          bounds: [
+            [cell.centerLng - halfLng, cell.centerLat - halfLat],
+            [cell.centerLng + halfLng, cell.centerLat + halfLat],
+          ],
+          strokeWeight: 0.4,
+          strokeColor: cell.color,
+          strokeOpacity: 0.35,
+          fillColor: cell.color,
+          fillOpacity: cell.opacity ?? 0.4,
+          bubble: true,
+        });
+        rect.on("click", () => {
+          const info = infoRef.current;
+          if (info && mapRef.current) {
+            const div = document.createElement("div");
+            div.style.cssText = "max-width:260px;font-size:12.5px;line-height:1.6;padding:4px 2px";
+            const title = document.createElement("div");
+            title.style.cssText = "font-weight:600;color:#0b3d6e";
+            title.textContent = cell.label ?? "分析格网";
+            div.appendChild(title);
+            if (cell.detail) {
+              const d = document.createElement("div");
+              d.style.color = "#6b7686";
+              d.textContent = cell.detail;
+              div.appendChild(d);
+            }
+            info.setContent(div.outerHTML);
+            info.open(mapRef.current, [cell.centerLng, cell.centerLat]);
+          }
+          onSpatialCellClickRef.current?.(cell);
+        });
+        group.addOverlay(rect);
+      }
+      map.add(group);
+      contextRef.current.spatial = group;
+    }
+  }, [state, spatialCells]);
 
   // 路线
   useEffect(() => {

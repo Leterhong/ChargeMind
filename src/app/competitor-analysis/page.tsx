@@ -1,11 +1,12 @@
 import { requireAdminPage } from "@/lib/page-guard";
 import { prisma } from "@/lib/prisma";
 import { getCurrentCityKey } from "@/lib/city-context";
+import { getCityContext, getPageConfig } from "@/services/page-data";
 import { haversineM } from "@/services/scoring";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/primitives";
 import { DistanceChart } from "@/features/competitor-analysis/distance-chart";
-import { BlindspotPanel } from "@/features/coverage/blindspot-panel";
+import { SpatialWorkbench } from "@/features/spatial/spatial-workbench";
 import { CityDataNotice } from "@/components/city-data-notice";
 
 export const dynamic = "force-dynamic";
@@ -14,9 +15,13 @@ export default async function CompetitorAnalysisPage() {
   // 禁止未登录/已撤销会话渲染业务页面（与 API 共用同一校验）
   await requireAdminPage();
   const cityKey = await getCurrentCityKey();
-  const [competitors, candidates] = await Promise.all([
+  const [competitors, candidates, ctx, cfg, facilitySample, facilityTotal] = await Promise.all([
     prisma.poi.findMany({ where: { cityKey, category: "charging_station" }, orderBy: { name: "asc" } }),
     prisma.candidate.findMany({ where: { cityKey }, orderBy: { createdAt: "asc" } }),
+    getCityContext(cityKey),
+    getPageConfig(),
+    prisma.poi.findMany({ where: { cityKey, category: "charging_station" }, select: { id: true, name: true, lng: true, lat: true }, orderBy: { name: "asc" }, take: 600 }),
+    prisma.poi.count({ where: { cityKey, category: "charging_station" } }),
   ]);
 
   const matrix = candidates.map((c) => ({
@@ -27,7 +32,7 @@ export default async function CompetitorAnalysisPage() {
     })),
   }));
 
-  const focus = candidates[0] ?? { lng: 113.9535, lat: 22.5355 };
+  const center: [number, number] = ctx.city.center ?? [113.9535, 22.5355];
 
   return (
     <div className="space-y-4 p-5">
@@ -85,7 +90,15 @@ export default async function CompetitorAnalysisPage() {
         </CardContent>
       </Card>
 
-      <BlindspotPanel defaultLng={focus.lng} defaultLat={focus.lat} />
+      <SpatialWorkbench
+        cityKey={cityKey}
+        cityName={ctx.city.name}
+        center={center}
+        jsapiKey={cfg.jsapiKey}
+        securityCode={cfg.securityCode}
+        facilitySample={facilitySample}
+        facilityTotal={facilityTotal}
+      />
     </div>
   );
 }

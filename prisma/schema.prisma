@@ -407,3 +407,72 @@ model AnalysisRun {
   @@index([cityAdcode, kind])
   @@index([createdAt])
 }
+
+// ===== V2.4：统一空间智能分析引擎 =====
+
+/// 空间分析任务（可异步、可取消；结果落 SpatialAnalysisResult）
+model SpatialAnalysisTask {
+  id               String    @id @default(cuid())
+  cityAdcode       String
+  /// coverage | density | competition | blindspots | opportunity
+  kind             String
+  params           Json
+  /// queued | running | succeeded | failed | cancelled
+  status           String    @default("queued")
+  progress         Int       @default(0)
+  algorithmVersion String
+  /// 数据指纹：数据集版本 + 记录数 + 最后采集时间，用于缓存失效
+  dataFingerprint  String
+  /// 缓存键：城市 + 数据指纹 + 参数 + 算法版本
+  cacheKey         String
+  resultId         String?
+  error            String?
+  heartbeatAt      DateTime?
+  startedAt        DateTime?
+  finishedAt       DateTime?
+  createdAt        DateTime  @default(now())
+
+  @@index([cityAdcode, kind])
+  @@index([status])
+  @@index([cacheKey])
+}
+
+/// 空间分析结果（cacheKey 唯一，用于缓存命中与数据更新后自然失效）
+model SpatialAnalysisResult {
+  id               String   @id @default(cuid())
+  cityAdcode       String
+  kind             String
+  algorithmVersion String
+  dataFingerprint  String
+  cacheKey         String   @unique
+  params           Json
+  result           Json
+  completeness     Float    @default(0)
+  createdAt        DateTime @default(now())
+
+  @@index([cityAdcode, kind])
+  @@index([createdAt])
+}
+
+/// 投资机会区域（从 opportunity 结果中物化前 N 个，便于按城市/等级查询）
+model SpatialOpportunityArea {
+  id             String   @id @default(cuid())
+  resultId       String
+  cityAdcode     String
+  districtAdcode String?
+  centerLng      Float
+  centerLat      Float
+  gridRow        Int
+  gridCol        Int
+  score          Float
+  grade          String
+  confidence     String
+  evaluable      Boolean  @default(true)
+  metrics        Json
+  reasons        Json
+  risks          Json
+  createdAt      DateTime @default(now())
+
+  @@index([resultId])
+  @@index([cityAdcode, grade])
+}

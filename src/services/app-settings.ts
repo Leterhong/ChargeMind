@@ -17,6 +17,33 @@ export interface AmapJsapiSetting {
   updatedAt: string | null;
 }
 
+/** 对外（接口/页面）展示的脱敏视图：绝不回传 Key / 安全密钥明文 */
+export interface AmapJsapiPublicSetting {
+  configured: boolean;
+  source: "db" | "env" | "none";
+  updatedAt: string | null;
+  /** 形如 2d43…2974（仅用于确认"是哪一把"，不足以还原） */
+  keyHint: string | null;
+  securityHint: string | null;
+}
+
+export function maskSecret(value: string): string | null {
+  if (!value) return null;
+  if (value.length <= 8) return "••••";
+  return `${value.slice(0, 4)}…${value.slice(-4)}`;
+}
+
+export function toPublicSetting(s: AmapJsapiSetting): AmapJsapiPublicSetting {
+  const configured = Boolean(s.key && s.securityCode);
+  return {
+    configured,
+    source: s.source,
+    updatedAt: s.updatedAt,
+    keyHint: maskSecret(s.key),
+    securityHint: maskSecret(s.securityCode),
+  };
+}
+
 function fromEnv(): { key: string; securityCode: string } {
   return {
     key: process.env.NEXT_PUBLIC_AMAP_JSAPI_KEY ?? "",
