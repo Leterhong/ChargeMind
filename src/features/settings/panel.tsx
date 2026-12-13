@@ -27,7 +27,18 @@ interface Health {
   time: string;
 }
 
-const EMPTY_FORM = { displayName: "", modelName: "", modelId: "", baseUrl: "", protocol: "openai_chat_completions", apiKey: "" };
+const EMPTY_FORM = {
+  displayName: "",
+  modelName: "",
+  modelId: "",
+  baseUrl: "",
+  protocol: "openai_chat_completions",
+  apiKey: "",
+  timeoutMs: "30000",
+  maxTokens: "2000",
+  toolCalling: false,
+  notes: "",
+};
 
 export function SettingsPanel() {
   const { configs, loaded, load } = useModelStore();
@@ -35,6 +46,8 @@ export function SettingsPanel() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+  const [testBusy, setTestBusy] = useState<string | null>(null);
+  const [testMsg, setTestMsg] = useState<Record<string, { tone: "ok" | "err"; text: string }>>({});
 
   useEffect(() => {
     void load().catch(() => undefined);
@@ -48,7 +61,11 @@ export function SettingsPanel() {
     setBusy(true);
     setMsg(null);
     try {
-      await api.post<ModelConfigDto>("/api/model-config", form);
+      await api.post<ModelConfigDto>("/api/model-config", {
+        ...form,
+        timeoutMs: Number(form.timeoutMs) || 30000,
+        maxTokens: Number(form.maxTokens) || 2000,
+      });
       setForm(EMPTY_FORM);
       await load();
       setMsg({ tone: "ok", text: "模型配置已保存（密钥已加密存储，不会回传前端）" });
@@ -56,6 +73,29 @@ export function SettingsPanel() {
       setMsg({ tone: "err", text: e instanceof ApiClientError ? e.message : "保存失败" });
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function test(c: ModelConfigDto, mode: "chat" | "tools") {
+    setTestBusy(`${c.id}:${mode}`);
+    setTestMsg((m) => ({ ...m, [c.id]: { tone: "ok", text: mode === "chat" ? "测试中…" : "探测中…" } }));
+    try {
+      const r = await api.post<{ ok: boolean; latencyMs: number; preview?: string; supported?: boolean; note?: string }>("/api/model-config/test", { id: c.id, mode });
+      setTestMsg((m) => ({
+        ...m,
+        [c.id]: {
+          tone: mode === "tools" && !r.supported ? "err" : "ok",
+          text:
+            mode === "chat"
+              ? `连接成功 ${r.latencyMs}ms：${r.preview ?? ""}`
+              : `${r.supported ? "支持" : "不支持"}原生工具调用（${r.latencyMs}ms）：${r.note ?? ""}`,
+        },
+      }));
+      if (mode === "tools") await load();
+    } catch (e) {
+      setTestMsg((m) => ({ ...m, [c.id]: { tone: "err", text: e instanceof ApiClientError ? e.message : "测试失败" } }));
+    } finally {
+      setTestBusy(null);
     }
   }
 
@@ -119,6 +159,24 @@ export function SettingsPanel() {
                 <Input id="mc-key" type="password" autoComplete="new-password" placeholder="输入后加密存储" value={form.apiKey} onChange={set("apiKey")} />
               </div>
             </div>
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="space-y-1">
+                <Label htmlFor="mc-timeout">超时（ms）</Label>
+                <Input id="mc-timeout" type="number" min={3000} max={120000} value={form.timeoutMs} onChange={set("timeoutMs")} />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="mc-tokens">最大输出 Token</Label>
+                <Input id="mc-tokens" type="number" min={128} max={32000} value={form.maxTokens} onChange={set("maxTokens")} />
+              </div>
+              <div className="flex items-end gap-2 pb-2">
+                <Switch checked={form.toolCalling} onCheckedChange={(v) => setForm((f) => ({ ...f, toolCalling: v }))} aria-label="声明支持工具调用" />
+                <span className="text-xs text-ink-muted">声明支持工具调用（仍需实测）</span>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="mc-notes">能力备注</Label>
+              <Input id="mc-notes" placeholder="如：仅支持文本、上下文长度等" value={form.notes} onChange={set("notes")} />
+            </div>
             <Button onClick={create} disabled={busy}>
               <Plus size={14} /> 保存配置
             </Button>
@@ -153,7 +211,20 @@ export function SettingsPanel() {
                       <div className="truncate text-xs text-ink-muted">
                         {c.modelName} · {c.modelId} · {c.baseUrl} · 密钥 {c.apiKeyHint}
                       </div>
-                      <div className="text-[11px] text-ink-muted">更新于 {formatDate(c.updatedAt)}</div>
+                      <div className="flex items-center gap-2 text-[11px] text-ink-muted">
+                        <span>更新于 {formatDate(c.updatedAt)}</span>
+                        <Badge tone={c.toolCallingSupported === "supported" ? "teal" : c.toolCallingSupported === "unsupported" ? "amber" : "gray"}>
+                          工具调用：{c.toolCallingSupported === "supported" ? "实测支持" : c.toolCallingSupported === "unsupported" ? "实测不支持" : "未探测"}
+                        </Badge>
+                        <span>超时 {c.timeoutMs}ms · {c.maxTokens} tokens</span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        <Button variant="ghost" size="sm" disabled={testBusy === `${c.id}:chat` || !c.enabled} onClick={() => void test(c, "chat")}>测试连接</Button>
+                        <Button variant="ghost" size="sm" disabled={testBusy === `${c.id}:tools` || !c.enabled} onClick={() => void test(c, "tools")}>探测工具调用</Button>
+                      </div>
+                      {testMsg[c.id] && (
+                        <div className={`mt-1 text-[11px] ${testMsg[c.id]!.tone === "ok" ? "text-accent" : "text-danger"}`}>{testMsg[c.id]!.text}</div>
+                      )}
                     </div>
                     <Switch checked={c.enabled} onCheckedChange={() => toggle(c)} aria-label={`切换 ${c.displayName}`} />
                     <Button variant="ghost" size="icon" onClick={() => remove(c)} aria-label={`删除 ${c.displayName}`}>

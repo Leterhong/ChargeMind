@@ -15,12 +15,18 @@ const createSchema = z.object({
   baseUrl: z.string().url().startsWith("https://", "Base URL 必须为 https"),
   protocol: z.enum(["openai_chat_completions"]),
   apiKey: z.string().min(8).max(300),
+  timeoutMs: z.number().int().min(3000).max(120000).optional(),
+  maxTokens: z.number().int().min(128).max(32000).optional(),
+  toolCalling: z.boolean().optional(),
+  notes: z.string().max(300).optional(),
 });
 
 /** 脱敏视图：不含 apiKeyEnc / 明文，任何接口不回传密钥。 */
 function toDto(c: {
   id: string; displayName: string; modelName: string; modelId: string; baseUrl: string;
-  protocol: string; apiKeyHint: string; enabled: boolean; createdAt: Date; updatedAt: Date;
+  protocol: string; apiKeyHint: string; enabled: boolean; timeoutMs: number; maxTokens: number;
+  toolCalling: boolean; toolCallingSupported: string; toolCallingCheckedAt: Date | null; notes: string | null;
+  createdAt: Date; updatedAt: Date;
 }): ModelConfigDto {
   return {
     id: c.id,
@@ -31,6 +37,12 @@ function toDto(c: {
     protocol: c.protocol,
     apiKeyHint: c.apiKeyHint,
     enabled: c.enabled,
+    timeoutMs: c.timeoutMs,
+    maxTokens: c.maxTokens,
+    toolCalling: c.toolCalling,
+    toolCallingSupported: (c.toolCallingSupported as ModelConfigDto["toolCallingSupported"]) ?? "unknown",
+    toolCallingCheckedAt: c.toolCallingCheckedAt?.toISOString() ?? null,
+    notes: c.notes,
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
   };
@@ -64,6 +76,10 @@ export async function POST(req: Request) {
         protocol: body.protocol,
         apiKeyEnc: encryptSecret(body.apiKey),
         apiKeyHint: keyHint(body.apiKey),
+        timeoutMs: body.timeoutMs ?? 30000,
+        maxTokens: body.maxTokens ?? 2000,
+        toolCalling: body.toolCalling ?? false,
+        notes: body.notes ?? null,
       },
     });
     await audit("model_config.create", {
@@ -82,6 +98,10 @@ const patchSchema = z.object({
   enabled: z.boolean().optional(),
   displayName: z.string().min(1).max(60).optional(),
   apiKey: z.string().min(8).max(300).optional(),
+  timeoutMs: z.number().int().min(3000).max(120000).optional(),
+  maxTokens: z.number().int().min(128).max(32000).optional(),
+  toolCalling: z.boolean().optional(),
+  notes: z.string().max(300).optional(),
 });
 
 export async function PATCH(req: Request) {
@@ -97,6 +117,10 @@ export async function PATCH(req: Request) {
         ...(body.enabled !== undefined ? { enabled: body.enabled } : {}),
         ...(body.displayName ? { displayName: body.displayName } : {}),
         ...(body.apiKey ? { apiKeyEnc: encryptSecret(body.apiKey), apiKeyHint: keyHint(body.apiKey) } : {}),
+        ...(body.timeoutMs !== undefined ? { timeoutMs: body.timeoutMs } : {}),
+        ...(body.maxTokens !== undefined ? { maxTokens: body.maxTokens } : {}),
+        ...(body.toolCalling !== undefined ? { toolCalling: body.toolCalling } : {}),
+        ...(body.notes !== undefined ? { notes: body.notes } : {}),
       },
     });
     await audit("model_config.update", {

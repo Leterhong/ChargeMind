@@ -1,0 +1,54 @@
+import { z } from "zod";
+import { ok, handleApiError, Errors } from "@/lib/errors";
+import { requireAdmin, audit, clientMeta } from "@/lib/auth";
+import { getCurrentCityKey } from "@/lib/city-context";
+import { requireCity } from "@/lib/city";
+import { parseRequirement } from "@/lib/ai-agent/requirements";
+import { startAgentTask } from "@/lib/ai-agent/executor";
+
+export const dynamic = "force-dynamic";
+
+const schema = z.object({
+  message: z.string().min(2).max(2000).default("请分析当前城市的充电站选址机会"),
+  conversationId: z.string().min(1).optional().nullable(),
+  /** 用户确认/编辑后的结构化需求（确认阶段必须携带） */
+  requirement: z.record(z.string(), z.unknown()).optional().nullable(),
+  confirmed: z.boolean().optional(),
+  modelConfigId: z.string().min(1).optional().nullable(),
+});
+
+export async function POST(req: Request) {
+  const meta = clientMeta(req);
+  try {
+    await requireAdmin(req);
+    const body = schema.parse(await req.json());
+    const cityAdcode = await getCurrentCityKey();
+    const city = await requireCity(cityAdcode);
+
+    if (body.confirmed) {
+      if (!body.requirement) throw Errors.invalid("确认分析需要携带结构化需求");
+      const started = await startAgentTask({
+        message: body.message || "用户确认的选址需求",
+        conversationId: body.conversationId ?? null,
+        requirement: body.requirement as never,
+        modelConfigId: body.modelConfigId ?? null,
+      });
+      await audit("agent_task.start", { ip: meta.ip, userAgent: meta.userAgent, detail: { taskId: started.taskId ?? null, city: cityAdcode } });
+      return ok(started, { status: 201 });
+    }
+
+    const parsed = await parseRequirement(body.message, city.adcode);
+    if (parsed.cityMismatch) {
+      throw Errors.invalid(`当前城市为「${parsed.cityMismatch.current}」，需求中提到「${parsed.cityMismatch.requested}」。请先在顶栏切换城市后再发起分析。`);
+    }
+    return ok({
+      needsConfirmation: true,
+      city: { adcode: city.adcode, name: city.name },
+      requirement: parsed.requirement,
+      questions: parsed.requirement.questions,
+      missing: parsed.requirement.missing,
+    });
+  } catch (e) {
+    return handleApiError(e, "agent.investigate");
+  }
+}

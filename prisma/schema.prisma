@@ -114,6 +114,14 @@ model ModelConfig {
   apiKeyEnc    String
   apiKeyHint   String
   enabled      Boolean  @default(true)
+  /// V2.5：调用超时/最大输出/是否声明支持工具调用
+  timeoutMs    Int      @default(30000)
+  maxTokens    Int      @default(2000)
+  toolCalling  Boolean  @default(false)
+  /// 实测探测结果（不信任用户勾选）：supported / unsupported / unknown
+  toolCallingSupported String @default("unknown")
+  toolCallingCheckedAt DateTime?
+  notes        String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 }
@@ -251,6 +259,7 @@ model ChatSession {
   updatedAt DateTime @updatedAt
   messages  ChatMessage[]
   toolCalls AgentToolCall[]
+  tasks     AgentTask[]
 }
 
 model ChatMessage {
@@ -269,12 +278,17 @@ model AgentToolCall {
   id        String   @id @default(cuid())
   sessionId String?
   session   ChatSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  /// V2.5：归属智能体任务与步骤
+  taskId    String?
+  task      AgentTask? @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  stepIndex Int?
   tool      String
   args      Json
   /// 执行时的分析城市（V2.3：6 位市级 adcode）
   cityKey   String?
   status    String // ok / error
   resultSummary String
+  errorMessage String?
   evidence  Json
   sources   Json
   isSimulated Boolean @default(false)
@@ -282,8 +296,98 @@ model AgentToolCall {
   createdAt DateTime @default(now())
 
   @@index([sessionId])
+  @@index([taskId])
   @@index([createdAt])
   @@index([cityKey])
+}
+
+// ===== V2.5：AI 选址智能体 =====
+
+model AgentTask {
+  id             String   @id @default(cuid())
+  conversationId String?
+  conversation   ChatSession? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  cityAdcode     String
+  intent         String   @default("site_selection")
+  /// 结构化需求（含 explicit / inferred 标记）
+  requirement    Json
+  status         String   @default("queued")
+  progress       Int      @default(0)
+  plan           Json?
+  summary        String?
+  error          String?
+  reportId       String?
+  modelConfigId  String?
+  toolCallCount  Int      @default(0)
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  toolCalls  AgentToolCall[]
+  candidates AgentCandidate[]
+  evidence   AgentEvidence[]
+  decision   AgentDecision?
+
+  @@index([cityAdcode, createdAt])
+  @@index([status])
+  @@index([conversationId])
+}
+
+model AgentEvidence {
+  id               String   @id @default(cuid())
+  taskId           String
+  task             AgentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  toolCallId       String?
+  kind             String
+  label            String
+  source           String
+  sourceId         String?
+  cityAdcode       String
+  algorithmVersion String?
+  params           Json?
+  summary          Json?
+  createdAt        DateTime @default(now())
+
+  @@index([taskId])
+}
+
+model AgentCandidate {
+  id            String   @id @default(cuid())
+  taskId        String
+  task          AgentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  rank          Int
+  name          String
+  cityAdcode    String
+  districtName  String?
+  districtBasis String?
+  centerLng     Float
+  centerLat     Float
+  cellM         Float
+  score         Float
+  grade         String
+  confidence    String
+  metrics       Json
+  coverage      Json?
+  competition   Json?
+  strengths     Json
+  risks         Json
+  investigations Json
+  evidenceId    String?
+  createdAt     DateTime @default(now())
+
+  @@index([taskId, rank])
+}
+
+model AgentDecision {
+  id                     String   @id @default(cuid())
+  taskId                 String   @unique
+  task                   AgentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  recommendedCandidateId String?
+  rationale              String
+  uncertainty            Json
+  evidenceIds            Json
+  createdAt              DateTime @default(now())
 }
 
 // ===== V2.3：全国城市体系 =====

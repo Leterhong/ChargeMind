@@ -68,6 +68,12 @@ export interface ModelConfigDto {
   protocol: string;
   apiKeyHint: string;
   enabled: boolean;
+  timeoutMs: number;
+  maxTokens: number;
+  toolCalling: boolean;
+  toolCallingSupported: "supported" | "unsupported" | "unknown";
+  toolCallingCheckedAt: string | null;
+  notes: string | null;
   createdAt: string;
   updatedAt: string;
 }
