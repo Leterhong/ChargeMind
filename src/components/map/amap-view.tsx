@@ -258,10 +258,17 @@ export function AmapView({
       for (const cell of coverageCells) {
         const halfLat = cell.cellM / 2 / mPerDegLat;
         const halfLng = cell.cellM / 2 / (111320 * Math.cos((cell.centerLat * Math.PI) / 180));
-        const rect = new AMap.Rectangle({
-          bounds: [
-            [cell.centerLng - halfLng, cell.centerLat - halfLat],
-            [cell.centerLng + halfLng, cell.centerLat + halfLat],
+        const [[w, s], [e, n]] = [
+          [cell.centerLng - halfLng, cell.centerLat - halfLat],
+          [cell.centerLng + halfLng, cell.centerLat + halfLat],
+        ];
+        if (![w, s, e, n].every((v) => Number.isFinite(v))) continue;
+        const rect = new AMap.Polygon({
+          path: [
+            [w, s],
+            [e, s],
+            [e, n],
+            [w, n],
           ],
           strokeColor: cell.covered ? "#0e9f8a" : "#e02b2b",
           strokeWeight: 0.5,
@@ -290,13 +297,30 @@ export function AmapView({
       const group = new AMap.OverlayGroup();
       const mPerDegLat = 111320;
       for (const cell of spatialCells) {
-        if (!Number.isFinite(cell.centerLng) || !Number.isFinite(cell.centerLat)) continue;
+        if (!Number.isFinite(cell.centerLng) || !Number.isFinite(cell.centerLat) || !Number.isFinite(cell.cellM)) {
+          // 防御：任何非有限坐标都会让 AMap 抛 "Invalid Object: LngLat(..., NaN)" 并整页崩溃
+          console.error("[amap-view] invalid spatial cell skipped", cell);
+          continue;
+        }
         const halfLat = cell.cellM / 2 / mPerDegLat;
         const halfLng = cell.cellM / 2 / (111320 * Math.cos((cell.centerLat * Math.PI) / 180));
-        const rect = new AMap.Rectangle({
-          bounds: [
-            [cell.centerLng - halfLng, cell.centerLat - halfLat],
-            [cell.centerLng + halfLng, cell.centerLat + halfLat],
+        const bounds: [[number, number], [number, number]] = [
+          [cell.centerLng - halfLng, cell.centerLat - halfLat],
+          [cell.centerLng + halfLng, cell.centerLat + halfLat],
+        ];
+        if (!bounds.flat().every((v) => Number.isFinite(v))) {
+          console.error("[amap-view] non-finite bounds skipped", JSON.stringify({ cell, bounds }));
+          continue;
+        }
+        // 用 Polygon 画格网（4 个角点）。JSAPI 2.0 的 AMap.Rectangle 在本项目实测会抛
+        // "Invalid Object: LngLat(lng, NaN)"（同参数的 Polygon 正常），故避开 Rectangle。
+        const [[w, s], [e, n]] = bounds;
+        const rect = new AMap.Polygon({
+          path: [
+            [w, s],
+            [e, s],
+            [e, n],
+            [w, n],
           ],
           strokeWeight: 0.4,
           strokeColor: cell.color,
@@ -327,8 +351,13 @@ export function AmapView({
         });
         group.addOverlay(rect);
       }
-      map.add(group);
-      contextRef.current.spatial = group;
+      try {
+        map.add(group);
+        contextRef.current.spatial = group;
+      } catch (e) {
+        console.error("[amap-view] add spatial group failed", String(e));
+        try { map.remove(group); } catch { /* ignore */ }
+      }
     }
   }, [state, spatialCells]);
 
