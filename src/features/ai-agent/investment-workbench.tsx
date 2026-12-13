@@ -160,6 +160,7 @@ export function InvestmentWorkbench({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResult, setAiResult] = useState<AiRequirementUnderstanding | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
+  const aiTokenRef = useRef<object | null>(null);
   const [starting, setStarting] = useState(false);
   const [task, setTask] = useState<AgentTaskDetailDto | null>(null);
   const [selectedRank, setSelectedRank] = useState<number | null>(null);
@@ -182,7 +183,13 @@ export function InvestmentWorkbench({
   const selectedModel = enabledModels.find((m) => m.id === modelId) ?? null;
   const selectedCandidate = task?.candidates.find((c) => c.rank === selectedRank) ?? task?.candidates[0] ?? null;
 
+  const didMountRef = useRef(false);
   useEffect(() => {
+    // 首次进入不自动滚动到底部，避免页面一打开就跳过需求输入区
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
+    }
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, task?.progress]);
 
@@ -299,6 +306,8 @@ export function InvestmentWorkbench({
       setAiError("请先在左侧选择已配置的 AI 模型；也可以使用“规则解析”继续。");
       return;
     }
+    const token = {};
+    aiTokenRef.current = token;
     setAiLoading(true);
     setAiError(null);
     setMessages((m) => [...m, { role: "user", text }]);
@@ -309,15 +318,27 @@ export function InvestmentWorkbench({
         investigationId,
         fallback: false,
       });
+      if (aiTokenRef.current !== token) return;
       applyUnderstanding(res, text);
     } catch (e) {
+      if (aiTokenRef.current !== token) return;
       const msg = e instanceof ApiClientError ? e.message : "AI 需求理解失败";
       setAiError(msg);
       setMessages((m) => [...m, { role: "assistant", text: `AI 需求理解失败：${msg}。原始输入已保留，可改用规则解析或手动填写。` }]);
     } finally {
-      setAiLoading(false);
+      if (aiTokenRef.current === token) {
+        aiTokenRef.current = null;
+        setAiLoading(false);
+      }
     }
   }, [aiLoading, applyUnderstanding, input, investigationId, modelId]);
+
+  const cancelAI = useCallback(() => {
+    aiTokenRef.current = null;
+    setAiLoading(false);
+    setAiError(null);
+    setMessages((m) => [...m, { role: "assistant", text: "已取消等待 AI 理解结果；原始输入保留，不会创建调查版本。" }]);
+  }, []);
 
   const parseRule = useCallback(async () => {
     const text = input.trim();
@@ -603,8 +624,13 @@ export function InvestmentWorkbench({
               <div className="flex w-32 flex-col gap-2">
                 <Button onClick={() => void understandAI()} disabled={aiLoading || input.trim().length < 2 || !modelId} title={!modelId ? "请先选择模型" : undefined}>
                   {aiLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bot className="h-4 w-4" />}
-                  AI 理解需求
+                  {aiLoading ? "理解中…" : "AI 理解需求"}
                 </Button>
+                {aiLoading && (
+                  <Button variant="ghost" size="sm" onClick={cancelAI}>
+                    取消理解
+                  </Button>
+                )}
                 <Button variant="outline" onClick={() => void parseRule()} disabled={parsing || input.trim().length < 2}>
                   {parsing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                   规则解析
