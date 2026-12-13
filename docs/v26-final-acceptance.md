@@ -280,7 +280,25 @@ toolsUsable: false
 
 在此之前，V2.6 只能判定为：**架构完成、真实模型未验证、未通过正式验收**。
 
-## 21. 复现命令
+## 21. 真实模型连接尝试（2026-12-13 补充）
+
+用户提供了一个 DeepSeek Key（按要求仅通过环境变量注入，未写入代码/仓库/日志），使用官方端点实测：
+
+```
+POST https://api.deepseek.com/v1/chat/completions
+→ 401 {"error":{"message":"Authentication Fails, Your api key: ****d5ee is invalid ...","code":"authentication_error"}}
+
+POST https://api.deepseek.com/chat/completions
+→ 401 同上
+```
+
+结论：**该 Key 被 DeepSeek 官方判定为 invalid**（格式为 UUID，官方 Key 通常为 `sk-...`）。测试用的 ModelConfig 已删除，未保留该 Key；未产生任何真实模型调用/费用。
+
+因此真实模型链路仍未验证。需要用户提供：
+1. 有效的 DeepSeek 官方 Key；或
+2. 若使用第三方网关/火山方舟等，请提供对应的 Base URL 与模型 ID（不同供应商的 Key 不能混用）。
+
+## 22. 复现命令
 
 ```bash
 # 协议/控制流（注入假模型响应，非真实模型）
