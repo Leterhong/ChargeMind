@@ -105,12 +105,16 @@ for p in /dashboard /site-selection /business-analysis /competitor-analysis \
 done
 
 # 容器内自动化验收
-docker exec chargemind-web-1 npx tsx scripts/unit-tests.ts
-docker exec chargemind-web-1 npx tsx scripts/verify-v23-region.ts
-docker exec chargemind-web-1 npx tsx scripts/verify-v23-dataset.ts
-docker exec chargemind-web-1 npx tsx scripts/verify-v23-collect.ts     # 会真实调用高德并写入 POI
-ADMIN_PASSWORD=xxx AMAP_BASE=http://127.0.0.1:8080 node scripts/e2e-tests.mjs
+docker exec chargemind-web-1 npx tsx scripts/unit-tests.ts              # 26/26
+docker exec chargemind-web-1 npx tsx scripts/verify-v23-region.ts       # 26/26
+docker exec chargemind-web-1 npx tsx scripts/verify-v23-region-update.ts # 12/12（真实导入 2 次）
+docker exec chargemind-web-1 npx tsx scripts/verify-v23-dataset.ts      # 10/10（369 可分析城市）
+docker exec chargemind-web-1 npx tsx scripts/verify-v23-collect.ts      # 会真实调用高德并写入 POI
+ADMIN_PASSWORD=xxx AMAP_BASE=http://127.0.0.1:8080 node scripts/e2e-tests.mjs  # 40/40
 ```
+
+**界面验收（需登录）**：`/cities` 应显示"覆盖城市 369 / 共 369 个城市"；
+城市详情页应能看到真实边界（自动缩放）与"城市数据采集"面板（区县/类别选择、创建、进度、失败原因、重试、取消）。
 
 `verify-v23-collect.ts` 会消耗高德配额（按网格 × 类别分片）。配额耗尽时表现为
 `infocode=10045`，失败原因会写入任务 `errorSummary`，这是真实配额边界而非代码缺陷。

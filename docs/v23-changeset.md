@@ -105,3 +105,32 @@
   地图中心取自行政区划表、无效 Cookie 回退、Agent 拒绝跨城任务。
 - 新增文档：`v23-api-changes.md`、`v23-deploy.md`、`v23-changeset.md`、`v23-test-report.md`、
   `v23-acceptance-report.md`；README 升级到 V2.3。
+
+## 9. 第 10 步验收补充（2026-12-13，真实浏览器操作后发现）
+
+自动化脚本全绿之后，用 ego-lite（Chromium）真实操作线上站点，又修了 7 个只有人点才会暴露的问题：
+
+| # | 问题 | 修复 |
+|---|---|---|
+| 13 | 最近使用/收藏只显示 adcode；收藏重开后消失（依赖已加载列表） | 存 `{code,name}`；收藏不依赖列表；省份行不可收藏 |
+| 14 | 台湾 20 市被当成普通可选城市，可被选为分析城市 | 港澳台 71/81/82 前缀继承 `partial`；选择器/数据集/切换/采集全部拦截（可分析城市 389→369） |
+| 15 | 城市详情地图只画出一个小岛，主体边界丢失、缩放错误 | 多段 polyline 每段一个 Polygon，并对全部多边形 `setFitView` |
+| 16 | 区划地图下钻后侧栏永久"加载中"，城市列表不出现 | 列表与边界拆成独立防竞态序号（`listSeqRef` / `boundarySeqRef`） |
+| 17 | 采集只有 API，没有管理界面（无法创建/看失败原因/重试） | 新增 `features/cities/collection-panel.tsx`，挂到城市详情页 |
+| 18 | 采集跨城区县/受限城市返回 500，区县不校验归属 | 服务层校验归属，统一 422；重试成功任务也 422 |
+| 19 | "失效行政区划标记"只有字段没有实现 | 导入时把上游已消失的旧码置 `enabled=false + deprecatedAt`（不删除），输出 `deprecated` 统计 |
+
+新增/变更文件：
+
+- `src/components/layout/city-selector.tsx`（最近/收藏条目化、省份不可收藏、打开清空提示）
+- `src/lib/city.ts`（`LIMITED_ADCODE_PREFIXES` / `isLimitedAdcode` / 受限继承 / 坐标中心排除）
+- `src/lib/region-pinyin.ts`（拼音逻辑抽出，seed 与验收脚本共用）
+- `src/services/region.ts`（导入失效标记、选择器搜索过滤受限、`deprecated` 统计）
+- `src/services/city-dataset.ts` / `src/lib/city-context.ts` / `src/app/api/city/switch/route.ts`（369 与受限拦截）
+- `src/services/collection.ts`（422 校验、重试接口 422、取消生效、`attempts` 单计数、失败明细保留）
+- `src/components/map/region-map.tsx`（多段边界 + 自适应缩放）
+- `src/features/regions/region-explorer.tsx`（列表/边界独立防竞态）
+- `src/features/cities/collection-panel.tsx`（采集管理 UI，新增）
+- `scripts/verify-v23-region-update.ts`（新增，12 项）
+- `docs/assets/v23/*.png`（7 张真实浏览器验收截图）
+- 文档与脚本数字同步（389→369、e2e 40、region 26、dataset 10、region-update 12）。
