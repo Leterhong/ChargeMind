@@ -7,11 +7,18 @@ const PW = process.env.ADMIN_PASSWORD ?? "";
 if (!PW) { console.error("缺少 ADMIN_PASSWORD"); process.exit(1); }
 const jar = new Map();
 const cookie = () => [...jar.entries()].map(([k, v]) => `${k}=${v}`).join("; ");
+async function fetchR(url, init = {}) {
+  let last = null;
+  for (let i = 0; i < 3; i += 1) {
+    try { return await fetch(url, init); } catch (e) { last = e; await new Promise((r) => setTimeout(r, 700)); }
+  }
+  throw last;
+}
 async function req(path, init = {}) {
   const headers = { ...(init.headers || {}) };
   if (init.body) headers["Content-Type"] = "application/json";
   headers.Cookie = cookie();
-  const res = await fetch(BASE + path, { ...init, headers, body: init.body ? JSON.stringify(init.body) : undefined });
+  const res = await fetchR(BASE + path, { ...init, headers, body: init.body ? JSON.stringify(init.body) : undefined });
   const set = typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : [];
   for (const sc of set) { const m = /^\s*([^=;]+)=([^;]*)/.exec(sc || ""); if (m) jar.set(m[1], m[2]); }
   const text = await res.text(); let json = null; try { json = JSON.parse(text); } catch {}
