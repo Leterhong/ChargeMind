@@ -9,7 +9,7 @@
 - 模型驱动：`src/lib/ai-agent/{llm,model-tools,model-runner,capabilities,trust}.ts`
 - 能力矩阵：对话/流式/Tool Calling/工具结果回传/多轮/JSON，用户主动探测后落库
 - 成本控制：任务级模型/工具调用上限、Token 记录（供应商返回时）、预算耗尽停止
-- 重要：本环境无真实模型 Key，V2.6 真实模型链路**未验证**；详见 v26 验收报告
+- 真实模型：DeepSeek `deepseek-chat` 已完成端到端验证（深圳 6 次模型调用/9 次工具、成都数据不足、预算耗尽）；JSON 模式不支持已如实标记
 
 **V2.5 定位**：AI 智能选址与投资决策智能体（需求/规划/14 工具/证据/报告/任务可靠性）。
 

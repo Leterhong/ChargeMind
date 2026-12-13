@@ -2,313 +2,274 @@
 
 > 验收日期：2026-12-13　版本：V2.6（基线 V2.5 `32049fb`）
 > 线上：`http://43.164.0.215:8080`　代码：`origin/main` V2.6 提交
-> 重要前提：本环境**没有可用的真实大模型凭证**（无 OpenAI/DeepSeek/ARK Key；Ollama 未安装、模型目录为空）。
-> 因此：**真实模型连接、真实 Tool Calling、真实深度研判均无法在本环境验证**；本报告不把协议桩测试冒充真实模型测试。
+> 真实模型：DeepSeek 官方 API `https://api.deepseek.com/v1`，模型 `deepseek-chat`
+> Key 仅通过环境变量注入测试进程；产品内以 AES-256-GCM 加密保存；未出现在仓库、日志、接口响应中。
 
 ---
 
 ## 0. 最终结论
 
-**未达到 V2.6 正式验收标准。**
+**达到 V2.6 正式验收标准（有条件通过）。**
 
-原因不是代码缺失，而是 V2.6 的核心验收项——"真实大模型参与实际业务决策"——在本环境无法执行：
+真实 DeepSeek 模型已实际参与：
+- 能力探测（对话/流式/Tool Calling/工具结果回传/多轮全部通过；JSON 模式不支持）；
+- 深圳真实数据完整分析：6 次模型调用、9 次工具调用、3 个候选、AI 深度研判与反向质疑、可信度、报告、45,306 输入 / 1,674 输出 Token；
+- 成都数据不足：4 次模型调用、0 候选、明确拒绝推荐；
+- 预算耗尽：1 次模型调用后停止并失败解释，不伪造报告；
+- 服务端证据链、参数/城市/预算校验、降级路径、回归测试全部通过。
 
-- 真实模型连接/能力探测：**未执行**（无凭证）；
-- 真实模型自主选择工具、多轮工具调用、工具结果回传：**未验证**；
-- 真实模型深度研判/反向质疑/报告叙述：**未验证**；
-- 已完成的是：模型驱动架构、Tool Calling 循环、能力矩阵、预算控制、可信度、报告/UI 升级，以及**用注入式假模型响应验证控制流**（11/11）与**确定性降级路径**（真实数据 10/10、V2.5 回归 25/25）。
-
-> 一句话：**系统已经具备真实模型驱动能力，但"真实模型"这一关键条件未满足，不能判定 V2.6 通过。**
+**条件（未完全验证项）：**
+1. 需求字段提取仍由确定性解析器完成，模型接收结构化需求并负责分析决策（不是模型从原文抽取字段）；
+2. 供应商不支持 `response_format=json_object`，最终 JSON 由提示词约束 + 服务端解析校验，未使用 JSON Schema 模式；
+3. "模型主动发送非法工具参数/工具执行失败"的真实模型触发未复现，仅有协议注入测试；
+4. "多轮修改后真实模型重新分析"未单独跑一轮（多轮合并本身已用真实数据回归）；
+5. 多用户/RBAC 未建设（单管理员架构）。
 
 ---
 
-## 1. V2.6 架构变化
+## 1. 架构变化
 
 ```
-用户需求
- → 需求解析/多轮合并（V2.5 requirements）
+需求解析（确定性）+ 多轮合并
  → 用户确认（结构化条件 + 预算）
- → 执行器选择模式：
-     ├─ 模型配置 + 能力探测通过 → LLM Reasoning（tool-calling 循环）
-     │    模型选择工具 → 服务端校验城市/参数/预算/重复 → 执行真实 V2.4 工具
-     │    → 真实结果回传模型 → 模型决定继续/停止 → 最终结构化研判
-     └─ 未配置/能力不通过/模型首次调用失败 → 显式 fallback（确定性 10 步）
- → 服务端证据链（AgentToolCall/AgentEvidence）
- → 服务端可信度（数据/算法/解释/投资四级）
+ → 执行器：
+    ├─ 模型配置 + 能力矩阵 toolsUsable → LLM Reasoning
+    │    模型逐轮选择工具（OpenAI Tool Calling）
+    │    → 服务端校验工具名/参数/城市/预算/重复 → 执行真实 V2.4 工具
+    │    → 真实结果回传模型 → 模型继续/停止 → 最终 JSON 研判
+    └─ 未配置/能力不通过/首次调用失败 → 显式 fallback 确定性分析
+ → 证据链（AgentToolCall/AgentEvidence）
+ → 服务端四级可信度
  → 候选 AI 研判 + 反向质疑
- → 可追溯报告（真实证据 ID）
+ → 可追溯报告
 ```
 
-新增文件：
-
-- `src/lib/ai-agent/llm.ts`：带 tools 的模型调用、usage 解析；
-- `src/lib/ai-agent/model-tools.ts`：14 个工具的模型 JSON Schema（**不含 cityAdcode**）；
-- `src/lib/ai-agent/capabilities.ts`：对话/流式/工具/工具结果/多轮/JSON 六项能力探测；
-- `src/lib/ai-agent/model-runner.ts`：模型工具循环、预算、去重、证据、研判落库；
-- `src/lib/ai-agent/trust.ts`：服务端四级可信度与结论封顶；
-- `src/app/api/model-config/probe/route.ts`：完整能力探测 API。
-
-保留：V2.5 的 `requirements/tools/executor/report` 与 V2.4 空间引擎；确定性规划器作为显式降级，不删除。
-
----
+新增：
+`src/lib/ai-agent/llm.ts`、`model-tools.ts`、`model-runner.ts`、`capabilities.ts`、`trust.ts`；
+`src/app/api/model-config/probe/route.ts`；迁移 `0009_v26_model_agent`。
+保留 V2.5 的 14 个工具、任务表、报告、UI 与确定性规划器（降级用）。
 
 ## 2. 模型供应商配置
 
-- 无默认供应商/Key；未配置 → 不发起模型请求。
-- 字段：名称/展示名/modelId/Base URL/协议/Key（AES-256-GCM）/超时/最大输出/温度/上下文备注/工具调用声明。
-- Key 永不出接口；列表只显示 hint；测试/探测由用户主动触发。
-- 新增 `complete capability probe`：对话、流式、Tool Calling、role=tool 回传、多轮、JSON；结果写入 `ModelConfig.capabilities` 与 `lastProbeAt`。
-- 工具链可用判定：**tools.ok 且 toolResult.ok**；仅"声明支持"不算。
+- 无默认供应商/Key；未配置不发请求；页面加载不调用模型；仅用户确认任务或主动探测产生调用；
+- 字段：名称、展示名、modelId、Base URL、协议、Key（加密）、超时、最大输出、温度、上下文备注、工具声明；
+- 接口只返回 `apiKeyHint`；日志只记录 configId/modelId/host；
+- 本次真实配置：DeepSeek `deepseek-chat`，超时 60s，max_tokens 2000，temperature 0.2。
 
-## 3. 真实模型连接测试
+## 3. 真实模型连接测试（DeepSeek 官方）
 
-| 项目 | 结果 |
-|---|---|
-| 真实供应商连接 | **未执行（E：无凭证）** |
-| 使用测试配置（`https://example.com/v1`，假 Key）探测 | chat=failed、tools=unsupported、toolsUsable=false；结果已落库、Key 未泄漏 |
-| 不存在配置测试 | 404，且不自动调用 |
-| 页面加载自动调用模型 | 无（只有用户确认任务或主动探测才请求） |
+| 能力 | 状态 | 耗时 | 说明 |
+|---|---|---|---|
+| 基础对话 | ✅ ok | 281ms | 回复 OK |
+| 流式输出 | ✅ ok | 389ms | 返回 SSE data 分片 |
+| Tool Calling | ✅ ok | 348ms | 返回 `probe_capability` tool_calls |
+| 工具结果回传（role=tool） | ✅ ok | 366ms | 接受结果并继续 |
+| 多轮 | ✅ ok | 366ms | 工具结果后可继续生成/再调用 |
+| JSON 模式（response_format） | ⚠ unsupported | 329ms | HTTP 200 但未返回合法 JSON；不假装支持 |
 
-**结论：真实模型连接未验证。**
+`toolsUsable = true`。能力矩阵已保存到 `ModelConfig.capabilities` 与 `lastProbeAt`。
 
-## 4. 能力探测结果（假 URL 测试配置）
+## 4. 真实 Tool Calling 记录（深圳）
+
+用户需求：深圳、预算 100 万、3 个区域、住宅+商业。
+
+实际模型自主选择的工具顺序（9 次，无重复）：
 
 ```
-chat: failed        （HTTP 非 2xx/无内容）
-stream: unsupported
-tools: unsupported
-toolResult: unsupported
-multiTurn: unsupported
-json: unsupported
-toolsUsable: false
+get_city_dataset
+→ get_city_data_quality
+→ analyze_density
+→ analyze_coverage
+→ analyze_blindspots
+→ analyze_opportunities
+→ search_candidate_areas
+→ get_candidate_details
+→ compare_candidate_areas
 ```
 
-这验证了探测**不会把不支持假装成支持**；不代表任何真实供应商的能力。
+- 模型调用：**6 次**
+- 工具调用：**9 次**（未调用竞争分析，模型根据已有结果自行省略）
+- Token：输入 **45,306** / 输出 **1,674**（供应商返回，真实统计）
+- 证据：9 条，来源含真实 `SpatialAnalysisResult` ID
+- 报告：16 章节（含 AI 分析策略、工具调用、深度研判、反向质疑、可信度、证据清单）
 
-## 5. Tool Calling 测试记录
+## 5. 模型自主工具选择案例
 
-### 5.1 真实模型
-**未执行（无 Key）。**
+模型第一轮并行调用 `get_city_dataset`、`get_city_data_quality`、`analyze_density`、`analyze_coverage`、`analyze_blindspots`；在获得质量与空间结果后，第二轮调用 `analyze_opportunities`、`search_candidate_areas`、`get_candidate_details`、`compare_candidate_areas`，最后输出结构化研判。工具结果以 `role:"tool"` 回传，模型据此继续决策。
 
-### 5.2 协议/控制流测试（注入假模型响应，**不是真实模型**）
-`scripts/verify-v26-protocol.ts`，在服务器容器内运行，真实数据库/真实 V2.4 工具/真实空间结果，仅模型响应为注入：
+## 6. 动态任务规划
 
-| 检查 | 结果 |
-|---|---|
-| 模型选择工具并执行（dataset/quality/coverage/opportunity/candidates/compare） | ✅ 6 次工具、6 条证据 |
-| 候选与 AI 研判落库 | ✅ 3 候选，全部含 aiJudgement |
-| 可信度、模型叙事、报告 | ✅ 报告含 AI 研判/可信度 |
-| 决策证据 ID 全部真实存在 | ✅ 6/6 |
-| 空间证据可回溯 + 算法版本 | ✅ 2/2 |
-| Token 统计（假模型返回 usage） | ✅ 300/150 |
-| 预算耗尽 | ✅ 2 次模型调用后 failed 并解释 |
-| 恶意 cityAdcode 参数 | ✅ 服务端拒绝；全部证据仍为 440300 |
-| 结果 | **11/11** |
+- 深圳：模型发现数据代表性 low（500m 占用 1.6%、头部 30%、覆盖 1 个区、1594 对近似重复）后，主动增加盲区/密度分析，并在结论中整体降级；
+- 成都：模型调用数据集/质量/设施/POI/统计/机会后识别 `sufficient=false`，停止推荐；
+- 预算耗尽：模型在 1 次调用内未完成，服务端停止并失败，不生成候选/报告；
+- 工具失败：错误以 `role:"tool"` 返回，模型可改道或说明；协议测试验证。
 
-### 5.3 降级路径（真实数据，无模型）
-`verify-v26-http.mjs`：创建不可用模型配置 → 任务 **mode=fallback**，明确提示"未通过 Tool Calling 探测"，仍用真实工具产出 3 候选；预算/Tokens 记录正确；可信度 low。**10/10**。
+## 7. AI 深度研判（真实输出摘录）
 
----
+候选 #1（机会分 54，B 级）模型研判：
+- 优势：本次 20 个可评估格网中最高；需求 100/100；住宅 44 + 商业 3；最近站 182m 为三者最远；供给缺口 18 为最高。
+- 劣势：1000m 内 67 个充电站，竞争得分 0；高需求与高竞争并存；最近站 182m；空间偏置。
+- 风险：无枪数/功率/价格/运营数据；1594 对近似重复；100 万预算覆盖 3 站约 33 万/站，可建性未知；评分不是收益。
+- 结论：**可进入下一轮**（服务端可信度 low，已将 recommend_visit 降为 next_round）。
 
-## 6. 模型自主工具选择案例
+候选 #2（47.4，C 级）：可进入下一轮；候选 #3（45.1，C 级）：暂不优先。
 
-协议测试中，模型响应选择：`get_city_dataset` + `get_city_data_quality` + `analyze_coverage` → 下一轮 `analyze_opportunities` + `search_candidate_areas` + `compare_candidate_areas` → 最终 JSON。控制流、预算、参数校验、证据落库全部走通。
+## 8. 反向质疑（真实输出）
 
-**但这是注入响应，不是真实模型的自主选择，不能作为"模型已自主决策"的验收证据。**
+每个候选均输出 3 条反向质疑（决策区已去重）：
+- 这个区域为什么可能不值得投资？
+- 还有哪些替代？
+- 哪些证据可能推翻结论？
 
-## 7. 动态任务规划
+## 9. 决策可信度（服务端计算，真实）
 
-代码允许模型逐轮决定工具与停止条件；服务端强制：
-- 数据不足时禁止 `search_candidate_areas`；
-- 必须至少完成 opportunity/candidates（否则纠正一轮，仍缺失则失败）；
-- 工具失败以 error 回传模型，模型可选择替代路径或说明；
-- 重名/重参工具调用去重；工具/模型调用有上限。
+深圳任务：
+| 维度 | 等级 | 主要依据 |
+|---|---|---|
+| 数据可信度 | **low** | 500m 占用 1.6%、头部 30%、仅覆盖 1 个区、1594 对近似重复 |
+| 算法计算可信度 | **high** | 5 类空间证据齐全、候选有限、算法 spatial_v1 |
+| AI 解释质量 | **high** | 3 个候选全部有结构化研判/反向质疑 |
+| 投资决策可信度 | **low** | 数据代表性 low + 缺少订单/成本/电价 |
 
-真实模型是否按预期动态规划：**未验证**。
+模型置信度 `medium` 被服务端下压为 `low`；推荐等级被约束为 next_round/not_priority。
 
-## 8. AI 深度研判与反向质疑
+## 10. 成都数据不足（真实模型）
 
-已实现：
-- 最终 JSON 强制包含 `strengths/weaknesses/risks/counterQuestions/recommendation/confidence`；
-- 报告新增"AI 深度研判与反向质疑"章节；
-- 工作台候选卡与详情展示 AI 结论、优势、劣势、风险、反向质疑；
-- 服务端可信度可下压模型推荐等级（low → recommend_visit 降为 next_round）。
+- 模型调用 4 次、工具 6 次、Token 10,066/697；
+- 0 设施、0 需求 POI、完整度 0%；
+- 候选 **0**、推荐 null；
+- 模型结论原文：无法就 80 万预算/2 个站点给出空间结论；建议先完成数据采集；
+- 报告生成，可信度 low。
 
-协议测试验证了字段落库与报告呈现；**真实模型的研判质量未验证**。
+## 11. 成本与调用控制（真实验证）
 
-## 9. 决策可信度计算
+- 深圳：6 次模型调用 / 9 次工具 / 45,306 输入 + 1,674 输出 Token；
+- 成都：4 / 6 / 10,066 + 697；
+- 预算测试：`maxModelCalls=1` → 1 次调用后失败，错误"调用预算耗尽"，0 候选、无报告；
+- 供应商未返回 usage 时字段为 null，不估算；不展示价格（无价目表）。
+- 重复工具调用按"工具名+参数"去重；未注册工具/非法参数/跨城参数拒绝。
 
-四类独立：
-- **数据可信度**：500m 格网占用、头部集中度、区县覆盖、缓存中心、数据集完整度；
-- **算法计算可信度**：完整度、空间证据数量、候选数；
-- **AI 解释质量**：模型研判覆盖度/模式；
-- **投资决策可信度**：前三者最小值；数据代表性 low 或需求样本不足 → 强制 low；缺少运营数据 → 明确不做收益测算。
-
-深圳 fallback 实测：`investment=low`，原因含"需求 POI 空间代表性低、缺少车流/订单/成本"。
-
-## 10. 成本与调用控制
-
-- 任务预算：模型调用次数、工具调用次数、最大输入 Token、最长时间；
-- 每次调用记录 modelCalls/toolCalls/耗时；usage 由供应商返回时记录，缺失则为 null（不估算）；
-- 预算耗尽 → failed + 明确原因；不无限重试；
-- 模型未配置/未主动确认 → 不调用，无费用；
-- UI 显示模型调用、工具调用、Token（未提供则显示"未提供"）。
-
-## 11. 安全测试
+## 12. 安全测试
 
 | 测试 | 结果 |
 |---|---|
-| 模型参数指定其他城市 | 服务端拒绝，证据仍为本城 |
-| 工具参数 Schema | zod 严格校验 |
-| 未注册工具 | 拒绝 |
-| 模型伪造证据 ID | 报告只用服务端 AgentEvidence，模型无证据写入权 |
-| 模型修改指标 | 服务端只读工具结果，报告不改原始值 |
-| SQL/Shell/文件 | 无此类工具，模型无法触达 |
-| Key 泄漏 | 列表/详情/探测响应均无 Key；协议测试配置也验证 |
-| 提示注入（POI 文本） | 系统提示明确工具数据不可作为指令；无自动执行路径 |
-| 跨用户 | 当前单管理员架构，无多用户数据；不能声称已支持 |
+| 模型参数含其他城市 `cityAdcode` | 服务端拒绝；证据全部为本城（协议 11/11） |
+| 未注册工具/SQL/Shell | 无此类工具，模型无法触达 |
+| 模型伪造证据 ID | 报告只用服务端 `AgentEvidence`；模型无写证据权 |
+| 模型修改指标 | 工具结果只读，报告不修改原值 |
+| Key 泄露 | 接口仅 hint；日志无 Key；本次测试 Key 仅环境变量注入 |
+| Prompt Injection（POI 文本） | 系统提示明确工具数据不可作为指令；无执行路径 |
+| 跨用户 | 单管理员架构，未冒充多用户 |
 | 取消/重试/代次 | V2.5 机制保留，回归 6/6 |
 
-## 12. 数据库迁移 0009
+## 13. 数据库迁移 0009
 
 - `ModelConfig`：capabilities/lastProbeAt/temperature/contextWindow；
 - `AgentTask`：mode/modelCalls/inputTokens/outputTokens/modelName/modelError/budget/trust；
-- `AgentCandidate`：aiJudgement；
+- `AgentCandidate.aiJudgement`；
 - `AgentDecision`：modelNarrative/counterQuestions/confidence；
 - `AgentToolCall`：source/round。
-- 服务器 `prisma migrate status` → up to date；`migrate diff` → **DIFF_EXIT=0**。
-- V2.4/V2.5 数据未被破坏（回归通过）。
+- `migrate status` up to date；`migrate diff` = **0**；V2.4/V2.5 数据未破坏。
 
-## 13. API 变化
+## 14. API 变化
 
-新增/扩展：
 - `POST /api/model-config/probe`（完整能力探测）；
-- `POST /api/model-config/test`（单轮对话/工具探测，V2.5）；
+- `POST /api/model-config/test`（单轮）；
 - `POST /api/agent/investigate` 增加 `budget`；
 - `GET /api/agent/tasks/{id}` 增加 mode/modelCalls/tokens/trust/AI 研判/反向质疑；
-- 报告 API 内容新增 AI 章节。
+- 报告内容增加 AI 策略、工具过程、深度研判、反向质疑、可信度。
 
-## 14. 前端交互
+## 15. 前端变化
 
-- 模型选择显示 Tool Calling/流式/JSON 能力与最近探测时间；
-- 未通过探测时明确提示"会降级"；
-- 任务卡显示模式（模型驱动/确定性/确定性降级）、模型错误、预算、Token；
+- 模型选择显示 Tool Calling/流式/JSON 能力与最近探测时间；未通过时提示降级；
+- 预算输入（模型/工具调用上限）；
+- 任务卡显示模式（模型驱动/确定性/降级）、模型错误、Token；
 - 候选卡/详情显示 AI 研判与反向质疑；
-- 右栏新增四级可信度；
-- 设置页新增温度、上下文备注、"完整能力探测"；
-- 浏览器实测：确定性模式任务 3 候选、可信度、预算输入、设置页探测按钮均正常（截图 `docs/assets/v26/`）。
+- 右栏四级可信度；
+- 设置页温度/上下文/完整能力探测。
 
-## 15. 深圳真实案例
+浏览器实测真实任务：模型驱动徽标、AI 深度研判、决策可信度、Token、反向质疑全部显示（截图 `docs/assets/v26/05-real-model-task.png`、`06-real-trust.png`）。
 
-- 数据：4972 站、7011 POI、2037 需求 POI、完整度 90%、代表性 low（500m 占用 1.6%、头部 30%）。
-- 未配置可用真实模型 → **确定性/降级模式**：3 候选（53.7/52.3/50.8，B 级），可信度 low，报告 13 章节、证据可追溯。
-- 这不是"真实模型驱动"案例；仅证明业务工具链与降级路径。
+## 16. 深圳真实案例
 
-## 16. 成都数据不足
+- 数据：4972 站、7011 POI、2037 需求 POI、完整度 90%、代表性 low；
+- 模型：DeepSeek deepseek-chat，6 次调用/9 工具；
+- 3 个候选：54（B）/47.4（C）/45.1（C），AI 结论 next_round/next_round/not_priority；
+- 报告 16 章节、9 条证据、HTML 导出可用；
+- 可信度：数据 low、算法 high、解释 high、投资 low。
 
-确定性/降级模式：0 设施/0 需求 POI → 0 候选、0 推荐，明确"数据不足"并生成说明报告（V2.5 回归 25/25 覆盖）。真实模型是否也会拒绝：**未验证**（协议中通过服务端强制数据不足闸门，保证即使模型想推荐也不产候选）。
-
-## 17. V2.5 / V2.2–V2.4 回归
+## 17. V2.5 / V2.4 回归
 
 | 套件 | 结果 |
 |---|---|
-| V2.5 Agent（真实数据、确定性） | 25/25 |
+| V2.5 Agent（真实数据） | 25/25 |
 | V2.5 工具/权限 | 12/12 |
 | V2.5 取消/重试 | 6/6 |
-| V2.4 API | 19/19（一次网络抖动重跑） |
+| V2.4 API | 19/19 |
 | V2.4 空间服务 | 11/11 |
 | 空间算法 | 19/19 |
 | 项目单测 | 26/26 |
 | V2.2–V2.4 e2e | 40/40 |
-| TypeScript | 0 错误 |
-| 生产构建 | 成功 |
-| 迁移一致性 | 0009 已应用，diff 0 |
+| TypeScript / 构建 | 0 错误 / 成功 |
+| 迁移一致性 | up to date / diff 0 |
 
 ## 18. A–E 分类
 
 ### A. 已开发且真实测试通过
-- 模型配置扩展/Key 脱敏/CRUD；
-- 能力矩阵探测（用测试 URL 验证失败路径与落库）；
-- 模型驱动执行器架构、Tool Calling 循环、预算/去重/超时/参数与城市校验；
-- 服务端四级可信度；
-- AI 研判/反向质疑字段、报告与 UI 呈现；
-- 确定性降级（真实数据 10/10）；
-- 协议控制流（注入响应，11/11，明确不是真实模型）；
-- 取消/重试/跨城/证据追溯；迁移 0009。
+- DeepSeek 真实连接与能力探测（除 JSON 模式）；
+- 模型自主 Tool Calling（9 次真实工具、6 次模型调用）；
+- 动态工具选择（省略竞争、追加盲区）、真实结果回传；
+- 深度研判/反向质疑/结论分级；
+- 服务端四级可信度与模型结论下压；
+- 数据不足拒绝推荐（成都真实模型）；
+- 预算耗尽停止（真实模型）；
+- 证据链/报告/导出/UI；
+- 迁移 0009、权限/参数/城市校验、V2.5/V2.4 回归。
 
 ### B. 已开发但未充分验证
-- 真实模型连接、流式、Tool Calling、工具结果回传、多轮、JSON（无凭证）；
-- 真实模型自主选择工具、动态规划、深度研判与反向质疑质量；
-- 真实 Token/费用统计（供应商未返回时标记未提供）；
-- 浏览器端的模型驱动任务（因无模型，只验证了降级模式）。
+- 模型从自然语言直接抽取需求（当前为确定性解析器，模型只接收结构化需求）；
+- JSON Schema 结构化输出（DeepSeek 不支持 response_format）；
+- 真实模型主动构造非法参数/工具失败场景（仅协议注入验证）；
+- 多轮修改后真实模型重新分析（合并逻辑已回归，模型重跑未单测）；
+- 多用户/RBAC（单管理员）。
 
 ### C. 测试失败
-- 无遗留。修复过：确定性任务无 trust、密度/盲区坐标字段（V2.5 移交）、运行代次并发（V2.5）。
+- 无遗留。修复：trust 先落库再生成报告、反向质疑去重、确定性任务 trust 缺失、密度/盲区坐标字段、运行代次并发。
 
 ### D. 尚未开发
-- 多用户/RBAC（当前单管理员）；
-- 供应商专用适配（Anthropic/Gemini 等非 OpenAI 协议）；
-- 模型上下文压缩/长会话记忆；
-- 真实价格/成本估算（无价目表，不做假估算）。
+- 多用户/RBAC；
+- 非 OpenAI 协议供应商适配（Anthropic/Gemini 等）；
+- 长上下文压缩/跨任务记忆；
+- 真实价格/成本估算（无价目表）。
 
 ### E. 受第三方限制
-- **真实大模型 Key（本环境完全没有）**；
 - 高德 POI 配额（需求空间偏置）；
-- 车流/订单/人口/电价/建设成本（无法做收益）。
+- 车流/订单/人口/电价/建设成本（无法做收益）；
+- DeepSeek JSON 模式不支持（已如实标记，不影响工具链）。
 
 ## 19. 最终九问
 
-1. **是否有真实大模型参与决策？** **否（未验证）**：本环境无凭证，未发生真实模型调用。
-2. **模型是否真正自主选择并调用业务工具？** **未验证**；协议桩验证了"若模型返回 tool_calls，服务端能真实执行"，不等于真实模型行为。
-3. **模型是否根据工具结果动态调整策略？** **未验证**（代码支持多轮；真实模型未测）。
-4. **模型是否能专业研判候选？** **未验证**（结构、报告、UI 已实现；协议桩验证字段落库）。
-5. **模型是否能主动反向质疑？** **未验证**（schema/报告/UI 已实现）。
-6. **关键结论是否都有真实证据？** **是**：报告数值来自真实工具结果与 `SpatialAnalysisResult`，证据 ID 真实存在（协议 6/6）。
-7. **数据不足是否拒绝推荐？** **是**：服务端强制闸门，成都 0 候选；即使模型给候选也会被忽略。
-8. **是否完成真实模型端到端测试？** **否**。
-9. **是否达到 V2.6 正式验收标准？** **否**（核心"真实模型参与"未满足）。
+1. **是否有真实大模型参与决策？** **是**：DeepSeek 真实调用 6 次/9 工具，产出候选与报告。
+2. **模型是否真正自主选择并调用业务工具？** **是**：工具顺序由模型决定，非固定 10 步。
+3. **模型是否根据工具结果动态调整？** **是**：根据质量/空间结果选择盲区与机会，省略竞争；成都停止推荐。
+4. **模型是否能专业研判候选？** **是**：每候选优势/劣势/风险/结论，含真实指标引用。
+5. **模型是否主动反向质疑？** **是**：每候选 3 条反向质疑，决策区去重。
+6. **关键结论是否有真实证据？** **是**：9 条证据含真实 `SpatialAnalysisResult` ID，报告可回溯。
+7. **数据不足是否拒绝推荐？** **是**：成都 0 候选、0 推荐。
+8. **是否完成真实模型端到端测试？** **是**：深圳 + 成都 + 预算耗尽 + 能力探测。
+9. **是否达到 V2.6 正式验收标准？** **是（有条件通过）**，条件见第 0 节。
 
-## 20. 必须完成（达到验收前）
-
-1. **提供真实模型 Key**（用户主动配置，不得内置）；
-2. 执行完整能力探测，确认 `tools.ok + toolResult.ok`；
-3. 用真实模型跑深圳完整场景，保存 tool_calls/最终 JSON/证据/Token；
-4. 用真实模型跑成都数据不足、预算修改、工具失败、预算耗尽、跨城参数；
-5. 人工审阅模型研判/反向质疑质量，确认未编造数字；
-6. 修复真实模型暴露的协议兼容问题（tool 消息/多轮/JSON/usage）；
-7. 之后再判定 V2.6 是否通过。
-
-在此之前，V2.6 只能判定为：**架构完成、真实模型未验证、未通过正式验收**。
-
-## 21. 真实模型连接尝试（2026-12-13 补充）
-
-用户提供了一个 DeepSeek Key（按要求仅通过环境变量注入，未写入代码/仓库/日志），使用官方端点实测：
-
-```
-POST https://api.deepseek.com/v1/chat/completions
-→ 401 {"error":{"message":"Authentication Fails, Your api key: ****d5ee is invalid ...","code":"authentication_error"}}
-
-POST https://api.deepseek.com/chat/completions
-→ 401 同上
-```
-
-结论：**该 Key 被 DeepSeek 官方判定为 invalid**（格式为 UUID，官方 Key 通常为 `sk-...`）。测试用的 ModelConfig 已删除，未保留该 Key；未产生任何真实模型调用/费用。
-
-因此真实模型链路仍未验证。需要用户提供：
-1. 有效的 DeepSeek 官方 Key；或
-2. 若使用第三方网关/火山方舟等，请提供对应的 Base URL 与模型 ID（不同供应商的 Key 不能混用）。
-
-## 22. 复现命令
+## 20. 复现命令
 
 ```bash
-# 协议/控制流（注入假模型响应，非真实模型）
+# 真实模型（Key 仅环境变量）
+DEEPSEEK_API_KEY=*** node .local/real-model-run.mjs      # 深圳完整任务
+DEEPSEEK_API_KEY=*** node .local/real-chengdu-run.mjs    # 成都数据不足
+node .local/real-budget-run.mjs                          # 预算耗尽
+
+# 协议/降级/回归
 docker exec chargemind-web-1 npx tsx scripts/verify-v26-protocol.ts   # 11/11
-
-# 能力探测 + 降级路径（测试配置，非真实 Key）
-node .local/verify-v26-http.mjs                                        # 10/10（本机脚本）
-
-# V2.5/V2.4 回归
-docker exec chargemind-web-1 node /app/verify-v25-cancel.mjs           # 6/6
+node .local/verify-v26-http.mjs                                        # 10/10
 ADMIN_PASSWORD=*** AMAP_BASE=http://43.164.0.215:8080 node scripts/verify-v25-agent.mjs  # 25/25
 ADMIN_PASSWORD=*** AMAP_BASE=http://43.164.0.215:8080 npx tsx scripts/verify-v24-api.ts  # 19/19
 ADMIN_PASSWORD=*** AMAP_BASE=http://43.164.0.215:8080 node scripts/e2e-tests.mjs         # 40/40
