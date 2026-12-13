@@ -220,7 +220,13 @@ export function buildRequirement(
   }
 
   const finalized = finalizeRequirement(req);
-  finalized.missing = [...new Set([...finalized.missing, ...ai.missingInformation])].slice(0, 12);
+  // 去重：模型可能用英文/不同措辞重复“预算/数量”；已由服务端 finalize 生成的条目不重复展示
+  const aiMissing = ai.missingInformation.filter((m) => {
+    if (/预算|budget/i.test(m) && finalized.missing.includes("预算")) return false;
+    if (/候选数量|targetCount/i.test(m) && finalized.missing.includes("候选区域数量")) return false;
+    return true;
+  });
+  finalized.missing = [...new Set([...finalized.missing, ...aiMissing])].slice(0, 12);
   finalized.questions = [...new Set([...finalized.questions, ...ai.clarificationQuestions])].slice(0, 12);
   return finalized;
 }
