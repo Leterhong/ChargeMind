@@ -139,9 +139,9 @@ Phase 2 主要提交（本地 `main`）：
 | `ceb0837` | 确认传 investigationId/rawInput、报告行锁、AI 结果布局 |
 | `81765fa` | AI 取消、首次不自动滚动、UI 变更记录 |
 | `6c08e72` | 版本徽标、重复提交保护 |
-| `待提交` | Phase 2 验收文档与截图 |
+| `75346af` | Phase 2 验收文档与截图 |
 
-> 远程推送：本会话期间 GitHub 多次 `Connection was reset`；若仍未推送，最新提交只在本地，需网络恢复后 `git push origin main`。线上部署使用本地 `git archive`，已包含代码。
+> 远程推送：已成功推送 `origin/main`（`75346af`）；线上部署使用同一提交的 `git archive`。
 
 ## 2. 修改文件清单
 
