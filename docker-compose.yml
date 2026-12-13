@@ -59,7 +59,7 @@ services:
       args:
         NEXT_PUBLIC_AMAP_JSAPI_KEY: ${NEXT_PUBLIC_AMAP_JSAPI_KEY:-}
         NEXT_PUBLIC_AMAP_SECURITY_CODE: ${NEXT_PUBLIC_AMAP_SECURITY_CODE:-}
-    command: npx tsx scripts/collection-worker.ts
+    entrypoint: ["sh", "-c", "npx tsx scripts/collection-worker.ts"]
     restart: unless-stopped
     depends_on:
       db:
