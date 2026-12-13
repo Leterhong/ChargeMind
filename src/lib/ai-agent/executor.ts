@@ -17,6 +17,7 @@ import { parseRequirement, normalizeConfirmedRequirement, finalizeRequirement } 
 import { chatWithUserModel } from "@/services/model-client";
 import { capabilitiesAllowTools } from "@/lib/ai-agent/capabilities";
 import { runModelDrivenTask, ModelFallbackError } from "@/lib/ai-agent/model-runner";
+import { computeTrust } from "@/lib/ai-agent/trust";
 
 const TOOL_TIMEOUT_MS = 25000;
 const TASK_TIMEOUT_MS = 180000;
@@ -243,6 +244,16 @@ export async function runAgentTask(taskId: string): Promise<void> {
             },
           });
           const report = await createAgentReport(taskId);
+          const trust = computeTrust({
+            quality: ctx.artifacts.quality ?? null,
+            datasetCompleteness: ctx.artifacts.dataset?.completeness ?? 0,
+            datasetUpdatedAt: ctx.artifacts.dataset?.lastCollectedAt ?? null,
+            evidenceCount: evidenceIds.length,
+            spatialEvidenceCount: Math.max(0, evidenceIds.length - 2),
+            candidateCount: 0,
+            modelJudgementComplete: false,
+            mode: task.modelConfigId ? "fallback" : "deterministic",
+          });
           const summary = `数据不足，未生成推荐。${decision.rationale} 报告已生成：${report.title}`;
           await prisma.agentTask.update({
             where: { id: taskId },
@@ -254,6 +265,7 @@ export async function runAgentTask(taskId: string): Promise<void> {
               summary,
               reportId: report.id,
               toolCallCount: toolCalls,
+              trust: trust as unknown as object,
             },
           });
           await prisma.chatMessage.create({
@@ -451,6 +463,16 @@ export async function runAgentTask(taskId: string): Promise<void> {
     }
 
     if (await isRunSuperseded(taskId, runStartedAt)) return;
+    const trust = computeTrust({
+      quality: ctx.artifacts.quality ?? null,
+      datasetCompleteness: ctx.artifacts.dataset?.completeness ?? 0,
+      datasetUpdatedAt: ctx.artifacts.dataset?.lastCollectedAt ?? null,
+      evidenceCount: evidenceIds.length,
+      spatialEvidenceCount: Math.max(0, evidenceIds.length - 2),
+      candidateCount: candidates.length,
+      modelJudgementComplete: false,
+      mode: task.modelConfigId ? "fallback" : "deterministic",
+    });
     await prisma.agentTask.update({
       where: { id: taskId },
       data: {
@@ -461,6 +483,7 @@ export async function runAgentTask(taskId: string): Promise<void> {
         plan: plan as unknown as object,
         toolCallCount: toolCalls,
         reportId: report?.reportId ?? null,
+        trust: trust as unknown as object,
       },
     });
     if (task.conversationId) {
