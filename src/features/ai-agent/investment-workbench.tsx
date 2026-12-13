@@ -164,7 +164,7 @@ export function InvestmentWorkbench({
   const [task, setTask] = useState<AgentTaskDetailDto | null>(null);
   const [selectedRank, setSelectedRank] = useState<number | null>(null);
   const [modelId, setModelId] = useState<string>("");
-  const [maxModelCalls, setMaxModelCalls] = useState(6);
+  const [maxModelCalls, setMaxModelCalls] = useState(10);
   const [maxToolCalls, setMaxToolCalls] = useState(16);
   const [error, setError] = useState<string | null>(null);
   const [reportPreview, setReportPreview] = useState<{ title: string; sections: Array<{ heading: string; body: string }> } | null>(null);
@@ -359,6 +359,8 @@ export function InvestmentWorkbench({
         confirmed: true,
         requirement,
         modelConfigId: modelId || undefined,
+        investigationId,
+        rawInput: input.trim() || "用户确认的选址需求",
       });
       if (!res.taskId) {
         setStarting(false);
@@ -373,7 +375,7 @@ export function InvestmentWorkbench({
       setError(msg);
       setStarting(false);
     }
-  }, [input, modelId, pollTask, requirement, starting]);
+  }, [input, investigationId, modelId, pollTask, requirement, starting]);
 
   const cancel = useCallback(async () => {
     if (!task) return;
@@ -549,7 +551,7 @@ export function InvestmentWorkbench({
             <div className="grid grid-cols-2 gap-2 text-[11px]">
               <label className="space-y-1">
                 <span className="text-ink-muted">最大模型调用</span>
-                <Input type="number" min={1} max={12} value={maxModelCalls} onChange={(e) => setMaxModelCalls(Math.max(1, Math.min(12, Number(e.target.value) || 1)))} className="h-7" />
+                <Input type="number" min={1} max={15} value={maxModelCalls} onChange={(e) => setMaxModelCalls(Math.max(1, Math.min(15, Number(e.target.value) || 1)))} className="h-7" />
               </label>
               <label className="space-y-1">
                 <span className="text-ink-muted">最大工具调用</span>
@@ -717,7 +719,7 @@ export function InvestmentWorkbench({
               <CardDescription>{aiResult.summary}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2 2xl:grid-cols-3">
                 {Object.entries(aiResult.extractedFields).map(([key, f]) => (
                   <div key={key} className="rounded-md bg-slate-50 p-2">
                     <div className="flex items-center justify-between gap-1 text-[11px] text-ink-muted">

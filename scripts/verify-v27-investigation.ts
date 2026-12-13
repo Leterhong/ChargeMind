@@ -143,6 +143,12 @@ async function main() {
     ck("重新生成报告保留旧报告且 supersedes 正确", rep2.version === 2 && rep2.supersedesId === r1.id && (await prisma.report.count({ where: { taskId: task.id } })) === 2, `v=${rep2.version} supersedes=${rep2.supersedesId}`);
     ck("AgentTask.reportId 指向最新报告", (await prisma.agentTask.findUniqueOrThrow({ where: { id: task.id } })).reportId === r2.id);
 
+    // 并发重新生成报告：行锁串行分配 version，不触发唯一键冲突
+    const concurrentReports = await Promise.all([createAgentReport(task.id), createAgentReport(task.id)]);
+    reportIds.push(...concurrentReports.map((r) => r.id));
+    const versions = (await prisma.report.findMany({ where: { taskId: task.id }, select: { version: true } })).map((r) => r.version).sort((a, b) => a - b);
+    ck("并发报告版本唯一", new Set(versions).size === versions.length && versions.length === 4, JSON.stringify(versions));
+
     // 历史未关联报告
     const legacy = await prisma.report.create({ data: { title: "legacy-test", cityKey: city, content: { sections: [] } as unknown as object, status: "legacy" } });
     reportIds.push(legacy.id);

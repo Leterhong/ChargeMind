@@ -293,6 +293,8 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
   const title = `AI 选址决策报告 · ${req.cityName} · ${new Date().toISOString().slice(0, 10)}`;
   // V2.7：同一任务的报告保留历史版本，supersedesId 指向上一份；不覆盖/删除旧报告
   const report = await prisma.$transaction(async (tx) => {
+    // 行锁：同一任务并发生成报告时串行分配 version，避免 (taskId,version) 唯一键冲突
+    await tx.$queryRaw`SELECT id FROM "AgentTask" WHERE id = ${taskId} FOR UPDATE`;
     const previous = await tx.report.findFirst({ where: { taskId }, orderBy: { version: "desc" }, select: { id: true, version: true } });
     const created = await tx.report.create({
       data: {
