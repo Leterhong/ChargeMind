@@ -69,6 +69,9 @@ async function main() {
   ck("质量与重复服务可独立调用", dq.cityAdcode === city && typeof dd.nearCoordinatePairs === "number", `dup=${dd.nearCoordinatePairs}`);
   const missing = await parseRequirement("帮我在深圳找充电站", city);
   ck("缺预算/数量 → 追问", missing.requirement.missing.includes("预算") && missing.requirement.questions.length > 0, JSON.stringify(missing.requirement.missing));
+
+  console.log(`\n== 工具检查：通过 ${pass}，失败 ${fail} ==`);
+  if (fail > 0) process.exitCode = 1;
 }
 
 void main()

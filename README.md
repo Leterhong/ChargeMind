@@ -2,9 +2,15 @@
 
 全国城市级新能源基础设施智能选址与空间决策平台。
 
-**V2.4 定位**：在 V2.3 全国城市体系之上，建成**统一空间智能分析引擎**——
-坐标/距离/覆盖/密度/竞争/盲区/投资机会一套算法与口径，支持缓存、异步任务、导出，
-并在竞品分析页形成空间分析工作台。
+**V2.5 定位**：在 V2.4 空间引擎之上建成 **AI 智能选址与投资决策智能体**——
+自然语言理解投资需求、结构化确认、多步骤任务规划、真实调用 V2.4 五类空间分析、筛选并比较候选区域、
+生成可追溯到分析结果 ID 的决策报告；模型只做理解/解读，工具执行与权限校验全部在服务端。
+
+- AI 智能体：`src/lib/ai-agent/`（需求/规划/工具/执行/证据/报告），14 个受控工具，任务可取消/重试/恢复
+- 数据质量：需求 POI 空间代表性、重复设施识别（只标记不删除）、数据不足时拒绝推荐
+- 模型：用户自配置（无默认供应商/Key），AES-256-GCM 加密、超时/Token/工具能力探测；未配置时智能体仍可用确定性规划完成真实分析
+
+**V2.4 定位**：统一空间智能分析引擎（覆盖/密度/竞争/盲区/机会），支持缓存、异步任务、导出与工作台。
 
 技术栈：Next.js 15 App Router · React 19 · TypeScript Strict · Tailwind CSS · Radix UI · Zustand · Prisma · PostgreSQL 16 · ECharts · 高德 JSAPI 2.0 + Web 服务 API。
 
@@ -99,6 +105,8 @@ npm run verify:migration                             # 迁移统计与异常清�
 npm run verify:collect                               # 真实采集（消耗高德配额）
 npm run test:spatial                                 # 空间引擎算法（19/19，纯函数）
 npm run verify:spatial-engine                        # 空间引擎服务层（11/11，真实查库）
+npm run verify:agent                                 # AI 智能体（25/25，真实工具调用）
+npm run verify:agent-tools                           # 智能体工具/权限/参数（12/12）
 ADMIN_PASSWORD=*** AMAP_BASE=http://127.0.0.1:3000 npm run verify:spatial-api  # 空间分析 API（17/17）
 ADMIN_PASSWORD=*** AMAP_BASE=http://127.0.0.1:3000 npm run test:e2e   # 端到端（40/40）
 ```
@@ -118,7 +126,7 @@ ADMIN_PASSWORD=*** AMAP_BASE=http://127.0.0.1:3000 npm run test:e2e   # 端到�
 | `/business-analysis` | 商圈分析 | 需求锚点结构与 1km 供给快照 |
 | `/competitor-analysis` | 竞争分析 | 候选×竞品距离矩阵（**仅本城**）+ **空间分析工作台**（覆盖/密度/盲区/机会/竞争、地图色阶格网、任务与导出） |
 | `/scenario-simulation` | 情景模拟 | 方案A/B/C/D 四套权重策略 × 候选矩阵、假设调整、**敏感性分析** |
-| `/ai-agent` | AI 助手 | 11 步真实工具链 + 可选 AI 解读（用户配置模型） |
+| `/ai-agent` | AI 智能体 | 投资需求理解与确认 → 10 步真实工具链（V2.4 五类分析）→ 候选比较 → 可追溯报告；含任务/证据/地图联动 |
 | `/decision-reports` | 决策报告 | 证据链驱动的结构化报告，可导出 HTML / 打印 PDF |
 | `/settings` | 设置 | 模型配置、**高德 JSAPI 运行时配置**、调用日志、健康与合规 |
 
@@ -193,7 +201,9 @@ docs/             # 交付文档（见下）
 
 | 文档 | 内容 |
 |---|---|
-| [docs/v24-final-acceptance.md](docs/v24-final-acceptance.md) | **V2.4 最终独立验收报告**（8 项任务、13 项重点验证、需求 POI 审计、迁移检查、A–E 分类与结论） |
+| [docs/v25-final-acceptance.md](docs/v25-final-acceptance.md) | **V2.5 最终验收报告**（智能体架构/工具/演示/安全/回归/A–E 分类与结论） |
+| [docs/v25-audit.md](docs/v25-audit.md) | **V2.5 开发前审计**（现有 AI 能力、复用清单、V2.4 遗留、数据限制） |
+| [docs/v24-final-acceptance.md](docs/v24-final-acceptance.md) | V2.4 最终独立验收报告（8 项任务、13 项重点验证、需求 POI 审计、迁移检查） |
 | [docs/v24-acceptance-report.md](docs/v24-acceptance-report.md) | V2.4 验收报告（功能/文件/数据库/API/算法/公式/测试/未完成/限制/风险/V2.5 建议） |
 | [docs/v24-audit.md](docs/v24-audit.md) | **V2.4 开发审计**（已有能力、重复算法、数据与性能约束、修改清单） |
 | [docs/v24-spatial-engine.md](docs/v24-spatial-engine.md) | **空间引擎算法与接口**（坐标/覆盖/密度/竞争/盲区/机会公式、缓存与任务、API） |

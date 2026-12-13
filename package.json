@@ -21,6 +21,9 @@
     "verify:spatial-engine": "tsx scripts/verify-v24-engine.ts",
     "verify:spatial-api": "tsx scripts/verify-v24-api.ts",
     "test:spatial": "tsx scripts/spatial-engine-tests.ts",
+    "verify:agent": "node scripts/verify-v25-agent.mjs",
+    "verify:agent-cancel": "node scripts/verify-v25-cancel.mjs",
+    "verify:agent-tools": "tsx scripts/verify-v25-tools.ts",
     "test:unit": "tsx scripts/unit-tests.ts",
     "test:e2e": "node scripts/e2e-tests.mjs",
     "db:studio": "prisma studio"
