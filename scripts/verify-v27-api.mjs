@@ -76,7 +76,7 @@ ck("调查详情含版本报告", detail.json?.data?.versions?.some((v) => v.rep
 const revPage = await req(`/api/agent/investigations/${invId}/revisions?limit=2&offset=0`);
 ck("版本列表分页", revPage.status === 200 && revPage.json?.data?.total === 4 && revPage.json?.data?.items?.length === 2, JSON.stringify({ total: revPage.json?.data?.total, items: revPage.json?.data?.items?.length }));
 
-const bad = await req("/api/agent/investigate", { method: "POST", body: { message: "x", confirmed: true, requirement: v2Req, investigationId: "not-exist", rawInput: "x" } });
+const bad = await req("/api/agent/investigate", { method: "POST", body: { message: "非法调查测试", confirmed: true, requirement: v2Req, investigationId: "not-exist", rawInput: "非法调查测试" } });
 ck("非法调查 → 404", bad.status === 404, `status=${bad.status}`);
 
 await req("/api/city/switch", { method: "POST", body: { cityKey: "510100" } });
