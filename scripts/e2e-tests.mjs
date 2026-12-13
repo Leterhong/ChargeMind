@@ -300,6 +300,21 @@ async function main() {
     return `候选 ${c.json.data.length} 个`;
   });
 
+  await check("受限地区（台湾 710400）不可作为分析城市 → 422", async () => {
+    const r = await req("/api/city/switch", { method: "POST", body: { cityKey: "710400" } });
+    must(r.status === 422, `status=${r.status}（应 422）`);
+    must((r.json?.error?.message || "").includes("受限"), `错误信息未说明受限：${r.json?.error?.message}`);
+    return "710400 被拒绝且说明原因";
+  });
+
+  await check("采集任务拒绝跨城/受限区县（不消耗配额）", async () => {
+    const cross = await req("/api/collect/tasks", { method: "POST", body: { cityAdcode: "440300", districtAdcode: "510104", categories: ["charging_station"] } });
+    must(cross.status === 422, `跨城区县 status=${cross.status}（应 422）`);
+    const limited = await req("/api/collect/tasks", { method: "POST", body: { cityAdcode: "710400", categories: ["charging_station"] } });
+    must(limited.status === 422, `受限城市 status=${limited.status}（应 422）`);
+    return "跨城区县与受限城市均被 422 拒绝";
+  });
+
   console.log("\n[8] 决策报告（含城市绑定）");
   let reportId = null;
   if (scoreOk) {
@@ -343,7 +358,9 @@ async function main() {
     must(r.text.includes("全国城市数据中心"), "缺少页面标题");
     must(r.text.includes("深圳市"), "缺少深圳市行");
     must(r.text.includes("行政区划代码") || r.text.includes("adcode"), "缺少行政区划代码列");
-    return "概览与城市列表已渲染";
+    must(r.text.includes("共 369 个城市"), "可分析城市数不是 369（港澳台应被排除）");
+    must(!r.text.includes("台北市"), "受限地区（台北市）不应出现在可分析城市列表");
+    return "概览 369 城、深圳行已渲染、无港澳台";
   });
 
   await check("切到成都后页面显示成都，且 SSR 中无深圳候选残留", async () => {

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
+import { Errors } from "@/lib/errors";
 import { aroundByCategory, type RawPoi } from "@/services/amap-poi";
 import { getBoundary, getRegion } from "@/services/region";
 import { resolveCity } from "@/lib/city";
@@ -123,7 +124,7 @@ export interface CreateTaskInput {
 export function resolveCategories(keys: string[]): string[] {
   const valid = new Set(POI_CATEGORIES.map((c) => c.key));
   const out = [...new Set(keys)].filter((k) => valid.has(k));
-  if (out.length === 0) throw new Error("未指定任何合法 POI 类别");
+  if (out.length === 0) throw Errors.invalid("未指定任何合法 POI 类别");
   return out;
 }
 
@@ -134,11 +135,12 @@ export async function createTask(input: CreateTaskInput) {
   // 否则会出现"按 A 城的区县网格采集、却把 POI 标成 B 城"的跨城数据污染
   // （任务书明确禁止"把一个城市的数据复制给另一个城市"）。
   const city = await resolveCity(input.cityAdcode);
-  if (!city) throw new Error(`城市 ${input.cityAdcode} 不存在或未启用`);
+  if (!city) throw Errors.invalid(`城市 ${input.cityAdcode} 不存在或未启用`);
+  if (city.dataConfidence !== "full") throw Errors.invalid(`${city.name} 数据受限，不允许发起采集任务`);
   if (input.districtAdcode) {
     const districtCity = await resolveCity(input.districtAdcode);
     if (!districtCity || districtCity.adcode !== city.adcode) {
-      throw new Error(`区县 ${input.districtAdcode} 不属于城市 ${city.adcode}（${city.name}）`);
+      throw Errors.invalid(`区县 ${input.districtAdcode} 不属于城市 ${city.adcode}（${city.name}）`);
     }
   }
 

@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
+import { isLimitedAdcode } from "@/lib/city";
 import { fetchBoundary, fetchNationalTree, type DistrictNode } from "@/services/amap-district";
 
 /**
@@ -274,11 +275,12 @@ export async function listSelectableCities(provinceAdcode: string) {
       : [];
   }
   const rows = await prisma.administrativeRegion.findMany({
-    where: { parentAdcode: provinceAdcode, level: "city", enabled: true },
+    where: { parentAdcode: provinceAdcode, level: "city", enabled: true, dataConfidence: "full" },
     orderBy: { adcode: "asc" },
     select: { adcode: true, name: true, shortName: true, centerLng: true, centerLat: true },
   });
-  return rows.map((r) => ({ ...r, level: "city" as const, isMunicipality: false }));
+  // 港澳台（71/81/82 前缀）整片受限：即便下级行的 dataConfidence 仍是 full，也不作为可选城市
+  return rows.filter((r) => !isLimitedAdcode(r.adcode)).map((r) => ({ ...r, level: "city" as const, isMunicipality: false }));
 }
 
 export async function listByLevel(level: string) {
@@ -353,8 +355,10 @@ export async function searchRegions(q: string, opts?: { limit?: number; levels?:
 
   return rows
     .filter((r) => {
+      // 港澳台整片受限：不进入选择器搜索结果（浏览区划走 /cities 详情页）
+      if (isLimitedAdcode(r.adcode)) return false;
       // "北京城区/重庆城区/重庆郊县"这类拆分单元不作为可选城市
-      if (r.level !== "city") return true;
+      if (r.level !== "city") return r.dataConfidence === "full";
       return !(r.parentAdcode && MUNICIPALITY_SET.has(r.parentAdcode));
     })
     .map((r) => {

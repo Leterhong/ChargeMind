@@ -9,7 +9,7 @@
  */
 import { prisma } from "@/lib/prisma";
 import { resolveCity, cityFromCoords, normalizeCityKey, MUNICIPALITY_ADCODES } from "@/lib/city";
-import { ancestorChain, listChildren, searchRegions, ensureBoundary, getBoundary } from "@/services/region";
+import { ancestorChain, listChildren, listSelectableCities, searchRegions, ensureBoundary, getBoundary } from "@/services/region";
 
 let passed = 0;
 let failed = 0;
@@ -106,6 +106,14 @@ async function main() {
     assert(c === null, `不应解析为城市，实际 ${c?.adcode}`);
   });
 
+  await check("台湾城市继承受限状态（710400 台中市 → partial，不可分析）", async () => {
+    const c = await resolveCity("710400");
+    assert(c !== null, "710400 应能解析（用于浏览区划）");
+    assert(c!.dataConfidence === "partial", `dataConfidence=${c!.dataConfidence}（应为 partial）`);
+    assert(Boolean(c!.unsupportedReason), "缺少受限原因");
+    return `${c!.name} → ${c!.dataConfidence}`;
+  });
+
   await check("不存在的 adcode 返回 null（不猜）", async () => {
     assert((await resolveCity("519999")) === null, "519999 不应存在");
     assert((await resolveCity("abcdef")) === null, "非法格式应返回 null");
@@ -150,6 +158,14 @@ async function main() {
     const rows = await searchRegions("4403", { levels: ["city", "district"], limit: 50 });
     assert(rows.some((r) => r.adcode === "440300"), `结果 ${rows.map((r) => r.adcode).join(",")}`);
     return `${rows.length} 条`;
+  });
+
+  await check("搜索不返回受限地区（「台北」无结果；台湾省下无可选城市）", async () => {
+    const rows = await searchRegions("台北");
+    assert(rows.length === 0, `不应返回受限城市：${rows.map((r) => `${r.name}(${r.adcode})`).join(",")}`);
+    const twCities = await listSelectableCities("710000");
+    assert(twCities.length === 0, `台湾省下不应有可选城市，实际 ${twCities.length}`);
+    return "受限地区已从选择器数据源排除";
   });
 
   await check("省级级联：广东省下 21 个地级市", async () => {

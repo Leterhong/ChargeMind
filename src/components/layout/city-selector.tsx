@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { MapPin, Search, Star, X, ChevronLeft, Loader2, AlertTriangle, Check } from "lucide-react";
 import { api, ApiClientError } from "@/lib/api-client";
@@ -43,20 +43,37 @@ const RECENT_KEY = "cm_recent_cities";
 const FAV_KEY = "cm_fav_cities";
 const MAX_RECENT = 6;
 
-function readCodes(key: string): string[] {
+/** 最近使用/收藏条目：必须同时存名称，否则重开后只能显示 adcode（V2.3 验收发现） */
+export interface CityEntry {
+  code: string;
+  name: string;
+}
+
+/** 兼容旧版仅存 code 的数组；无名称时暂以 code 兜底，下一次切换会写入名称 */
+function readEntries(key: string): CityEntry[] {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return [];
     const arr = JSON.parse(raw) as unknown;
-    return Array.isArray(arr) ? arr.filter((x): x is string => typeof x === "string" && /^\d{6}$/.test(x)) : [];
+    if (!Array.isArray(arr)) return [];
+    const out: CityEntry[] = [];
+    for (const x of arr) {
+      if (typeof x === "string" && /^\d{6}$/.test(x)) out.push({ code: x, name: x });
+      else if (x && typeof x === "object") {
+        const code = (x as { code?: unknown }).code;
+        const name = (x as { name?: unknown }).name;
+        if (typeof code === "string" && /^\d{6}$/.test(code)) out.push({ code, name: typeof name === "string" && name ? name : code });
+      }
+    }
+    return out;
   } catch {
     return [];
   }
 }
 
-function writeCodes(key: string, codes: string[]) {
+function writeEntries(key: string, entries: CityEntry[], max = MAX_RECENT) {
   try {
-    localStorage.setItem(key, JSON.stringify(codes.slice(0, MAX_RECENT)));
+    localStorage.setItem(key, JSON.stringify(entries.slice(0, max)));
   } catch {
     // localStorage 不可用（隐私模式）时静默降级，不影响切城
   }
@@ -79,8 +96,8 @@ export function CitySelector({ currentAdcode, currentName, provinceName, dataCon
   const [districts, setDistricts] = useState<RegionItem[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [recent, setRecent] = useState<string[]>([]);
-  const [favs, setFavs] = useState<string[]>([]);
+  const [recent, setRecent] = useState<CityEntry[]>([]);
+  const [favs, setFavs] = useState<CityEntry[]>([]);
   const boxRef = useRef<HTMLDivElement>(null);
   const searchSeq = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -88,8 +105,8 @@ export function CitySelector({ currentAdcode, currentName, provinceName, dataCon
   // 打开时载入省份、最近、收藏（按需，不预加载全量）
   useEffect(() => {
     if (!open) return;
-    setRecent(readCodes(RECENT_KEY));
-    setFavs(readCodes(FAV_KEY));
+    setRecent(readEntries(RECENT_KEY));
+    setFavs(readEntries(FAV_KEY));
     if (provinces) return;
     setLoadError(null);
     api
@@ -192,8 +209,9 @@ export function CitySelector({ currentAdcode, currentName, provinceName, dataCon
       await api.post<{ cityKey: string; cityName: string; hasData: boolean; poiCount: number }>("/api/city/switch", {
         cityKey: adcode,
       });
-      const next = [adcode, ...readCodes(RECENT_KEY).filter((x) => x !== adcode)];
-      writeCodes(RECENT_KEY, next);
+      const entry: CityEntry = { code: adcode, name };
+      const next = [entry, ...readEntries(RECENT_KEY).filter((x) => x.code !== adcode)];
+      writeEntries(RECENT_KEY, next);
       setRecent(next);
       setMsg(`已切换到${name}`);
       setOpen(false);
@@ -205,16 +223,14 @@ export function CitySelector({ currentAdcode, currentName, provinceName, dataCon
     }
   }
 
-  function toggleFav(adcode: string) {
-    const next = favs.includes(adcode) ? favs.filter((x) => x !== adcode) : [adcode, ...favs];
-    writeCodes(FAV_KEY, next);
+  function toggleFav(entry: CityEntry) {
+    const exists = favs.some((x) => x.code === entry.code);
+    const next = exists ? favs.filter((x) => x.code !== entry.code) : [entry, ...favs];
+    writeEntries(FAV_KEY, next, 12);
     setFavs(next);
   }
 
-  const favItems = useMemo(() => {
-    const all = [...(provinces ?? []), ...(cities ?? []), ...(results ?? [])];
-    return favs.map((code) => all.find((x) => x.adcode === code)).filter((x): x is RegionItem => Boolean(x));
-  }, [favs, provinces, cities, results]);
+  const isFav = (adcode: string) => favs.some((x) => x.code === adcode);
 
   const currentProvinceLabel = provinceName && provinceName !== currentName ? provinceName : "直辖市";
 
@@ -271,9 +287,9 @@ export function CitySelector({ currentAdcode, currentName, provinceName, dataCon
                   key={item.adcode}
                   item={item}
                   active={item.adcode === currentAdcode}
-                  fav={favs.includes(item.adcode)}
+                  fav={isFav(item.adcode)}
                   onPick={() => void switchTo(item.adcode, item.name)}
-                  onFav={() => toggleFav(item.adcode)}
+                  onFav={() => toggleFav({ code: item.adcode, name: item.name })}
                 />
               ))}
             </div>
@@ -303,24 +319,28 @@ export function CitySelector({ currentAdcode, currentName, provinceName, dataCon
                 <>
                   {recent.length > 0 && (
                     <Section title="最近使用">
-                      {recent.map((code) => (
-                        <Chip key={code} label={code === currentAdcode ? currentName : code} onClick={() => void switchTo(code, code === currentAdcode ? currentName : code)} />
+                      {recent.map((entry) => (
+                        <Chip
+                          key={entry.code}
+                          label={entry.name}
+                          onClick={() => void switchTo(entry.code, entry.code === currentAdcode ? currentName : entry.name)}
+                        />
                       ))}
                     </Section>
                   )}
-                  {favItems.length > 0 && (
+                  {favs.length > 0 && (
                     <Section title="收藏">
-                      {favItems.map((item) => (
-                        <Chip key={item.adcode} label={item.name} onClick={() => void switchTo(item.adcode, item.name)} />
+                      {favs.map((entry) => (
+                        <Chip key={entry.code} label={entry.name} onClick={() => void switchTo(entry.code, entry.name)} />
                       ))}
                     </Section>
                   )}
                 </>
               )}
 
-              {/* 省 → 市 → 区县 */}
+              {/* 省 → 市 → 区县（省级只做导航，不提供收藏：收藏一个省无法切换成"城市"） */}
               {!province &&
-                (provinces ? provinces.map((p) => <Row key={p.adcode} item={p} active={false} fav={favs.includes(p.adcode)} onPick={() => void loadCities(p)} onFav={() => toggleFav(p.adcode)} />) : <div className="px-2 py-3 text-[12px] text-ink-muted">省份列表加载中…</div>)}
+                (provinces ? provinces.map((p) => <Row key={p.adcode} item={p} active={false} fav={false} onPick={() => void loadCities(p)} />) : <div className="px-2 py-3 text-[12px] text-ink-muted">省份列表加载中…</div>)}
 
               {province && !city && (
                 <>
@@ -332,10 +352,10 @@ export function CitySelector({ currentAdcode, currentName, provinceName, dataCon
                       key={c.adcode}
                       item={c}
                       active={c.adcode === currentAdcode}
-                      fav={favs.includes(c.adcode)}
+                      fav={isFav(c.adcode)}
                       onPick={() => void switchTo(c.adcode, c.name)}
                       onMore={() => void loadDistricts(c)}
-                      onFav={() => toggleFav(c.adcode)}
+                      onFav={() => toggleFav({ code: c.adcode, name: c.name })}
                     />
                   ))}
                 </>
@@ -410,7 +430,7 @@ function Row({
   fav: boolean;
   onPick: () => void;
   onMore?: () => void;
-  onFav: () => void;
+  onFav?: () => void;
 }) {
   const limited = item.dataConfidence === "partial";
   return (
@@ -432,9 +452,11 @@ function Row({
           区县
         </button>
       )}
-      <button type="button" onClick={onFav} aria-label={fav ? "取消收藏" : "收藏"} className={cn("shrink-0", fav ? "text-amber-500" : "text-ink-muted opacity-40 group-hover:opacity-100")}>
-        <Star size={13} fill={fav ? "currentColor" : "none"} />
-      </button>
+      {onFav && (
+        <button type="button" onClick={onFav} aria-label={fav ? "取消收藏" : "收藏"} className={cn("shrink-0", fav ? "text-amber-500" : "text-ink-muted opacity-40 group-hover:opacity-100")}>
+          <Star size={13} fill={fav ? "currentColor" : "none"} />
+        </button>
+      )}
     </div>
   );
 }

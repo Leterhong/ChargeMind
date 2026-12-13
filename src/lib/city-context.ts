@@ -52,6 +52,14 @@ export async function getCurrentCityResolution(): Promise<CityResolution> {
       fallbackReason: `当前城市（${raw}）不存在或已失效，已回退到默认城市，请重新选择`,
     };
   }
+  // 港澳台等数据受限地区不作为分析城市（可浏览区划，但当前城市必须是完整数据城市）
+  if (city.dataConfidence !== "full") {
+    return {
+      adcode: DEFAULT_CITY_ADCODE,
+      fromCookie: false,
+      fallbackReason: `当前城市（${city.name}）数据受限，不能作为分析城市，已回退到默认城市`,
+    };
+  }
 
   // 区县码 / 旧业务键统一归一到市级 adcode，保证页面、接口、地图看到同一个城市
   return { adcode: city.adcode, fromCookie: true, fallbackReason: null };

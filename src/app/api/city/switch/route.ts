@@ -24,6 +24,9 @@ export async function POST(req: Request) {
     // 存在性校验走行政区划表：格式对但库里没有的码一律拒绝（不再"格式过就放行"）
     const city = await resolveCity(body.cityKey);
     if (!city) throw Errors.invalid(`未知城市或该行政区划未启用：${body.cityKey}`);
+    if (city.dataConfidence !== "full") {
+      throw Errors.invalid(`${city.name} 数据受限（港澳台），仅可浏览行政区划，不能作为分析城市`);
+    }
 
     const status = await getCityStatus(city.adcode);
     const meta = clientMeta(req);

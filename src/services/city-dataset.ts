@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { POI_CATEGORIES } from "@/config/poi-categories";
-import { MUNICIPALITY_ADCODES } from "@/lib/city";
+import { MUNICIPALITY_ADCODES, isLimitedAdcode } from "@/lib/city";
 
 /**
  * 城市独立数据集（V2.3 第 5 步）。
@@ -182,7 +182,10 @@ export async function listAllCityDatasets(): Promise<CityDatasetRow[]> {
     : [];
   const provinceName = new Map(provinceRows.map((p) => [p.adcode, p.name]));
 
-  return cities.map((c) => {
+  return cities
+    // 港澳台（71/81/82）不进入"可分析城市"清单：它们可以浏览区划/边界，但不参与数据集统计
+    .filter((c) => !isLimitedAdcode(c.adcode))
+    .map((c) => {
     const ds = dsMap.get(c.adcode);
     const isMunicipality = MUNICIPALITY_ADCODES.includes(c.adcode as (typeof MUNICIPALITY_ADCODES)[number]);
     return {

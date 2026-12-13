@@ -76,15 +76,16 @@ async function main() {
   });
 
   console.log("\n[3] 全国概览（真实统计）");
-  await check("全国可选城市 389 个（385 地级市 + 4 直辖市，排除 5 个拆分单元）", async () => {
+  await check("全国可分析城市 369 个（385 地级市 - 台湾 20 市 + 4 直辖市，排除 5 个拆分单元）", async () => {
     const rows = await listAllCityDatasets();
-    // 390 个 level=city - 5 个直辖市拆分单元（北京/天津/上海城区 + 重庆城区/郊县） + 4 直辖市 = 389
-    assert(rows.length === 389, `城市数=${rows.length}`);
+    // 390 level=city - 5 直辖市拆分单元 = 385；其中台湾 20 市数据受限，不进入可分析城市；+4 直辖市 = 369
+    assert(rows.length === 369, `城市数=${rows.length}`);
+    assert(rows.every((r) => !["71", "81", "82"].some((p) => r.cityAdcode.startsWith(p))), "可分析城市中混入了港澳台");
     const sz = rows.find((r) => r.cityAdcode === "440300");
     const bj = rows.find((r) => r.cityAdcode === "110000");
     assert(sz?.status !== "not_started", `深圳状态=${sz?.status}`);
     assert(bj?.provinceName === "北京市", `北京省份=${bj?.provinceName}`);
-    return `${rows.length} 城市`;
+    return `${rows.length} 城市（不含港澳台 20 市）`;
   });
 
   await check("概览中无直辖市拆分单元（北京城区/重庆城区不应出现）", async () => {

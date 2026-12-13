@@ -33,6 +33,18 @@ const CITY_SNAP_MAX_M = 120_000;
 export const MUNICIPALITY_ADCODES = ["110000", "120000", "310000", "500000"] as const;
 const MUNICIPALITY_SET = new Set<string>(MUNICIPALITY_ADCODES);
 
+/**
+ * 数据受限地区（港澳台）adcode 前缀：71 台湾 / 81 香港 / 82 澳门。
+ * 上游只把三个省级单位标成 partial，其下级（台湾 20 市、399 区县）仍是 full，
+ * 因此必须在**前缀层**继承受限状态，否则「台中市」会被当成普通可选城市参与分析。
+ */
+export const LIMITED_ADCODE_PREFIXES = ["71", "81", "82"] as const;
+
+export function isLimitedAdcode(adcode: string | null | undefined): boolean {
+  if (!adcode) return false;
+  return LIMITED_ADCODE_PREFIXES.some((p) => adcode.startsWith(p));
+}
+
 export interface CityInfo {
   adcode: string;
   name: string;
@@ -165,7 +177,16 @@ export async function resolveCity(input: string | null | undefined): Promise<Cit
     ? ((await prisma.administrativeRegion.findUnique({ where: { adcode: provinceAdcode }, select: { name: true } }))?.name ?? null)
     : null;
 
-  return toCityInfo(row, provinceName);
+  const info = toCityInfo(row, provinceName);
+  // 受限地区状态必须从省级前缀继承下来（台湾 20 市 / 港澳区县的 dataConfidence 上游仍是 full）
+  if (isLimitedAdcode(row.adcode) || (row.parentAdcode ? isLimitedAdcode(row.parentAdcode) : false)) {
+    return {
+      ...info,
+      dataConfidence: "partial",
+      unsupportedReason: info.unsupportedReason ?? "港澳台地区数据受限：仅可浏览行政区划与边界，不能作为分析城市",
+    };
+  }
+  return info;
 }
 
 /** 解析城市，失败即抛错（禁止调用方拿 undefined 继续跑） */
@@ -200,6 +221,8 @@ async function cityCenters() {
   const mapped = rows
     // 剔除直辖市拆分单元，避免"北京城区"和"北京市"两个中心竞争
     .filter((r) => !(r.level === "city" && r.parentAdcode && MUNICIPALITY_SET.has(r.parentAdcode)))
+    // 剔除港澳台：避免海上/境外坐标被吸附成受限城市，进而绕过"不可分析"的限制
+    .filter((r) => !isLimitedAdcode(r.adcode) && !(r.parentAdcode && isLimitedAdcode(r.parentAdcode)))
     .map((r) => ({ adcode: r.adcode, lng: r.centerLng as number, lat: r.centerLat as number }));
   centerCache = { at: Date.now(), rows: mapped };
   return mapped;
