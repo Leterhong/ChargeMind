@@ -257,6 +257,27 @@ export function SpatialMapWorkbench({
             }
           }
         });
+        // DOM 兜底：高德几何覆盖物会拦截 canvas 点位点击，这里按像素换算最近的设施/需求点。
+        const containerEl = containerRef.current;
+        const onContainerClick = (ev: MouseEvent) => {
+          if (!containerEl || (ev.target as Element | null)?.closest?.(".amap-marker")) return;
+          const rect = containerEl.getBoundingClientRect();
+          const ll = map.containerToLngLat?.([ev.clientX - rect.left, ev.clientY - rect.top]);
+          if (!ll) return;
+          const lng = ll.getLng();
+          const lat = ll.getLat();
+          const d = dataRef.current;
+          const points: Array<{ p: MapPoint; ds: number; kind: string }> = [];
+          if (d.visible.charging) for (const p of d.ctx?.charging ?? []) points.push({ p, ds: haversineM({ lng, lat }, { lng: p.lng, lat: p.lat }), kind: "充电站" });
+          if (d.visible.demand) for (const p of d.ctx?.demand ?? []) points.push({ p, ds: haversineM({ lng, lat }, { lng: p.lng, lat: p.lat }), kind: "需求 POI" });
+          points.sort((a, b) => a.ds - b.ds);
+          const hit = points[0];
+          if (hit && hit.ds <= 60) {
+            showInfo(hit.p.name, [`类别：${hit.p.category}`, `来源：${hit.p.source}`, hit.kind === "需求 POI" ? "需求 POI 为空间代理，不代表真实市场需求" : "POI 记录口径，非枪数"], [hit.p.lng, hit.p.lat]);
+          }
+        };
+        containerEl.addEventListener("click", onContainerClick);
+        (map as unknown as { __cmClickCleanup?: () => void }).__cmClickCleanup = () => containerEl.removeEventListener("click", onContainerClick);
         setReady(true);
       })
       .catch((e: Error) => {
@@ -273,6 +294,7 @@ export function SpatialMapWorkbench({
   useEffect(() => {
     return () => {
       infoRef.current?.close();
+      (mapRef.current as unknown as { __cmClickCleanup?: () => void } | null)?.__cmClickCleanup?.();
       managerRef.current?.destroy();
       managerRef.current = null;
       mapRef.current?.destroy();
