@@ -29,6 +29,8 @@
     "verify:v27-api": "node scripts/verify-v27-api.mjs",
     "verify:ai-schema": "tsx scripts/verify-v27-phase2-ai-schema.ts",
     "verify:phase2-ai": "node scripts/verify-v27-phase2-ai.mjs",
+    "verify:map": "tsx scripts/verify-v27-map.ts",
+    "verify:map-api": "node scripts/verify-v27-map-api.mjs",
     "test:unit": "tsx scripts/unit-tests.ts",
     "test:e2e": "node scripts/e2e-tests.mjs",
     "db:studio": "prisma studio"

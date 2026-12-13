@@ -97,7 +97,7 @@ SpatialMapWorkbench
 
 - 充电站/需求点用 **MassMarks**，不创建 1562/2039 个 Marker；接口按最近候选截断到每类 800 点；
 - 候选仅 3 个 DOM Marker；
-- 服务端 bbox 外扩 5km + 每类 5000 上限 + 截断标记；
+- 服务端 bbox 外扩 5km + 每类 800 上限 + 截断标记；
 - 图层独立替换（`MapLayerManager`），选中候选只重建候选/圆/竞争层，不销毁全部；
 - 请求 `AbortController`，组件卸载销毁地图/manager/InfoWindow；
 - 全屏/布局变化 `resize`，并注册 `ResizeObserver` 监听容器尺寸；
