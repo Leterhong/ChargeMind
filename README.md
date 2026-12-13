@@ -209,6 +209,9 @@ docs/             # 交付文档（见下）
 
 | 文档 | 内容 |
 |---|---|
+| [docs/v27-phase2-acceptance.md](docs/v27-phase2-acceptance.md) | **V2.7 Phase 2 验收报告**（AI 自然语言需求理解、校验/确认/降级、UI 优化、A–D 测试与结论） |
+| [docs/v27-ui-audit.md](docs/v27-ui-audit.md) | **V2.7 UI/UX 审计**（8 个页面、布局/交互/信息层级、优先级、修改范围） |
+| [docs/v27-ui-change-log.md](docs/v27-ui-change-log.md) | **V2.7 UI 变更记录**（全局/Dashboard/AI 工作台、前后截图、响应式） |
 | [docs/v27-phase1-acceptance.md](docs/v27-phase1-acceptance.md) | **V2.7 Phase 1 验收报告**（调查/版本/需求变更/报告归属、迁移、测试与结论） |
 | [docs/v27-audit.md](docs/v27-audit.md) | **V2.7 开发前审计**（六方向、数据/架构缺口、优先级） |
 | [docs/v26-final-acceptance.md](docs/v26-final-acceptance.md) | **V2.6 最终验收报告**（模型架构/能力探测/Tool Calling 协议/可信度/A–E/未验证项） |
