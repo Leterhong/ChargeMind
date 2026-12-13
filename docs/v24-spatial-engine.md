@@ -108,7 +108,7 @@ score = 100 × ( w_d·demandScore + w_s·supplyGapScore + w_c·competitionScore 
 | 指标 | 计算 | 默认权重 |
 |---|---|---|
 | demandScore | `demandProxy / maxProxy × 100` | 0.35 |
-| supplyGapScore | 最近站 ≥ R → 100；否则 `(1 - nearest/R) × 100`；无站 → 100 | 0.30 |
+| supplyGapScore | `min(100, nearest/R × 100)`（越近越小；无站 → 100） | 0.30 |
 | competitionScore | `(1 - min(1, 半径内站数 / 8)) × 100` | 0.20 |
 | completenessScore | 城市数据完整度 × 100 | 0.15 |
 

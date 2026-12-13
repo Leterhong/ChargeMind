@@ -93,7 +93,7 @@ score = 100 × (0.35·demandScore + 0.30·supplyGapScore + 0.20·competitionScor
 | 指标 | 计算 |
 |---|---|
 | demandScore | demandProxy / 本次最大 × 100 |
-| supplyGapScore | 最近站 ≥ R → 100；否则 (1 − nearest/R) × 100；无站 → 100 |
+| supplyGapScore | `min(100, nearest / R × 100)`（越近缺口越小；无站 → 100） |
 | competitionScore | (1 − min(1, 半径内站数/8)) × 100 |
 | completenessScore | 城市数据完整度 × 100 |
 

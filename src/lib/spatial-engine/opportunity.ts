@@ -57,7 +57,9 @@ export function analyzeOpportunity(input: OpportunityInput): OpportunityResult {
     const within = index.withinRadius(cell, radiusM).length;
 
     const demandScore = maxProxy > 0 ? (cell.demandProxy / maxProxy) * 100 : 0;
-    const supplyGapScore = nearest === null ? 100 : nearest >= radiusM ? 100 : Math.max(0, (1 - nearest / radiusM) * 100);
+    // 供给缺口：越远离最近站，缺口越大（0=紧邻站点，100=半径外或无站）。
+    // 注意方向：nearest=0 → 0 分；nearest=R 或更远 → 100 分。
+    const supplyGapScore = nearest === null ? 100 : Math.min(100, (nearest / radiusM) * 100);
     const competitionPressure = Math.min(1, within / Math.max(1, cfg.competitionCap));
     const competitionScore = (1 - competitionPressure) * 100;
     const completenessScore = input.dataCompleteness * 100;
@@ -117,7 +119,7 @@ export function analyzeOpportunity(input: OpportunityInput): OpportunityResult {
     dataComplete: input.dataComplete,
     caliber:
       `网格 ${grid.cellM}m；服务半径 ${radiusM}m；需求代理按 POI 加权密度（本次最大值归一）；` +
-      `供给缺口=max(0,1-最近站距离/半径)×100（无站=100）；竞争得分=(1-min(1,半径内站数/${cfg.competitionCap}))×100；` +
+      `供给缺口=min(100,最近站距离/半径×100)（无站=100）；竞争得分=(1-min(1,半径内站数/${cfg.competitionCap}))×100；` +
       `数据完整度得分=城市完整度×100`,
     limitations: [
       "评分为选址辅助决策，不代表盈利预测/投资回报/真实需求",

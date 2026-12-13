@@ -240,6 +240,13 @@ check("缺失数据不参与排名；有数据时评分/权重/公式/置信度�
   const sumW = opp.weights.demand + opp.weights.supplyGap + opp.weights.competition + opp.weights.completeness;
   approx(sumW, 1, 1e-9, "权重之和");
   assert(opp.formula.includes("spatial_v1"), "公式未带算法版本");
+  // 供给缺口方向：缺口 = 最近距离 / 半径 × 100（越近越小）
+  const withNearest = opp.areas.filter((a) => a.metrics.nearestFacilityM !== null);
+  for (const a of withNearest) {
+    const expected = Math.min(100, (a.metrics.nearestFacilityM! / 1000) * 100);
+    assert(Math.abs(a.metrics.supplyGapScore - expected) <= 1, `供给缺口方向错误：nearest=${a.metrics.nearestFacilityM} gap=${a.metrics.supplyGapScore} expected≈${expected}`);
+  }
+  assert(withNearest.length > 0, "缺少可用于方向校验的机会区域");
   assert(opp.areas.every((a, i) => i === 0 || opp.areas[i - 1]!.score >= a.score), "机会区域未按分数降序");
 });
 
