@@ -14,6 +14,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:seed:regions": "tsx prisma/seed-regions.ts",
     "verify:regions": "tsx scripts/verify-v23-region.ts",
+    "verify:region-update": "tsx scripts/verify-v23-region-update.ts",
     "verify:datasets": "tsx scripts/verify-v23-dataset.ts",
     "verify:migration": "tsx scripts/verify-v23-migration.ts",
     "verify:collect": "tsx scripts/verify-v23-collect.ts",

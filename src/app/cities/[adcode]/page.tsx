@@ -1,15 +1,16 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronRight, Database, MapPin } from "lucide-react";
+import { ChevronRight, Database } from "lucide-react";
 import { requireAdminPage } from "@/lib/page-guard";
 import { getPageConfig } from "@/services/page-data";
-import { getRegion, ancestorChain, getBoundary } from "@/services/region";
+import { getRegion, ancestorChain, getBoundary, listChildren } from "@/services/region";
 import { resolveCity } from "@/lib/city";
 import { computeDatasetStats, getDataset, refreshDataset, DATASET_BUSINESS_TYPE } from "@/services/city-dataset";
 import { listTasks } from "@/services/collection";
 import { POI_CATEGORIES } from "@/config/poi-categories";
 import { Badge } from "@/components/ui/primitives";
 import { CityMapInline } from "@/features/cities/city-map-inline";
+import { CollectionPanel } from "@/features/cities/collection-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -33,13 +34,14 @@ export default async function CityDetailPage({ params }: { params: Promise<{ adc
   const city = await resolveCity(adcode);
   if (!city) notFound();
 
-  const [chain, stats, dataset, tasks, boundary, cfg] = await Promise.all([
+  const [chain, stats, dataset, tasks, boundary, cfg, districts] = await Promise.all([
     ancestorChain(adcode),
     computeDatasetStats(city.adcode),
     (getDataset(city.adcode) ?? refreshDataset(city.adcode)).catch(() => null),
     listTasks(city.adcode),
     getBoundary(adcode),
     getPageConfig(),
+    listChildren(city.adcode, "district"),
   ]);
 
   const status = dataset?.status ?? (stats.recordCount === 0 ? "not_started" : stats.completeness >= 1 ? "completed" : "partial");
@@ -131,42 +133,30 @@ export default async function CityDetailPage({ params }: { params: Promise<{ adc
         </div>
       </div>
 
-      {/* 采集任务 */}
-      <div className="rounded-card border border-surface-border bg-surface p-4">
-        <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-          <MapPin size={14} className="text-primary" /> 采集任务（最近 {tasks.length} 条）
-        </div>
-        {tasks.length === 0 ? (
-          <div className="mt-2 text-[12px] text-ink-muted">该城市暂无采集任务记录</div>
-        ) : (
-          <table className="mt-2 w-full text-[12.5px]">
-            <thead>
-              <tr className="border-b border-surface-border text-left text-[11px] text-ink-muted">
-                <th className="py-1.5 pr-2">状态</th>
-                <th className="py-1.5 pr-2">类别数</th>
-                <th className="py-1.5 pr-2">进度</th>
-                <th className="py-1.5 pr-2 text-right">入库</th>
-                <th className="py-1.5 pr-2 text-right">失败</th>
-                <th className="py-1.5">时间</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tasks.map((t) => (
-                <tr key={t.id} className="border-b border-surface-border last:border-0">
-                  <td className="py-1.5 pr-2">{STATUS_LABEL[t.status] ?? t.status}</td>
-                  <td className="py-1.5 pr-2">{(t.categories as string[]).length}</td>
-                  <td className="py-1.5 pr-2">
-                    {t.totalUnits ? `${t.doneUnits}/${t.totalUnits}` : "—"}
-                  </td>
-                  <td className="py-1.5 pr-2 text-right">{t.poiUpserted}</td>
-                  <td className="py-1.5 pr-2 text-right">{t.failedUnits || "—"}</td>
-                  <td className="py-1.5">{t.createdAt.toLocaleString("zh-CN", { hour12: false })}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      {/* 采集任务管理（创建 / 进度 / 失败原因 / 重试 / 取消） */}
+      <CollectionPanel
+        cityAdcode={city.adcode}
+        cityName={city.name}
+        districts={districts.map((d) => ({ adcode: d.adcode, name: d.name }))}
+        categories={POI_CATEGORIES.map((c) => ({ key: c.key, label: c.label }))}
+        initialTasks={tasks.map((t) => ({
+          id: t.id,
+          districtAdcode: t.districtAdcode,
+          categories: (t.categories as string[]) ?? [],
+          status: t.status,
+          totalUnits: t.totalUnits,
+          doneUnits: t.doneUnits,
+          failedUnits: t.failedUnits,
+          poiUpserted: t.poiUpserted,
+          cacheHits: t.cacheHits,
+          requestCount: t.requestCount,
+          attempts: t.attempts,
+          errorSummary: (t.errorSummary as Array<{ unit?: number; category?: string; reason?: string; note?: string }> | null) ?? null,
+          createdAt: t.createdAt.toISOString(),
+          startedAt: t.startedAt?.toISOString() ?? null,
+          finishedAt: t.finishedAt?.toISOString() ?? null,
+        }))}
+      />
     </div>
   );
 }

@@ -153,6 +153,9 @@ export interface ImportStats {
   skippedStreet: number;
   /** 因 adcode 重复被跳过的条目（应仅出现在 street，若出现在区县须人工核查） */
   duplicateAdcodes: string[];
+  /** 本次导入中因上游已不存在而被标记失效的旧码数量（不删除，仅 enabled=false + deprecatedAt） */
+  deprecated: number;
+  deprecatedAdcodes: string[];
 }
 
 /**
@@ -229,6 +232,22 @@ export async function importNationalRegions(opts?: {
   const inserted = after - before;
   const updated = rows.length - existedCodes.size;
 
+  // 失效标记（区划调整）：上游本次全量树里不再出现的旧码**不删除**，只置 enabled=false + deprecatedAt，
+  // 历史业务数据仍可追溯。只在本次导入覆盖的层级内判断，避免误伤未导入的 street。
+  const upstream = new Set(rows.map((r) => r.adcode));
+  const known = await prisma.administrativeRegion.findMany({
+    where: { source: REGION_SOURCE, enabled: true, level: { in: ["country", "province", "city", "district"] } },
+    select: { adcode: true, name: true },
+  });
+  const stale = known.filter((r) => !upstream.has(r.adcode));
+  if (stale.length > 0) {
+    await prisma.administrativeRegion.updateMany({
+      where: { adcode: { in: stale.map((r) => r.adcode) } },
+      data: { enabled: false, deprecatedAt: new Date() },
+    });
+    logger.warn("regions_deprecated", { count: stale.length, adcodes: stale.slice(0, 20).map((r) => r.adcode) });
+  }
+
   logger.info("regions_imported", { datasetVersion, total: rows.length, inserted, updated, byLevel });
 
   return {
@@ -242,6 +261,8 @@ export async function importNationalRegions(opts?: {
     cityWithoutDistrict,
     skippedStreet: lastFlattenInfo.skippedStreet,
     duplicateAdcodes: lastFlattenInfo.duplicates,
+    deprecated: stale.length,
+    deprecatedAdcodes: stale.slice(0, 50).map((r) => `${r.adcode} ${r.name}`),
   };
 }
 

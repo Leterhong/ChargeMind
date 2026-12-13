@@ -155,6 +155,14 @@ export function RegionMap({ center, zoom, markers, boundary, onMarkerClick, jsap
         });
         map.add(poly);
         polygonRef.current = poly;
+        // 城市/区县视图：自动缩放到完整边界。
+        // 验收实测：仅用中心 + zoom=11 时，深圳这种东西跨度约 60km 的城市，
+        // 边界会落在视口外，看起来"没有边界"。
+        try {
+          map.setFitView([poly], false, [24, 24, 24, 24]);
+        } catch {
+          // 低版本 JSAPI 不支持 setFitView 时忽略，仍可正常显示地图
+        }
       }
     }
   }, [state, boundary?.polyline, boundary?.available]);

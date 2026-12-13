@@ -105,6 +105,7 @@ export function CitySelector({ currentAdcode, currentName, provinceName, dataCon
   // 打开时载入省份、最近、收藏（按需，不预加载全量）
   useEffect(() => {
     if (!open) return;
+    setMsg(null);
     setRecent(readEntries(RECENT_KEY));
     setFavs(readEntries(FAV_KEY));
     if (provinces) return;
