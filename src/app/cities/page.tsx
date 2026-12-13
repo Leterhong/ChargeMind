@@ -37,6 +37,8 @@ export default async function CitiesPage() {
           recordCount: d.recordCount,
           completeness: d.completeness,
           lastCollectedAt: d.lastCollectedAt,
+          qualityLevel: d.qualityLevel,
+          qualityUpdatedAt: d.qualityUpdatedAt,
         }))}
         totals={{ totalCities: datasets.length, totalPoi: totals.totalPoi, byStatus: totals.byStatus }}
       />

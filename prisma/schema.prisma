@@ -11,7 +11,7 @@ datasource db {
 
 // 需求锚点 / 竞品站等开放平台 POI
 model Poi {
-  id                String   @id // 高德 poiId
+  id                String    @id // 高德 poiId
   name              String
   category          String
   lng               Float
@@ -23,14 +23,21 @@ model Poi {
   datasetVersion    String?
   /// 来源采集任务 id（可追溯是哪次任务写入）
   collectedFromTask String?
-  source            String   @default("amap_webservice")
-  collectedAt       DateTime @default(now())
-  createdAt         DateTime @default(now())
+  source            String    @default("amap_webservice")
+  /// V2.8：原始数据与规范化指纹；不覆盖 rawPayload
+  rawPayload        Json?
+  fingerprint       String?
+  lastSeenAt        DateTime?
+  /// active | suspect | retired（疑似删除不物理删除）
+  status            String    @default("active")
+  collectedAt       DateTime  @default(now())
+  createdAt         DateTime  @default(now())
 
   @@index([category])
   @@index([cityKey])
   @@index([category, cityKey])
   @@index([datasetVersion])
+  @@index([cityKey, status, lastSeenAt])
 }
 
 // 选址候选点
@@ -628,32 +635,165 @@ model CityDataset {
 model CollectionTask {
   id             String    @id @default(cuid())
   cityAdcode     String
+  cityName       String?
   districtAdcode String?
   businessType   String    @default("charging")
-  /// 目标 POI 类别 key 数组
   categories     Json
-  /// queued | running | succeeded | partial | failed | interrupted | cancelled
+  /// queued | running | succeeded | partial | failed | interrupted | cancelled | paused | waiting_quota
   status         String    @default("queued")
-  /// 分片总数（网格 × 类别）、已完成、失败
+  scopeType      String    @default("city")
+  priority       Int       @default(0)
   totalUnits     Int       @default(0)
   doneUnits      Int       @default(0)
   failedUnits    Int       @default(0)
-  /// 断点续跑游标：下一个待处理单元下标（稳定序 cells × categories）
   cursor         Int       @default(0)
+  currentUnit    Int       @default(0)
   poiUpserted    Int       @default(0)
   cacheHits      Int       @default(0)
   requestCount   Int       @default(0)
-  /// 失败明细：[{ unit, category, cellIndex, reason, infocode }]
-  errorSummary   Json?
   attempts       Int       @default(0)
+  maxAttempts    Int       @default(3)
+  workerId       String?
+  leaseUntil     DateTime?
   heartbeatAt    DateTime?
+  lastSuccessAt  DateTime?
+  lastError      String?
+  dataVersion    String    @default("v1")
+  stopReason     String?
+  errorSummary   Json?
   startedAt      DateTime?
   finishedAt     DateTime?
   createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   @@index([cityAdcode, status])
-  @@index([status])
+  @@index([status, leaseUntil, priority])
   @@index([createdAt])
+  @@index([workerId])
+}
+
+model CollectionWorker {
+  id            String   @id @default(cuid())
+  name          String
+  hostname      String
+  pid           Int
+  status        String   @default("starting")
+  currentTaskId String?
+  processed     Int      @default(0)
+  lastError     String?
+  startedAt     DateTime @default(now())
+  heartbeatAt   DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([status, heartbeatAt])
+}
+
+model CollectionCheckpoint {
+  id           String    @id @default(cuid())
+  taskId       String
+  unitIndex    Int
+  page         Int       @default(1)
+  cellLng      Float
+  cellLat      Float
+  category     String
+  status       String    @default("pending")
+  attempts     Int       @default(0)
+  requestCount Int       @default(0)
+  poiCount     Int       @default(0)
+  error        String?
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@unique([taskId, unitIndex, page])
+  @@index([taskId, status])
+}
+
+model CollectionAttempt {
+  id         String    @id @default(cuid())
+  taskId     String
+  workerId   String?
+  attemptNo  Int
+  status     String    @default("running")
+  unitsDone  Int       @default(0)
+  error      String?
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+
+  @@index([taskId, attemptNo])
+}
+
+model CollectionLog {
+  id        String   @id @default(cuid())
+  taskId    String?
+  workerId  String?
+  level     String   @default("info")
+  message   String
+  detail    Json?
+  createdAt DateTime @default(now())
+
+  @@index([taskId, createdAt])
+  @@index([createdAt])
+}
+
+model DataSourceQuota {
+  id               String    @id @default("amap_webservice")
+  minuteLimit      Int       @default(60)
+  dayLimit         Int       @default(5000)
+  concurrencyLimit Int       @default(2)
+  minuteWindow     DateTime  @default(now())
+  minuteUsed       Int       @default(0)
+  dayWindow        DateTime  @default(now())
+  dayUsed          Int       @default(0)
+  disabledUntil    DateTime?
+  lastError        String?
+  updatedAt        DateTime  @updatedAt
+}
+
+model CityDataSnapshot {
+  id             String   @id @default(cuid())
+  cityAdcode     String
+  dataVersion    String
+  taskId         String?
+  poiCount       Int
+  categoryCounts Json
+  quality        Json
+  fingerprint    String
+  createdAt      DateTime @default(now())
+
+  @@unique([cityAdcode, dataVersion])
+  @@index([cityAdcode, createdAt])
+}
+
+model PoiChange {
+  id         String   @id @default(cuid())
+  poiId      String
+  cityAdcode String
+  taskId     String?
+  changeType String
+  before     Json?
+  after      Json?
+  createdAt  DateTime @default(now())
+
+  @@index([cityAdcode, createdAt])
+  @@index([poiId])
+  @@index([taskId])
+}
+
+model CollectionSchedule {
+  id             String    @id @default(cuid())
+  cityAdcode     String
+  districtAdcode String?
+  categories     Json
+  cadence        String    @default("daily")
+  enabled        Boolean   @default(true)
+  nextRunAt      DateTime
+  lastRunAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([enabled, nextRunAt])
+  @@index([cityAdcode])
 }
 
 /// 空间分析留痕（答案必须能追溯到「哪城、哪版数据、什么参数」）

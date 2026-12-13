@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Database, MapPin, Search, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Badge } from "@/components/ui/primitives";
 
 export interface CityDatasetView {
   cityAdcode: string;
@@ -13,6 +14,8 @@ export interface CityDatasetView {
   recordCount: number;
   completeness: number;
   lastCollectedAt: string | null;
+  qualityLevel: string | null;
+  qualityUpdatedAt: string | null;
 }
 
 export interface CityTotals {
@@ -47,6 +50,7 @@ export function CityDatacenter({ datasets, totals }: { datasets: CityDatasetView
   const [status, setStatus] = useState<string>("all");
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<"poi" | "updated" | "name">("poi");
+  const [quality, setQuality] = useState("all");
 
   const provinces = useMemo(() => {
     const set = new Set<string>();
@@ -58,6 +62,7 @@ export function CityDatacenter({ datasets, totals }: { datasets: CityDatasetView
     let rows = datasets.filter((d) => {
       if (province !== "all" && d.provinceName !== province) return false;
       if (status !== "all" && d.status !== status) return false;
+      if (quality !== "all" && (d.qualityLevel ?? "none") !== quality) return false;
       if (q) {
         const kw = q.trim().toLowerCase();
         if (!d.cityName.toLowerCase().includes(kw) && !d.cityAdcode.startsWith(kw)) return false;
@@ -70,7 +75,7 @@ export function CityDatacenter({ datasets, totals }: { datasets: CityDatasetView
       return b.recordCount - a.recordCount;
     });
     return rows;
-  }, [datasets, province, status, q, sort]);
+  }, [datasets, province, status, quality, q, sort]);
 
   const cards: Array<{ label: string; value: number; hint: string }> = [
     { label: "覆盖城市", value: totals.totalCities, hint: "可参与分析的地级市 + 直辖市" },
@@ -123,6 +128,13 @@ export function CityDatacenter({ datasets, totals }: { datasets: CityDatasetView
           <option value="poi">按 POI 数量</option>
           <option value="updated">按更新时间</option>
           <option value="name">按城市名</option>
+        </select>
+        <select value={quality} onChange={(e) => setQuality(e.target.value)} className="h-8 rounded-lg border border-surface-border bg-surface px-2 text-[13px]">
+          <option value="all">全部代表性</option>
+          <option value="high">高</option>
+          <option value="medium">中</option>
+          <option value="low">低</option>
+          <option value="none">未评估</option>
         </select>
         <span className="ml-auto text-[12px] text-ink-muted">共 {filtered.length} 个城市</span>
       </div>

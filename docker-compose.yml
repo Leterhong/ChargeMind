@@ -53,5 +53,25 @@ services:
       retries: 3
       start_period: 40s
 
+  worker:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_AMAP_JSAPI_KEY: ${NEXT_PUBLIC_AMAP_JSAPI_KEY:-}
+        NEXT_PUBLIC_AMAP_SECURITY_CODE: ${NEXT_PUBLIC_AMAP_SECURITY_CODE:-}
+    command: npx tsx scripts/collection-worker.ts
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://chargemind:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 必填}@db:5432/chargemind?schema=public
+      CONFIG_ENCRYPTION_KEY: ${CONFIG_ENCRYPTION_KEY}
+      AMAP_WEBSERVICE_KEY: ${AMAP_WEBSERVICE_KEY:-}
+      AMAP_COLLECTION_MINUTE_LIMIT: ${AMAP_COLLECTION_MINUTE_LIMIT:-60}
+      AMAP_COLLECTION_DAY_LIMIT: ${AMAP_COLLECTION_DAY_LIMIT:-5000}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      NODE_ENV: ${NODE_ENV:-production}
+
 volumes:
   pgdata:

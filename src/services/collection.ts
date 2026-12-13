@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
 import { Errors } from "@/lib/errors";
@@ -6,6 +7,8 @@ import { getBoundary, getRegion } from "@/services/region";
 import { resolveCity } from "@/lib/city";
 import { POI_CATEGORIES } from "@/config/poi-categories";
 import { DATASET_BUSINESS_TYPE, refreshDataset } from "@/services/city-dataset";
+import { acquireQuota, markQuotaError } from "@/services/collection-quota";
+import { createCitySnapshot } from "@/services/data-snapshot";
 
 /**
  * 城市数据采集（V2.3 第 7 步）。
@@ -151,10 +154,13 @@ export async function createTask(input: CreateTaskInput) {
   const task = await prisma.collectionTask.create({
     data: {
       cityAdcode: city.adcode,
+      cityName: city.name,
+      scopeType: input.districtAdcode ? "district" : "city",
       districtAdcode: input.districtAdcode ?? null,
       businessType: DATASET_BUSINESS_TYPE,
       categories: categories,
       status: "queued",
+      dataVersion: `v${new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14)}`,
       totalUnits,
       doneUnits: 0,
       failedUnits: 0,
@@ -170,16 +176,18 @@ export async function createTask(input: CreateTaskInput) {
     create: { cityAdcode: city.adcode, businessType: DATASET_BUSINESS_TYPE, status: "collecting", lastCollectedAt: new Date() },
   });
 
-  void processTask(task.id); // 异步后台执行，不阻塞创建响应
+  // V2.8：不在 Next.js 请求内启动采集；由独立 collection-worker 领取执行
   return task;
 }
 
-async function upsertPoi(p: RawPoi, category: string, cityAdcode: string, taskId: string, fromCache: boolean) {
+async function upsertPoi(p: RawPoi, category: string, cityAdcode: string, taskId: string, fromCache: boolean, dataVersion: string) {
   const [lngRaw, latRaw] = p.location.split(",");
   const lng = Number(lngRaw);
   const lat = Number(latRaw);
   if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
 
+  const fingerprint = createHash("sha1").update(JSON.stringify({ name: p.name, category, lng, lat, source: "amap" })).digest("hex");
+  const existing = await prisma.poi.findUnique({ where: { id: p.id } });
   await prisma.poi.upsert({
     where: { id: p.id },
     update: {
@@ -190,9 +198,13 @@ async function upsertPoi(p: RawPoi, category: string, cityAdcode: string, taskId
       cityKey: cityAdcode,
       adcode: p.adcode ?? null,
       source: fromCache ? "amap_cache" : "amap_webservice",
-      datasetVersion: "v1",
+      datasetVersion: dataVersion,
       collectedFromTask: taskId,
       collectedAt: new Date(),
+      lastSeenAt: new Date(),
+      status: "active",
+      rawPayload: p as unknown as object,
+      fingerprint,
     },
     create: {
       id: p.id,
@@ -203,10 +215,19 @@ async function upsertPoi(p: RawPoi, category: string, cityAdcode: string, taskId
       cityKey: cityAdcode,
       adcode: p.adcode ?? null,
       source: fromCache ? "amap_cache" : "amap_webservice",
-      datasetVersion: "v1",
+      datasetVersion: dataVersion,
       collectedFromTask: taskId,
+      lastSeenAt: new Date(),
+      status: "active",
+      rawPayload: p as unknown as object,
+      fingerprint,
     },
   });
+  if (!existing) {
+    await prisma.poiChange.create({ data: { poiId: p.id, cityAdcode, taskId, changeType: "insert", after: p as unknown as object } }).catch(() => undefined);
+  } else if (existing.name !== p.name || existing.category !== category || existing.lng !== lng || existing.lat !== lat || existing.status === "suspect") {
+    await prisma.poiChange.create({ data: { poiId: p.id, cityAdcode, taskId, changeType: existing.status === "suspect" ? "reactivated" : "update", before: { name: existing.name, category: existing.category, lng: existing.lng, lat: existing.lat, status: existing.status } as unknown as object, after: p as unknown as object } }).catch(() => undefined);
+  }
 }
 
 function sleep(ms: number) {
@@ -262,6 +283,10 @@ export async function processTask(taskId: string): Promise<void> {
       // 取消检查：DELETE /api/collect/tasks/{id} 把状态置为 cancelled 后，
       // 后台 runner 必须在下一个单元前停下，否则会把 cancelled 覆盖成 succeeded/partial。
       const live = await prisma.collectionTask.findUnique({ where: { id: taskId }, select: { status: true } });
+      if (live?.status === "paused") {
+        await prisma.collectionTask.update({ where: { id: taskId }, data: { cursor, doneUnits: done, failedUnits: failed, poiUpserted: upserted, cacheHits, requestCount: requests, errorSummary: [...notes, ...errors], status: "paused", heartbeatAt: new Date() } });
+        return;
+      }
       if (live?.status === "cancelled") {
         await prisma.collectionTask.update({
           where: { id: taskId },
@@ -278,15 +303,36 @@ export async function processTask(taskId: string): Promise<void> {
       const def = catDefs.get(cat)!;
       const cell = cells[cellIndex]!;
 
+      const quota = await acquireQuota();
+      if (!quota.ok) {
+        await prisma.collectionTask.update({
+          where: { id: taskId },
+          data: { status: "waiting_quota", cursor, doneUnits: done, failedUnits: failed, poiUpserted: upserted, cacheHits, requestCount: requests, errorSummary: [...notes, ...errors], heartbeatAt: new Date(), lastError: quota.reason ?? "quota waiting" },
+        });
+        return;
+      }
+      await prisma.collectionCheckpoint.upsert({
+        where: { taskId_unitIndex_page: { taskId, unitIndex: cursor, page: 1 } },
+        update: { status: "running", startedAt: new Date(), attempts: { increment: 1 } },
+        create: { taskId, unitIndex: cursor, page: 1, cellLng: cell.lng, cellLat: cell.lat, category: cat, status: "running", startedAt: new Date() },
+      });
       try {
         const r = await aroundByCategory({ location: `${cell.lng},${cell.lat}`, radiusM: AROUND_RADIUS_M, codes: def.codes, pageDelayMs: 350 });
-        for (const p of r.pois) await upsertPoi(p, cat, task.cityAdcode, task.id, r.fromCache);
+        for (const p of r.pois) await upsertPoi(p, cat, task.cityAdcode, task.id, r.fromCache, task.dataVersion);
         done += 1;
         upserted += r.pois.length;
         if (r.fromCache) cacheHits += 1;
+        await prisma.collectionCheckpoint.update({ where: { taskId_unitIndex_page: { taskId, unitIndex: cursor, page: 1 } }, data: { status: "succeeded", finishedAt: new Date(), poiCount: r.pois.length } });
       } catch (e) {
         failed += 1;
-        errors.push({ unit: cursor, category: cat, reason: e instanceof Error ? e.message : "unknown" });
+        const reason = e instanceof Error ? e.message : "unknown";
+        errors.push({ unit: cursor, category: cat, reason });
+        await prisma.collectionCheckpoint.update({ where: { taskId_unitIndex_page: { taskId, unitIndex: cursor, page: 1 } }, data: { status: "failed", finishedAt: new Date(), error: reason } }).catch(() => undefined);
+        if (/429|10003|10004|10021|10045|OVER_QUERY_LIMIT|USER_ABROAD_DAILY_QUERY_OVER_LIMIT|quota/i.test(reason)) {
+          await markQuotaError(reason);
+          await prisma.collectionTask.update({ where: { id: taskId }, data: { status: "waiting_quota", cursor, doneUnits: done, failedUnits: failed, errorSummary: [...notes, ...errors], lastError: reason } });
+          return;
+        }
         if (errors.length > 200) errors.splice(0, errors.length - 200);
       }
 
@@ -321,6 +367,8 @@ export async function processTask(taskId: string): Promise<void> {
   });
   // 任务结束：强制按数据事实重算数据集状态（不再保留 collecting）
   await refreshDataset(task.cityAdcode, { force: true, forceStatus: status === "failed" ? "failed" : undefined });
+  await createCitySnapshot({ cityAdcode: task.cityAdcode, taskId, dataVersion: task.dataVersion }).catch(() => undefined);
+  await prisma.collectionTask.update({ where: { id: taskId }, data: { lastSuccessAt: new Date(), currentUnit: cursor } });
 }
 
 /** 把 running 且心跳超时的任务标记为 interrupted，供重试。 */
@@ -377,6 +425,6 @@ export async function retryTask(taskId: string) {
           errorSummary: [],
         },
   });
-  void processTask(taskId);
+  // V2.8：仅入队，由独立 worker 领取
   return taskId;
 }

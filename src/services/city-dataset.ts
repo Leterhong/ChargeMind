@@ -158,6 +158,8 @@ export interface CityDatasetRow {
   recordCount: number;
   completeness: number;
   lastCollectedAt: string | null;
+  qualityLevel: string | null;
+  qualityUpdatedAt: string | null;
 }
 
 /** 全国可选城市（389 地级市 + 4 直辖市）及各自数据集现状，供全国概览。 */
@@ -173,10 +175,19 @@ export async function listAllCityDatasets(): Promise<CityDatasetRow[]> {
     select: { adcode: true, name: true, parentAdcode: true },
   });
 
-  const datasets = await prisma.cityDataset.findMany({
-    where: { businessType: DATASET_BUSINESS_TYPE },
-    select: { cityAdcode: true, status: true, recordCount: true, completeness: true, lastCollectedAt: true },
-  });
+  const [datasets, snapshots] = await Promise.all([
+    prisma.cityDataset.findMany({
+      where: { businessType: DATASET_BUSINESS_TYPE },
+      select: { cityAdcode: true, status: true, recordCount: true, completeness: true, lastCollectedAt: true },
+    }),
+    prisma.cityDataSnapshot.findMany({ orderBy: { createdAt: "desc" }, select: { cityAdcode: true, quality: true, createdAt: true } }),
+  ]);
+  const qualityMap = new Map<string, { level: string | null; at: string }>();
+  for (const s of snapshots) {
+    if (qualityMap.has(s.cityAdcode)) continue;
+    const q = (s.quality ?? {}) as { level?: string };
+    qualityMap.set(s.cityAdcode, { level: q.level ?? null, at: s.createdAt.toISOString() });
+  }
   const dsMap = new Map(datasets.map((d) => [d.cityAdcode, d]));
 
   const provinceCodes = new Set(cities.map((c) => c.parentAdcode).filter((x): x is string => Boolean(x)));
@@ -199,6 +210,8 @@ export async function listAllCityDatasets(): Promise<CityDatasetRow[]> {
       recordCount: ds?.recordCount ?? 0,
       completeness: ds?.completeness ?? 0,
       lastCollectedAt: ds?.lastCollectedAt?.toISOString() ?? null,
+      qualityLevel: qualityMap.get(c.adcode)?.level ?? null,
+      qualityUpdatedAt: qualityMap.get(c.adcode)?.at ?? null,
     };
   });
 }

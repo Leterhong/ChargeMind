@@ -52,6 +52,8 @@ const STATUS_META: Record<string, { label: string; tone: "blue" | "teal" | "gray
   failed: { label: "失败", tone: "red" },
   interrupted: { label: "已中断", tone: "amber" },
   cancelled: { label: "已取消", tone: "gray" },
+  paused: { label: "已暂停", tone: "amber" },
+  waiting_quota: { label: "等待配额", tone: "amber" },
 };
 
 function fmtTime(v: string | null): string {
@@ -80,6 +82,7 @@ export function CollectionPanel({
   initialTasks: CollectionTaskView[];
 }) {
   const [tasks, setTasks] = useState<CollectionTaskView[]>(initialTasks);
+  const [worker, setWorker] = useState<{ healthy: boolean; workers: Array<{ status: string; heartbeatAt: string; processed: number }>; quota: { minuteUsed: number; minuteLimit: number; dayUsed: number; dayLimit: number; disabledUntil: string | null } | null } | null>(null);
   const [district, setDistrict] = useState<string>("");
   const [selected, setSelected] = useState<string[]>(["charging_station"]);
   const [busy, setBusy] = useState(false);
@@ -95,6 +98,14 @@ export function CollectionPanel({
       // 轮询失败不打扰用户，下一次继续
     }
   }, [cityAdcode]);
+
+  useEffect(() => {
+    let stop = false;
+    const loadStatus = () => api.get<typeof worker>("/api/collect/status").then((r) => { if (!stop) setWorker(r); }).catch(() => undefined);
+    void loadStatus();
+    const timer = setInterval(() => void loadStatus(), 10000);
+    return () => { stop = true; clearInterval(timer); };
+  }, []);
 
   useEffect(() => {
     if (!active) return;
@@ -142,6 +153,13 @@ export function CollectionPanel({
     }
   }
 
+  async function action(id: string, act: "pause" | "resume") {
+    setBusy(true);
+    try { await api.post(`/api/collect/tasks/${id}`, { action: act }); await refresh(); }
+    catch (e) { setMsg({ tone: "err", text: e instanceof ApiClientError ? e.message : "操作失败" }); }
+    finally { setBusy(false); }
+  }
+
   async function cancel(id: string) {
     setBusy(true);
     setMsg(null);
@@ -160,6 +178,13 @@ export function CollectionPanel({
     <div className="rounded-card border border-surface-border bg-surface p-4">
       <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-ink">
         <Play size={14} className="text-primary" /> 城市数据采集
+        {worker && (
+          <span className="ml-auto flex flex-wrap items-center gap-2 text-[11px] font-normal text-ink-muted">
+            <Badge tone={worker.healthy ? "teal" : "amber"}>{worker.healthy ? "Worker 运行中" : "Worker 离线"}</Badge>
+            {worker.quota && <span>配额 {worker.quota.minuteUsed}/{worker.quota.minuteLimit} 每分钟 · {worker.quota.dayUsed}/{worker.quota.dayLimit} 每日</span>}
+            {worker.quota?.disabledUntil && <span className="text-amber-700">限流暂停至 {new Date(worker.quota.disabledUntil).toLocaleTimeString("zh-CN")}</span>}
+          </span>
+        )}
         <span className="text-[11px] font-normal text-ink-muted">针对 {cityName} 发起 POI 采集（消耗高德配额，失败原因会记录在任务里）</span>
         {active && <Loader2 size={13} className="animate-spin text-primary" />}
       </div>
@@ -238,7 +263,9 @@ export function CollectionPanel({
                 const meta = STATUS_META[t.status] ?? { label: t.status, tone: "gray" as const };
                 const fail = failureInfo(t);
                 const canRetry = ["failed", "partial", "interrupted", "cancelled"].includes(t.status);
-                const canCancel = ["queued", "running"].includes(t.status);
+                const canCancel = ["queued", "running", "waiting_quota", "paused"].includes(t.status);
+                const canPause = ["queued", "running", "waiting_quota"].includes(t.status);
+                const canResume = t.status === "paused";
                 const progress = t.totalUnits ? Math.round((t.doneUnits / t.totalUnits) * 100) : 0;
                 return (
                   <tr key={t.id} className="border-b border-surface-border align-top last:border-0">
@@ -292,6 +319,12 @@ export function CollectionPanel({
                           <Button size="sm" variant="outline" onClick={() => void retry(t.id)} disabled={busy}>
                             重试
                           </Button>
+                        )}
+                        {canPause && (
+                          <Button size="sm" variant="ghost" onClick={() => void action(t.id, "pause")} disabled={busy}>暂停</Button>
+                        )}
+                        {canResume && (
+                          <Button size="sm" variant="outline" onClick={() => void action(t.id, "resume")} disabled={busy}>恢复</Button>
                         )}
                         {canCancel && (
                           <Button size="sm" variant="ghost" onClick={() => void cancel(t.id)} disabled={busy}>
