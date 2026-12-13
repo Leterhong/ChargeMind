@@ -172,6 +172,13 @@ export function InvestmentWorkbench({
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const enabledModels = models.filter((m) => m.enabled);
+  // 默认选择第一个可用模型（不自动调用；用户仍须点击“AI 理解需求”）
+  useEffect(() => {
+    if (modelId || enabledModels.length === 0) return;
+    const preferred = enabledModels.find((m) => !/ssrf|probe|invalid/i.test(m.displayName)) ?? enabledModels[0];
+    if (!preferred) return;
+    setModelId(preferred.id);
+  }, [enabledModels, modelId]);
   const selectedModel = enabledModels.find((m) => m.id === modelId) ?? null;
   const selectedCandidate = task?.candidates.find((c) => c.rank === selectedRank) ?? task?.candidates[0] ?? null;
 
