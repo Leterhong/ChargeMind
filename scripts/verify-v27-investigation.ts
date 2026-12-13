@@ -74,6 +74,14 @@ async function main() {
     const revs = concurrent.map((x) => x.revision).sort((a, b) => a - b);
     ck("并发版本 revision 唯一且连续", new Set(revs).size === 5 && revs[0] === 4 && revs[4] === 8, JSON.stringify(revs));
 
+    // 不同调查版本互不干扰
+    const inv2 = await createInvestigation({ cityAdcode: city, title: "V2.7 第二调查", rawInput: "第二个调查", requirement: req({ budgetWan: 300 }) });
+    const inv2v1 = await createTaskVersion({ cityAdcode: city, requirement: req({ budgetWan: 300 }), rawInput: "第二个调查 V1", conversationId: session.id, investigationId: inv2.id });
+    createdIds.push(inv2v1.taskId);
+    const inv2Detail = await getInvestigationDetail(inv2.id, city);
+    await prisma.investigation.delete({ where: { id: inv2.id } }).catch(() => undefined);
+    ck("不同调查的版本互不干扰", inv2v1.revision === 1 && inv2Detail.versions.length === 1, `inv2 rev=${inv2v1.revision}`);
+
     // 跨城市拒绝
     let crossCity = false;
     try {

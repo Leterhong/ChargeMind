@@ -209,6 +209,8 @@ docs/             # 交付文档（见下）
 
 | 文档 | 内容 |
 |---|---|
+| [docs/v27-phase1-acceptance.md](docs/v27-phase1-acceptance.md) | **V2.7 Phase 1 验收报告**（调查/版本/需求变更/报告归属、迁移、测试与结论） |
+| [docs/v27-audit.md](docs/v27-audit.md) | **V2.7 开发前审计**（六方向、数据/架构缺口、优先级） |
 | [docs/v26-final-acceptance.md](docs/v26-final-acceptance.md) | **V2.6 最终验收报告**（模型架构/能力探测/Tool Calling 协议/可信度/A–E/未验证项） |
 | [docs/v26-audit.md](docs/v26-audit.md) | **V2.6 开发前审计**（现有模型链、能力探测缺口、兼容性风险） |
 | [docs/v25-final-acceptance.md](docs/v25-final-acceptance.md) | **V2.5 最终验收报告**（智能体架构/工具/演示/安全/回归/A–E 分类与结论） |

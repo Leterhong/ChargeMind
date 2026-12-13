@@ -25,6 +25,8 @@
     "verify:agent-cancel": "node scripts/verify-v25-cancel.mjs",
     "verify:agent-tools": "tsx scripts/verify-v25-tools.ts",
     "verify:agent-protocol": "tsx scripts/verify-v26-protocol.ts",
+    "verify:investigation": "tsx scripts/verify-v27-investigation.ts",
+    "verify:v27-api": "node scripts/verify-v27-api.mjs",
     "test:unit": "tsx scripts/unit-tests.ts",
     "test:e2e": "node scripts/e2e-tests.mjs",
     "db:studio": "prisma studio"
