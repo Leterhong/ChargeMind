@@ -37,6 +37,8 @@
 
 - 默认 500m；可选 250/500/1000。城市 bbox 来自 `RegionBoundary`（缓存命中时），否则按中心 ± 12km 估算并标记 `scopeSource=estimated`。
 - 单次分析格网上限 **12000**；超过则按 1.25 倍放大 cellM，并在结果的 `grid.cellM` 中返回**实际**尺寸（不会静默按 500m 计算）。
+- 最近站搜索上限收敛为 `min(max(2×半径, 2000), 10000)`：只需判断"是否在服务半径内"，避免`半径×6` 导致全城桶扫描（实测 5km 半径会让 Node 事件循环阻塞 11s）。
+- `radiusM` 上限 **3000**（API/服务双重校验），与 500/1k/2k/3k 的业务口径一致。
 - `PointIndex`：把设施按 ≈500m 桶分组的均匀网格索引，查询只看邻近桶，避免 O(格网×设施) 全量扫描（深圳市 4500+ 站、7000+ 格仍可秒级完成）。
 
 ---
@@ -127,8 +129,9 @@ score = 100 × ( w_d·demandScore + w_s·supplyGapScore + w_c·competitionScore 
 - 缓存键：`sha256(version + gridLimit + city + kind + 归一化参数 + 指纹)`；存 `SpatialAnalysisResult.cacheKey`（唯一）。
 - 数据更新（新增/删除 POI、重新采集）→ 指纹变化 → 缓存键变化 → 自然失效，不需要手工清缓存。
 - `force=1`：跳过缓存读取，`upsert` 同一条结果并返回 `cached=false`。
-- 后台任务：`SpatialAnalysisTask`（queued/running/succeeded/failed/cancelled），同一缓存键的排队/运行任务会复用；支持取消（计算前后检查）与重试。
-- 并发/重复：`cacheKey` 唯一 + `findFirst` 去重。
+- 后台任务：`SpatialAnalysisTask`（queued/running/succeeded/failed/cancelled），同一缓存键的排队/运行任务会复用；支持重试（失败任务从 queued 重新执行）。
+- **取消语义（如实）**：取消在计算**前后**检查；单次分析是同步 CPU 任务（典型 <2s），无法中途打断。终态任务取消返回 422。若后续引入 worker/分片，可支持真正的运行中取消。
+- 并发/重复：`cacheKey` 唯一 + `findFirst` 去重（并发重复提交实测返回同一 task id）。
 
 ---
 

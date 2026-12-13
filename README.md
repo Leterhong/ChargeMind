@@ -193,7 +193,8 @@ docs/             # 交付文档（见下）
 
 | 文档 | 内容 |
 |---|---|
-| [docs/v24-acceptance-report.md](docs/v24-acceptance-report.md) | **V2.4 验收报告**（功能/文件/数据库/API/算法/公式/测试/未完成/限制/风险/V2.5 建议） |
+| [docs/v24-final-acceptance.md](docs/v24-final-acceptance.md) | **V2.4 最终独立验收报告**（8 项任务、13 项重点验证、需求 POI 审计、迁移检查、A–E 分类与结论） |
+| [docs/v24-acceptance-report.md](docs/v24-acceptance-report.md) | V2.4 验收报告（功能/文件/数据库/API/算法/公式/测试/未完成/限制/风险/V2.5 建议） |
 | [docs/v24-audit.md](docs/v24-audit.md) | **V2.4 开发审计**（已有能力、重复算法、数据与性能约束、修改清单） |
 | [docs/v24-spatial-engine.md](docs/v24-spatial-engine.md) | **空间引擎算法与接口**（坐标/覆盖/密度/竞争/盲区/机会公式、缓存与任务、API） |
 | [docs/v23-acceptance-report.md](docs/v23-acceptance-report.md) | V2.3 验收报告（10 项验收逐条证据） |
