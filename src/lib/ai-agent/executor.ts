@@ -56,9 +56,16 @@ function buildPlan(): AgentPlanStep[] {
   ];
 }
 
-async function assertNotCancelled(taskId: string): Promise<boolean> {
-  const row = await prisma.agentTask.findUnique({ where: { id: taskId }, select: { status: true } });
-  return row?.status === "cancelled" || row?.status === "failed";
+/**
+ * 运行代次校验：取消或重试会改变 status/startedAt；
+ * 旧协程发现代次不一致立即退出，避免"取消后重试"时旧运行继续写候选/报告。
+ */
+async function isRunSuperseded(taskId: string, startedAt: Date): Promise<boolean> {
+  const row = await prisma.agentTask.findUnique({ where: { id: taskId }, select: { status: true, startedAt: true } });
+  if (!row) return true;
+  if (row.status !== "running") return true;
+  if (!row.startedAt || row.startedAt.getTime() !== startedAt.getTime()) return true;
+  return false;
 }
 
 function planProgress(plan: AgentPlanStep[]): number {
@@ -166,14 +173,15 @@ export async function runAgentTask(taskId: string): Promise<void> {
   const started = Date.now();
   let toolCalls = 0;
 
+  const runStartedAt = new Date();
   await prisma.agentTask.update({
     where: { id: taskId },
-    data: { status: "running", startedAt: new Date(), plan: plan as unknown as object, progress: 0, error: null },
+    data: { status: "running", startedAt: runStartedAt, plan: plan as unknown as object, progress: 0, error: null },
   });
 
   try {
     for (let i = 0; i < plan.length; i += 1) {
-      if (await assertNotCancelled(taskId)) return;
+      if (await isRunSuperseded(taskId, runStartedAt)) return;
       if (Date.now() - started > TASK_TIMEOUT_MS) throw Errors.upstream("任务总时长超时");
 
       const step = plan[i]!;
@@ -186,6 +194,7 @@ export async function runAgentTask(taskId: string): Promise<void> {
       if (step.key === "coverage") {
         const q = ctx.artifacts.quality;
         if (!q || !q.sufficient) {
+          if (await isRunSuperseded(taskId, runStartedAt)) return;
           for (const later of plan.slice(i)) {
             later.status = "skipped";
             later.summary = "数据不足，跳过分析";
@@ -240,7 +249,7 @@ export async function runAgentTask(taskId: string): Promise<void> {
         if (step.key === "report") {
           const report = await withTimeout(createAgentReport(taskId), TOOL_TIMEOUT_MS, "生成报告");
           // 报告生成期间被取消：删除刚生成的报告，不留下"成功结果"
-          if (await assertNotCancelled(taskId)) {
+          if (await isRunSuperseded(taskId, runStartedAt)) {
             await prisma.report.deleteMany({ where: { id: report.id } });
             await prisma.agentTask.update({ where: { id: taskId }, data: { reportId: null } });
             return;
@@ -279,6 +288,7 @@ export async function runAgentTask(taskId: string): Promise<void> {
         evidenceIds.push(evidence.id);
 
         if (step.key === "candidates") {
+          if (await isRunSuperseded(taskId, runStartedAt)) return;
           const drafts = ctx.artifacts.candidates ?? [];
           for (const c of drafts) {
             await prisma.agentCandidate.create({
@@ -406,6 +416,7 @@ export async function runAgentTask(taskId: string): Promise<void> {
       }
     }
 
+    if (await isRunSuperseded(taskId, runStartedAt)) return;
     await prisma.agentTask.update({
       where: { id: taskId },
       data: {
