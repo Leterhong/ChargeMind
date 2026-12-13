@@ -44,6 +44,8 @@ async function main() {
   ck("同位置候选自动匹配", m.length === 1 && m[0]!.status === "auto" && m[0]!.confidence >= 0.78, JSON.stringify(m[0]));
   const farSameName = matchCandidates(p, [{ id: "n2", name: "同名", centerLng: 114.5, centerLat: 22.9, cellM: 800 }]);
   ck("名称相同但距离远不匹配", farSameName.length === 0);
+  const pending = matchCandidates(p, [{ id: "n3", name: "偏移", centerLng: 113.9318, centerLat: 22.52, cellM: 800 }]);
+  ck("中等置信度进入待确认", pending.length === 1 && pending[0]!.status === "pending", JSON.stringify(pending[0]));
   const split = matchCandidates(
     [{ id: "p1", name: "A", centerLng: 113.93, centerLat: 22.52, cellM: 1000 }],
     [

@@ -28,6 +28,11 @@ async function poll(taskId, timeout = 120000) {
   }
   return null;
 }
+async function prismaCountReports(...ids) {
+  let n = 0;
+  for (const id of ids) if (id) { const r = await req(`/api/reports/${id}`); if (r.status === 200) n += 1; }
+  return n;
+}
 await req("/api/auth/login", { method: "POST", body: { password: PW } });
 await req("/api/city/switch", { method: "POST", body: { cityKey: "440300" } });
 
@@ -61,6 +66,11 @@ ck("对比版本号正确", cdata?.fromTask?.revision === 1 && cdata?.toTask?.re
 const req3 = { ...req1, budgetWan: 300, radiusM: 3000, categories: ["office", "transit_hub"] };
 const v3 = await createVersion("V3", req3, "改成 3000 米、办公和交通枢纽，预算 300 万");
 ck("V3 成功", v3.task?.status === "succeeded", `status=${v3.task?.status}`);
+if (v3.task?.reportId) {
+  const rep = await req(`/api/reports/${v3.task.reportId}`);
+  const heads = (rep.json?.data?.content?.sections ?? []).map((x) => x.heading);
+  ck("V3 报告包含跨版本变化章节", rep.status === 200 && heads.includes("跨版本候选变化（相对上一版本）"), JSON.stringify(heads));
+}
 const cmp3 = await req(`/api/agent/investigations/${invId}/compare?fromTaskId=${v2.task.id}&toTaskId=${v3.task.id}`);
 const c3 = cmp3.json?.data;
 ck("V2→V3 对比有新增/淘汰/持续变化", cmp3.status === 200 && c3?.changes?.length > 0 && Object.values(c3.summary ?? {}).some((n) => n > 0), JSON.stringify(c3?.summary));
@@ -84,6 +94,8 @@ const cross = await req(`/api/agent/investigations/${invId}/compare`);
 ck("跨城对比 403", cross.status === 403, `status=${cross.status}`);
 await req("/api/city/switch", { method: "POST", body: { cityKey: "440300" } });
 
+const reportCount = await prismaCountReports(v1.task?.reportId, v2.task?.reportId, v3.task?.reportId);
+ck("三版报告均存在（历史未覆盖）", reportCount === 3, `reports=${reportCount}`);
 console.log(JSON.stringify({ investigationId: invId, tasks: [v1.task?.id, v2.task?.id, v3.task?.id], keys: keys1 }));
 console.log(`\n== Phase3 API：通过 ${pass}，失败 ${fail} ==`);
 if (fail > 0) process.exitCode = 1;

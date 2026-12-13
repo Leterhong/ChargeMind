@@ -209,6 +209,9 @@ docs/             # 交付文档（见下）
 
 | 文档 | 内容 |
 |---|---|
+| [docs/v27-phase3-acceptance.md](docs/v27-phase3-acceptance.md) | **V2.7 Phase 3 验收报告**（候选身份/生命周期/匹配/变化/报告、A–D、遗留） |
+| [docs/v27-phase3-design.md](docs/v27-phase3-design.md) | **V2.7 Phase 3 设计**（CandidateIdentity/Match/Change、算法、事务、API） |
+| [docs/v27-phase3-audit.md](docs/v27-phase3-audit.md) | **V2.7 Phase 3 审计**（现有候选/版本/证据缺口、历史兼容策略） |
 | [docs/v27-map-acceptance.md](docs/v27-map-acceptance.md) | **V2.7 地图专项验收**（高德 2.0、GCJ02、12 图层、版本隔离、浏览器/回归/尚未验证） |
 | [docs/v27-map-architecture.md](docs/v27-map-architecture.md) | **V2.7 地图架构**（MapLayerManager、/api/map/context、图层/坐标/性能） |
 | [docs/v27-map-audit.md](docs/v27-map-audit.md) | **V2.7 地图审计**（现有实现、坐标、性能、交互缺口与修改范围） |

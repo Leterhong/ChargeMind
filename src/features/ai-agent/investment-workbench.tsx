@@ -190,6 +190,7 @@ export function InvestmentWorkbench({
   const [compareError, setCompareError] = useState<string | null>(null);
   const [aiExplanation, setAiExplanation] = useState<{ summary: string; causes: Array<{ candidateKey: string; cause: string; explanation: string }>; caveats: string[]; source: string } | null>(null);
   const [explaining, setExplaining] = useState(false);
+  const [candidateHistory, setCandidateHistory] = useState<{ candidateKey: string; history: Array<{ revision: number; lifecycle: string | null; score: number; grade: string; createdAt: string }>; changes: Array<{ changeType: string; summary: string; cause: string }> } | null>(null);
   const aiTokenRef = useRef<object | null>(null);
   const aiInFlightRef = useRef(false);
   const startingRef = useRef(false);
@@ -439,6 +440,16 @@ export function InvestmentWorkbench({
       setExplaining(false);
     }
   }, [comparison, modelId, task?.investigationId]);
+
+  const loadCandidateHistory = useCallback(async (key: string) => {
+    if (!task?.investigationId || !key) return;
+    try {
+      const res = await api.get<{ candidateKey: string; history: Array<{ revision: number; lifecycle: string | null; score: number; grade: string; createdAt: string }>; changes: Array<{ changeType: string; summary: string; cause: string }> }>(`/api/agent/investigations/${task.investigationId}/candidates/${encodeURIComponent(key)}`);
+      setCandidateHistory(res);
+    } catch (e) {
+      setError(e instanceof ApiClientError ? e.message : "候选轨迹加载失败");
+    }
+  }, [task?.investigationId]);
 
   const confirm = useCallback(async () => {
     if (!requirement || startingRef.current) return;
@@ -1129,7 +1140,21 @@ export function InvestmentWorkbench({
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-sm">候选详情 #{selectedCandidate.rank}</CardTitle></CardHeader>
             <CardContent className="space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+                <span>{selectedCandidate.candidateKey ?? "历史候选（无身份）"}</span>
+                <Badge tone={selectedCandidate.lifecycle === "eliminated" ? "red" : selectedCandidate.lifecycle === "pending_review" ? "gray" : selectedCandidate.lifecycle === "changed" ? "amber" : "teal"}>{selectedCandidate.lifecycle ?? "legacy"}</Badge>
+              </div>
               <div className="text-ink-muted">{selectedCandidate.centerLng.toFixed(6)}, {selectedCandidate.centerLat.toFixed(6)} · 格网 {selectedCandidate.cellM}m</div>
+              {selectedCandidate.candidateKey && (
+                <Button size="sm" variant="outline" onClick={() => void loadCandidateHistory(selectedCandidate.candidateKey!)}>历史轨迹</Button>
+              )}
+              {candidateHistory?.candidateKey === selectedCandidate.candidateKey && (
+                <div className="rounded-md bg-slate-50 p-2 text-[11px]">
+                  <div className="font-medium text-ink">跨版本轨迹</div>
+                  {candidateHistory.history.map((h) => <div key={h.revision}>V{h.revision} · {h.lifecycle ?? "legacy"} · {h.score}（{h.grade}）</div>)}
+                  {candidateHistory.changes.map((ch, i) => <div key={i} className="text-ink-muted">{ch.changeType}：{ch.summary}（{ch.cause}）</div>)}
+                </div>
+              )}
               <div>机会分 <b>{selectedCandidate.score}</b>（{selectedCandidate.grade} / {selectedCandidate.confidence}）；最近站 {String(selectedCandidate.metrics.nearestFacilityM ?? "-")}m</div>
               <div>
                 <div className="font-medium text-ink">优势</div>

@@ -469,6 +469,8 @@ model AgentCandidate {
   createdAt       DateTime           @default(now())
 
   @@index([taskId, rank])
+  @@index([candidateKey])
+  @@index([identityId])
 }
 
 model AgentDecision {
