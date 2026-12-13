@@ -49,7 +49,7 @@ export function Sidebar() {
         })}
       </nav>
       {open && (
-        <div className="border-t border-surface-border p-3 text-[11px] leading-relaxed text-ink-muted">
+        <div className="hidden border-t border-surface-border p-3 text-[11px] leading-relaxed text-ink-muted md:block">
           数据来源：高德开放平台
           <br />
           坐标系统一 GCJ02
