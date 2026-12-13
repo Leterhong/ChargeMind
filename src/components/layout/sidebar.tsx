@@ -24,7 +24,7 @@ export function Sidebar() {
         {open && (
           <span className="leading-tight">
             <span className="block text-[15px] font-bold text-primary-deep">ChargeMind</span>
-            <span className="block text-[10.5px] text-ink-muted">充电设施智能选址决策</span>
+            <span className="block text-[10.5px] text-ink-muted">城市空间智能与投资决策</span>
           </span>
         )}
       </Link>

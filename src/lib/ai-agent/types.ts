@@ -157,6 +157,26 @@ export interface DuplicateAssessment {
   policy: string;
 }
 
+export interface AiRequirementField {
+  value: unknown;
+  source: "explicit" | "inferred" | "context" | "default";
+  note?: string;
+}
+
+export interface AiRequirementUnderstanding {
+  requirement: AgentRequirement;
+  extractedFields: Record<string, AiRequirementField>;
+  uncertainFields: Array<{ field: string; reason: string }>;
+  missingInformation: string[];
+  clarificationQuestions: string[];
+  assumptions: string[];
+  summary: string;
+  warnings: string[];
+  /** model = 真实模型解析；deterministic = 规则解析降级 */
+  source: "model" | "deterministic";
+  model: { configId: string; displayName: string; modelId: string } | null;
+}
+
 export interface AgentTaskDetailDto {
   id: string;
   conversationId: string | null;

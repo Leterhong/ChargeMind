@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/primitives";
 import { EmptyState } from "@/components/ui/states";
 import { AmapView, type MapLayerDef, type SpatialCellView } from "@/components/map/amap-view";
 import { cn } from "@/lib/utils";
-import type { AgentRequirement, AgentTaskDetailDto } from "@/lib/ai-agent/types";
+import type { AgentRequirement, AgentTaskDetailDto, AiRequirementUnderstanding } from "@/lib/ai-agent/types";
 
 export interface WorkbenchModel {
   id: string;
@@ -94,6 +94,17 @@ const CATEGORY_LABELS: Array<{ key: string; label: string }> = [
 
 const EXAMPLE = "我准备在深圳市建设新能源汽车充电站，预算 100 万元，希望寻找三个值得进一步考察的区域，优先考虑住宅区和商业区。";
 
+const AI_FIELD_LABELS: Record<string, string> = {
+  cityKey: "城市",
+  budgetWan: "预算（万元）",
+  targetCount: "候选数量",
+  categories: "偏好场景",
+  districts: "区县偏好",
+  radiusM: "服务半径（m）",
+  constraints: "限制/排除条件",
+  notes: "补充说明",
+};
+
 const REC_LABEL: Record<string, string> = {
   recommend_visit: "推荐实地考察",
   next_round: "可进入下一轮",
@@ -146,6 +157,9 @@ export function InvestmentWorkbench({
   const [requirement, setRequirement] = useState<AgentRequirement | null>(null);
   const [questions, setQuestions] = useState<string[]>([]);
   const [parsing, setParsing] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResult, setAiResult] = useState<AiRequirementUnderstanding | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [task, setTask] = useState<AgentTaskDetailDto | null>(null);
   const [selectedRank, setSelectedRank] = useState<number | null>(null);
@@ -251,38 +265,74 @@ export function InvestmentWorkbench({
     [refreshInvestigations, stopPolling],
   );
 
-  const parse = useCallback(async () => {
+  const applyUnderstanding = useCallback((res: AiRequirementUnderstanding, text: string) => {
+    setRequirement(res.requirement);
+    setQuestions(res.clarificationQuestions ?? res.requirement.questions ?? []);
+    setAiResult(res);
+    setAiError(null);
+    setMessages((m) => [
+      ...m,
+      {
+        role: "assistant",
+        text:
+          (res.source === "model" ? "AI 已理解需求：" : "已使用规则解析：") +
+          res.summary +
+          "\n" +
+          (res.missingInformation.length > 0 ? `仍需确认：${res.missingInformation.join("；")}\n` : "") +
+          "请在下方检查 AI 识别结果与结构化表单，修改后点击“确认并开始调查”。",
+      },
+    ]);
+    if (text) setInput(text);
+  }, []);
+
+  const understandAI = useCallback(async () => {
     const text = input.trim();
-    if (text.length < 2 || parsing) return;
-    setError(null);
-    setParsing(true);
+    if (text.length < 2 || aiLoading) return;
+    if (!modelId) {
+      setAiError("请先在左侧选择已配置的 AI 模型；也可以使用“规则解析”继续。");
+      return;
+    }
+    setAiLoading(true);
+    setAiError(null);
     setMessages((m) => [...m, { role: "user", text }]);
     try {
-      const res = await api.post<{ requirement: AgentRequirement; questions: string[]; needsConfirmation: boolean; city: { adcode: string; name: string } }>(
-        "/api/agent/investigate",
-        { message: text, modelConfigId: modelId || undefined, previousRequirement: requirement ?? undefined },
-      );
-      setRequirement(res.requirement);
-      setQuestions(res.questions ?? []);
-      setMessages((m) => [
-        ...m,
-        {
-          role: "assistant",
-          text:
-            `我已识别以下条件（城市：${res.requirement.cityName}）：预算 ${res.requirement.budgetWan ?? "未提供"} 万，候选 ${res.requirement.targetCount ?? "未提供"} 个，` +
-            `场景 ${res.requirement.categories.length} 类，半径 ${res.requirement.radiusM}m。\n` +
-            (res.questions.length > 0 ? `还需要补充：\n- ${res.questions.join("\n- ")}` : "条件已齐全，请确认后开始分析。") +
-            "\n请检查右侧/下方表单，可直接修改后确认。",
-        },
-      ]);
+      const res = await api.post<AiRequirementUnderstanding>("/api/agent/requirements/understand", {
+        rawInput: text,
+        modelConfigId: modelId,
+        investigationId,
+        fallback: false,
+      });
+      applyUnderstanding(res, text);
     } catch (e) {
-      const msg = e instanceof ApiClientError ? e.message : "需求解析失败";
-      setError(msg);
-      setMessages((m) => [...m, { role: "assistant", text: `需求解析失败：${msg}` }]);
+      const msg = e instanceof ApiClientError ? e.message : "AI 需求理解失败";
+      setAiError(msg);
+      setMessages((m) => [...m, { role: "assistant", text: `AI 需求理解失败：${msg}。原始输入已保留，可改用规则解析或手动填写。` }]);
+    } finally {
+      setAiLoading(false);
+    }
+  }, [aiLoading, applyUnderstanding, input, investigationId, modelId]);
+
+  const parseRule = useCallback(async () => {
+    const text = input.trim();
+    if (text.length < 2 || parsing) return;
+    setParsing(true);
+    setAiError(null);
+    setMessages((m) => [...m, { role: "user", text }]);
+    try {
+      const res = await api.post<AiRequirementUnderstanding>("/api/agent/requirements/understand", {
+        rawInput: text,
+        investigationId,
+        fallback: true,
+      });
+      applyUnderstanding(res, text);
+    } catch (e) {
+      const msg = e instanceof ApiClientError ? e.message : "规则解析失败";
+      setAiError(msg);
+      setMessages((m) => [...m, { role: "assistant", text: `规则解析失败：${msg}` }]);
     } finally {
       setParsing(false);
     }
-  }, [input, modelId, parsing]);
+  }, [applyUnderstanding, input, investigationId, parsing]);
 
   const confirm = useCallback(async () => {
     if (!requirement || starting) return;
@@ -378,7 +428,7 @@ export function InvestmentWorkbench({
   };
 
   return (
-    <div className="grid min-h-[calc(100vh-64px)] grid-cols-1 gap-3 p-3 xl:grid-cols-[240px_minmax(0,1fr)_360px]">
+    <div className="grid min-h-[calc(100vh-64px)] grid-cols-1 gap-3 p-3 xl:grid-cols-[260px_minmax(0,1fr)_380px] 2xl:grid-cols-[280px_minmax(0,1fr)_420px]">
       {/* 左：调查/历史任务与报告 */}
       <aside className="space-y-3">
         <Card>
@@ -499,6 +549,9 @@ export function InvestmentWorkbench({
                 <Input type="number" min={4} max={30} value={maxToolCalls} onChange={(e) => setMaxToolCalls(Math.max(4, Math.min(30, Number(e.target.value) || 4)))} className="h-7" />
               </label>
             </div>
+            {enabledModels.length > 0 && !modelId && (
+              <p className="text-[11px] text-amber-700">未选择模型：AI 理解需求需先选择模型；也可以直接使用“规则解析”。</p>
+            )}
             <p className="text-[11px] text-ink-muted">
               模型只能通过服务端工具读取业务数据；不接触数据库、不执行 SQL/Shell、不修改证据。未配置模型时不产生任何模型费用。
             </p>
@@ -538,12 +591,16 @@ export function InvestmentWorkbench({
                 placeholder="描述投资需求：城市、预算、候选数量、偏好场景…"
                 className="min-h-[64px]"
               />
-              <div className="flex w-24 flex-col gap-2">
-                <Button onClick={() => void parse()} disabled={parsing || input.trim().length < 2}>
-                  {parsing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-                  解析需求
+              <div className="flex w-32 flex-col gap-2">
+                <Button onClick={() => void understandAI()} disabled={aiLoading || input.trim().length < 2 || !modelId} title={!modelId ? "请先选择模型" : undefined}>
+                  {aiLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bot className="h-4 w-4" />}
+                  AI 理解需求
                 </Button>
-                <Button variant="outline" onClick={() => { setRequirement(null); setTask(null); setInvestigationId(null); setMessages((m) => [...m, { role: "assistant", text: "已新建调查，请输入新的投资需求。" }]); }}>
+                <Button variant="outline" onClick={() => void parseRule()} disabled={parsing || input.trim().length < 2}>
+                  {parsing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                  规则解析
+                </Button>
+                <Button variant="ghost" onClick={() => { setRequirement(null); setTask(null); setInvestigationId(null); setAiResult(null); setAiError(null); setMessages((m) => [...m, { role: "assistant", text: "已新建调查，请输入新的投资需求。" }]); }}>
                   新任务
                 </Button>
               </div>
@@ -641,6 +698,75 @@ export function InvestmentWorkbench({
               )}
             </CardContent>
           </Card>
+        )}
+
+        {aiResult && (
+          <Card>
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-sm">AI 需求理解结果</CardTitle>
+                <Badge tone={aiResult.source === "model" ? "teal" : "amber"}>{aiResult.source === "model" ? "模型解析" : "规则解析"}</Badge>
+              </div>
+              <CardDescription>{aiResult.summary}</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+                {Object.entries(aiResult.extractedFields).map(([key, f]) => (
+                  <div key={key} className="rounded-md bg-slate-50 p-2">
+                    <div className="flex items-center justify-between gap-1 text-[11px] text-ink-muted">
+                      <span>{AI_FIELD_LABELS[key] ?? key}</span>
+                      <Badge tone={f.source === "explicit" ? "teal" : f.source === "inferred" ? "amber" : "gray"}>
+                        {f.source === "explicit" ? "用户明确" : f.source === "inferred" ? "AI 推断" : f.source === "context" ? "上版继承" : "默认"}
+                      </Badge>
+                    </div>
+                    <div className="mt-1 font-medium text-ink">
+                      {Array.isArray(f.value) ? (f.value.length > 0 ? f.value.join("、") : "—") : f.value === null || f.value === undefined ? "—" : String(f.value)}
+                    </div>
+                    {f.note && <div className="mt-0.5 text-[10px] text-ink-muted">{f.note}</div>}
+                  </div>
+                ))}
+              </div>
+              {aiResult.warnings.length > 0 && (
+                <div className="rounded-md bg-amber-50 p-2 text-amber-800">
+                  <div className="font-medium">提醒</div>
+                  <ul className="list-disc pl-4">{aiResult.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+                </div>
+              )}
+              {aiResult.uncertainFields.length > 0 && (
+                <div>
+                  <div className="font-medium text-ink">不确定项</div>
+                  <ul className="list-disc pl-4 text-ink-muted">{aiResult.uncertainFields.map((u) => <li key={u.field}>{u.field}：{u.reason}</li>)}</ul>
+                </div>
+              )}
+              {aiResult.missingInformation.length > 0 && (
+                <div>
+                  <div className="font-medium text-ink">缺失信息 / 待确认</div>
+                  <ul className="list-disc pl-4 text-amber-700">{aiResult.missingInformation.map((m) => <li key={m}>{m}</li>)}</ul>
+                </div>
+              )}
+              {aiResult.assumptions.length > 0 && (
+                <div>
+                  <div className="font-medium text-ink">AI 假设（不是用户事实）</div>
+                  <ul className="list-disc pl-4 text-ink-muted">{aiResult.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={() => void understandAI()} disabled={aiLoading || !modelId}>
+                  重新理解
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => void parseRule()} disabled={parsing}>
+                  改用规则解析
+                </Button>
+                <span className="self-center text-[11px] text-ink-muted">请检查并修改下方结构化需求，确认后才会创建调查版本。</span>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {aiError && (
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            AI 需求理解失败：{aiError}。原始输入已保留，可重试或改用规则解析。
+          </div>
         )}
 
         {task && (

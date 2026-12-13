@@ -18,7 +18,7 @@ export const NAV_ITEMS = [
   { href: "/business-analysis", label: "商圈分析", icon: Building2, desc: "需求锚点与供给盘点" },
   { href: "/competitor-analysis", label: "竞争分析", icon: Swords, desc: "竞品分布与距离矩阵" },
   { href: "/scenario-simulation", label: "情景模拟", icon: SlidersHorizontal, desc: "参数调整与反事实对比" },
-  { href: "/ai-agent", label: "AI 助手", icon: Bot, desc: "任务编排与模型配置" },
+  { href: "/ai-agent", label: "AI 投资调查", icon: Bot, desc: "自然语言需求、调查版本与决策" },
   { href: "/decision-reports", label: "决策报告", icon: FileText, desc: "评审材料与结论存档" },
   { href: "/settings", label: "设置", icon: Settings, desc: "模型、数据源与系统状态" },
 ] as const;

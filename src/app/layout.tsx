@@ -6,7 +6,7 @@ import { getCurrentCityResolution } from "@/lib/city-context";
 
 export const metadata: Metadata = {
   title: "ChargeMind · 充电设施智能选址决策平台",
-  description: "全国城市级新能源基础设施智能选址与空间决策平台（V2.3）",
+  description: "AI 驱动的城市空间智能与新能源基础设施投资决策平台（V2.7）",
 };
 
 export interface ShellCity {

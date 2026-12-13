@@ -52,7 +52,7 @@ export function Topbar({ city }: { city: ShellCity }) {
             <AlertTriangle size={12} /> 城市已回退
           </span>
         )}
-        <Badge tone="teal">V2.3 · 全国城市</Badge>
+        <Badge tone="teal">V2.7 · 投资调查</Badge>
         <Button variant="ghost" size="sm" onClick={logout} disabled={busy} aria-label="退出登录">
           <LogOut size={14} />
           <span className="hidden sm:inline">退出</span>
