@@ -15,6 +15,8 @@ import type {
 } from "@/lib/ai-agent/types";
 import { parseRequirement, normalizeConfirmedRequirement, finalizeRequirement } from "@/lib/ai-agent/requirements";
 import { chatWithUserModel } from "@/services/model-client";
+import { capabilitiesAllowTools } from "@/lib/ai-agent/capabilities";
+import { runModelDrivenTask, ModelFallbackError } from "@/lib/ai-agent/model-runner";
 
 const TOOL_TIMEOUT_MS = 25000;
 const TASK_TIMEOUT_MS = 180000;
@@ -79,6 +81,7 @@ export async function startAgentTask(opts: {
   conversationId?: string | null;
   requirement?: AgentRequirement | null;
   modelConfigId?: string | null;
+  budget?: { maxModelCalls?: number; maxToolCalls?: number; maxInputTokens?: number; maxMinutes?: number } | null;
 }): Promise<{ taskId?: string; conversationId: string; needsConfirmation?: boolean; requirement?: AgentRequirement; questions?: string[]; parse?: RequirementParseResult }> {
   const currentCity = await getCurrentCityKey();
   const city = await requireCity(currentCity);
@@ -132,6 +135,7 @@ export async function startAgentTask(opts: {
       status: "queued",
       plan: buildPlan() as unknown as object,
       modelConfigId: opts.modelConfigId ?? null,
+      budget: (opts.budget ?? null) as unknown as object,
     },
   });
 
@@ -166,6 +170,36 @@ export async function runAgentTask(taskId: string): Promise<void> {
       data: { status: "failed", error: "城市不存在或未启用，任务无法执行", finishedAt: new Date() },
     });
     return;
+  }
+
+  // V2.6：有模型配置且通过能力探测 → 真实模型自主工具调用；否则显式降级。
+  if (task.modelConfigId) {
+    const cfg = await prisma.modelConfig.findUnique({ where: { id: task.modelConfigId } });
+    if (!cfg) {
+      await prisma.agentTask.update({ where: { id: taskId }, data: { mode: "fallback", modelError: "模型配置不存在，已降级为确定性分析" } });
+    } else if (!cfg.enabled) {
+      await prisma.agentTask.update({ where: { id: taskId }, data: { mode: "fallback", modelError: "模型配置已停用，已降级为确定性分析" } });
+    } else if (!capabilitiesAllowTools(cfg.capabilities)) {
+      await prisma.agentTask.update({
+        where: { id: taskId },
+        data: { mode: "fallback", modelName: `${cfg.displayName} / ${cfg.modelId}`, modelError: "该模型未通过 Tool Calling/工具结果回传能力探测，已降级为确定性分析" },
+      });
+    } else {
+      try {
+        await runModelDrivenTask(taskId);
+        return;
+      } catch (e) {
+        if (e instanceof ModelFallbackError) {
+          await prisma.agentTask.update({
+            where: { id: taskId },
+            data: { mode: "fallback", modelName: `${cfg.displayName} / ${cfg.modelId}`, modelError: `模型不可用：${e.reason}；已降级为确定性分析` },
+          });
+        } else {
+          // 模型任务已在 runner 内标记失败，避免把失败伪装成成功
+          return;
+        }
+      }
+    }
   }
   const plan = buildPlan();
   const ctx: ToolContext = { taskId, cityAdcode: task.cityAdcode, cityName: city.name, requirement: req, artifacts: {} };
@@ -531,6 +565,14 @@ export async function getAgentTaskDetail(taskId: string, cityAdcode?: string): P
     reportId: task.reportId,
     modelConfigId: task.modelConfigId,
     toolCallCount: task.toolCallCount,
+    mode: (task.mode as "model" | "deterministic" | "fallback") ?? "deterministic",
+    modelName: task.modelName,
+    modelError: task.modelError,
+    modelCalls: task.modelCalls,
+    inputTokens: task.inputTokens,
+    outputTokens: task.outputTokens,
+    budget: (task.budget as unknown as AgentTaskDetailDto["budget"]) ?? null,
+    trust: (task.trust as unknown as AgentTaskDetailDto["trust"]) ?? null,
     createdAt: task.createdAt.toISOString(),
     updatedAt: task.updatedAt.toISOString(),
     startedAt: task.startedAt?.toISOString() ?? null,
@@ -553,6 +595,7 @@ export async function getAgentTaskDetail(taskId: string, cityAdcode?: string): P
       strengths: c.strengths as string[],
       risks: c.risks as string[],
       investigations: c.investigations as string[],
+      aiJudgement: c.aiJudgement as AgentTaskDetailDto["candidates"][number]["aiJudgement"],
       evidenceId: c.evidenceId,
     })),
     toolCalls: task.toolCalls.map((t) => ({
@@ -584,6 +627,9 @@ export async function getAgentTaskDetail(taskId: string, cityAdcode?: string): P
           rationale: task.decision.rationale,
           uncertainty: task.decision.uncertainty as string[],
           evidenceIds: task.decision.evidenceIds as string[],
+          modelNarrative: task.decision.modelNarrative,
+          counterQuestions: (task.decision.counterQuestions as string[] | null) ?? [],
+          confidence: task.decision.confidence,
         }
       : null,
     dataQuality: quality,

@@ -24,6 +24,7 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
       candidates: { orderBy: { rank: "asc" } },
       decision: true,
       evidence: { orderBy: { createdAt: "asc" } },
+      toolCalls: { orderBy: { createdAt: "asc" } },
     },
   });
   if (!task) throw Errors.notFound("智能体任务");
@@ -105,6 +106,19 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
   });
 
   sections.push({
+    heading: "AI 分析策略与工具调用",
+    body:
+      `执行模式：${task.mode === "model" ? "真实模型自主工具调用" : task.mode === "fallback" ? "确定性降级（模型不可用/未通过能力探测）" : "确定性分析"}；` +
+      `模型：${task.modelName ?? "未启用"}；模型调用 ${task.modelCalls} 次；工具调用 ${task.toolCallCount} 次；` +
+      `Token：输入 ${task.inputTokens ?? "未提供"} / 输出 ${task.outputTokens ?? "未提供"}（供应商未返回则标记未提供，不估算）。`,
+    table: {
+      headers: ["工具", "来源", "状态", "耗时(ms)", "结果摘要"],
+      rows: task.toolCalls.map((t) => [t.tool, t.source, t.status, String(t.durationMs), (t.resultSummary || t.errorMessage || "").slice(0, 120)]),
+    },
+    note: task.modelError ? `降级原因：${task.modelError}` : "模型只负责选择/解释，工具执行与证据由服务端完成。",
+  });
+
+  sections.push({
     heading: "空间分析方法",
     body:
       "多半径覆盖（并集/重叠/未覆盖）、需求密度（9 类需求权重）、竞争设施（多半径/最近站/重叠）、服务盲区（高/中/低/数据不足）、投资机会评分（需求 0.35 / 缺口 0.30 / 竞争 0.20 / 完整度 0.15）。全部由 V2.4 空间引擎计算，AI 不修改原始结果。",
@@ -150,17 +164,23 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
     });
 
     for (const c of task.candidates) {
+      const ai = c.aiJudgement as
+        | { strengths?: string[]; weaknesses?: string[]; risks?: string[]; counterQuestions?: string[]; recommendation?: string; confidence?: string }
+        | null;
       sections.push({
         heading: `候选 #${c.rank}：${c.name}`,
         body:
           `优势：${(c.strengths as string[]).join("；") || "无高置信优势"}。\n` +
           `风险：${(c.risks as string[]).join("；") || "无"}。\n` +
-          `建议调查：${(c.investigations as string[]).join("；") || "无"}。`,
+          `建议调查：${(c.investigations as string[]).join("；") || "无"}。` +
+          (ai
+            ? `\n\nAI 深度研判（基于上述真实指标）：\n优势：${(ai.strengths ?? []).join("；") || "未提供"}\n劣势：${(ai.weaknesses ?? []).join("；") || "未提供"}\n风险：${(ai.risks ?? []).join("；") || "未提供"}\n反向质疑：${(ai.counterQuestions ?? []).join("；") || "未提供"}\n结论等级：${ai.recommendation ?? "未提供"}（服务端可信度约束后）`
+            : "\n\n本次未启用模型研判。"),
         table: {
           headers: ["指标", "值"],
           rows: [
             ["机会分 / 等级", `${c.score.toFixed(1)} / ${c.grade}`],
-            ["置信度", c.confidence],
+            ["置信度（服务端约束后）", c.confidence],
             ["中心坐标", `${c.centerLng.toFixed(6)}, ${c.centerLat.toFixed(6)}`],
             ["格网尺寸（m）", String(c.cellM)],
           ],
@@ -171,6 +191,43 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
     sections.push({
       heading: "候选区域",
       body: "本次没有满足条件且可评估的候选区域。系统拒绝在数据不足时生成虚假候选。",
+    });
+  }
+
+  const counterQuestions = (task.decision?.counterQuestions as string[] | null) ?? [];
+  sections.push({
+    heading: "AI 深度研判与反向质疑",
+    body:
+      (task.decision?.modelNarrative ? `模型研判：${task.decision.modelNarrative}\n\n` : "") +
+      (counterQuestions.length > 0
+        ? `反向质疑：\n${counterQuestions.map((q) => `- ${q}`).join("\n")}`
+        : "本次没有模型反向质疑（确定性模式或模型未提供）。"),
+    note: "模型只能解释真实指标，不得修改分数、证据或可信度。",
+  });
+
+  const trust = task.trust as
+    | {
+        data?: { level?: string; reasons?: string[] };
+        algorithm?: { level?: string; reasons?: string[] };
+        explanation?: { level?: string; reasons?: string[] };
+        investment?: { level?: string; reasons?: string[] };
+        notes?: string[];
+      }
+    | null;
+  if (trust) {
+    sections.push({
+      heading: "决策可信度（服务端计算）",
+      body: "四类可信度分别计算，不合并为单一精确分数；模型不能覆盖。",
+      table: {
+        headers: ["维度", "等级", "依据"],
+        rows: [
+          ["数据可信度", trust.data?.level ?? "-", (trust.data?.reasons ?? []).join("；")],
+          ["算法计算可信度", trust.algorithm?.level ?? "-", (trust.algorithm?.reasons ?? []).join("；")],
+          ["AI 解释质量", trust.explanation?.level ?? "-", (trust.explanation?.reasons ?? []).join("；")],
+          ["投资决策可信度", trust.investment?.level ?? "-", (trust.investment?.reasons ?? []).join("；")],
+        ],
+      },
+      note: "数据代表性低时，即使模型给出高置信推荐，结论也会被服务端降级。",
     });
   }
 
@@ -214,7 +271,7 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
   });
 
   const content: ReportContent = {
-    modelVersion: "v25_agent",
+    modelVersion: "v26_agent",
     generatedAt: new Date().toISOString(),
     city: { key: req.cityKey, name: req.cityName, adcode: req.cityKey },
     candidate: null,

@@ -121,6 +121,11 @@ model ModelConfig {
   /// 实测探测结果（不信任用户勾选）：supported / unsupported / unknown
   toolCallingSupported String @default("unknown")
   toolCallingCheckedAt DateTime?
+  /// V2.6：完整能力矩阵（chat/stream/tools/toolResult/multiTurn/json）与探测时间
+  capabilities Json?
+  lastProbeAt  DateTime?
+  temperature  Float    @default(0.3)
+  contextWindow Int?
   notes        String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -282,6 +287,9 @@ model AgentToolCall {
   taskId    String?
   task      AgentTask? @relation(fields: [taskId], references: [id], onDelete: Cascade)
   stepIndex Int?
+  /// V2.6：deterministic | model（模型自主调用）
+  source    String   @default("deterministic")
+  round     Int?
   tool      String
   args      Json
   /// 执行时的分析城市（V2.3：6 位市级 adcode）
@@ -319,6 +327,15 @@ model AgentTask {
   reportId       String?
   modelConfigId  String?
   toolCallCount  Int      @default(0)
+  /// V2.6：deterministic | model | fallback
+  mode           String   @default("deterministic")
+  modelCalls     Int      @default(0)
+  inputTokens    Int?
+  outputTokens   Int?
+  modelName      String?
+  modelError     String?
+  budget         Json?
+  trust          Json?
   startedAt      DateTime?
   finishedAt     DateTime?
   createdAt      DateTime @default(now())
@@ -373,6 +390,8 @@ model AgentCandidate {
   strengths     Json
   risks         Json
   investigations Json
+  /// V2.6：模型对候选的深度研判（优势/劣势/风险/反向质疑/结论）
+  aiJudgement   Json?
   evidenceId    String?
   createdAt     DateTime @default(now())
 
@@ -387,6 +406,9 @@ model AgentDecision {
   rationale              String
   uncertainty            Json
   evidenceIds            Json
+  modelNarrative         String?
+  counterQuestions       Json?
+  confidence             String?
   createdAt              DateTime @default(now())
 }
 

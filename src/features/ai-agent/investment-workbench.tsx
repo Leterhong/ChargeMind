@@ -19,6 +19,15 @@ export interface WorkbenchModel {
   modelName: string;
   enabled: boolean;
   toolCallingSupported: string;
+  capabilities?: {
+    toolsUsable?: boolean;
+    chat?: { status?: string };
+    tools?: { status?: string };
+    toolResult?: { status?: string };
+    stream?: { status?: string };
+    json?: { status?: string };
+  } | null;
+  lastProbeAt?: string | null;
 }
 
 export interface WorkbenchCity {
@@ -51,8 +60,14 @@ const CATEGORY_LABELS: Array<{ key: string; label: string }> = [
 
 const EXAMPLE = "我准备在深圳市建设新能源汽车充电站，预算 100 万元，希望寻找三个值得进一步考察的区域，优先考虑住宅区和商业区。";
 
-const STATUS_LABEL: Record<string, string> = {
-  queued: "排队中",
+const REC_LABEL: Record<string, string> = {
+  recommend_visit: "推荐实地考察",
+  next_round: "可进入下一轮",
+  not_priority: "暂不优先",
+  insufficient: "数据不足，暂不判断",
+};
+
+const STATUS_LABEL: Record<string, string> = {  queued: "排队中",
   running: "执行中",
   succeeded: "已完成",
   failed: "失败",
@@ -95,12 +110,15 @@ export function InvestmentWorkbench({
   const [task, setTask] = useState<AgentTaskDetailDto | null>(null);
   const [selectedRank, setSelectedRank] = useState<number | null>(null);
   const [modelId, setModelId] = useState<string>("");
+  const [maxModelCalls, setMaxModelCalls] = useState(6);
+  const [maxToolCalls, setMaxToolCalls] = useState(16);
   const [error, setError] = useState<string | null>(null);
   const [reportPreview, setReportPreview] = useState<{ title: string; sections: Array<{ heading: string; body: string }> } | null>(null);
   const pollRef = useRef<number | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const enabledModels = models.filter((m) => m.enabled);
+  const selectedModel = enabledModels.find((m) => m.id === modelId) ?? null;
   const selectedCandidate = task?.candidates.find((c) => c.rank === selectedRank) ?? task?.candidates[0] ?? null;
 
   useEffect(() => {
@@ -350,14 +368,41 @@ export function InvestmentWorkbench({
               </p>
             ) : (
               <select className="h-8 w-full rounded-md border border-border-soft bg-white px-2" value={modelId} onChange={(e) => setModelId(e.target.value)}>
-                <option value="">不使用模型解读（仅工具结果）</option>
+                <option value="">确定性模式（不调用模型）</option>
                 {enabledModels.map((m) => (
                   <option key={m.id} value={m.id}>{m.displayName}（{m.modelName}）</option>
                 ))}
               </select>
             )}
+            {selectedModel && (
+              <div className="space-y-1 rounded-md bg-slate-50 p-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-1">
+                  <Badge tone={selectedModel.capabilities?.toolsUsable ? "teal" : "amber"}>
+                    工具调用：{selectedModel.capabilities?.toolsUsable ? "可用" : "未通过探测/未检测"}
+                  </Badge>
+                  <Badge tone={selectedModel.capabilities?.stream?.status === "ok" ? "teal" : "gray"}>流式：{selectedModel.capabilities?.stream?.status ?? "未检测"}</Badge>
+                  <Badge tone={selectedModel.capabilities?.json?.status === "ok" ? "teal" : "gray"}>JSON：{selectedModel.capabilities?.json?.status ?? "未检测"}</Badge>
+                </div>
+                <div className="text-ink-muted">
+                  {selectedModel.lastProbeAt ? `最近探测 ${new Date(selectedModel.lastProbeAt).toLocaleString("zh-CN")}` : "尚未做完整能力探测"}
+                </div>
+                {!selectedModel.capabilities?.toolsUsable && (
+                  <div className="text-amber-700">该模型未通过 Tool Calling 探测：任务会显式降级为确定性分析，不会假装模型驱动。</div>
+                )}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2 text-[11px]">
+              <label className="space-y-1">
+                <span className="text-ink-muted">最大模型调用</span>
+                <Input type="number" min={1} max={12} value={maxModelCalls} onChange={(e) => setMaxModelCalls(Math.max(1, Math.min(12, Number(e.target.value) || 1)))} className="h-7" />
+              </label>
+              <label className="space-y-1">
+                <span className="text-ink-muted">最大工具调用</span>
+                <Input type="number" min={4} max={30} value={maxToolCalls} onChange={(e) => setMaxToolCalls(Math.max(4, Math.min(30, Number(e.target.value) || 4)))} className="h-7" />
+              </label>
+            </div>
             <p className="text-[11px] text-ink-muted">
-              模型只用于需求解析与定性解读；不接触数据库、不直接执行工具、不修改指标。
+              模型只能通过服务端工具读取业务数据；不接触数据库、不执行 SQL/Shell、不修改证据。未配置模型时不产生任何模型费用。
             </p>
           </CardContent>
         </Card>
@@ -506,6 +551,9 @@ export function InvestmentWorkbench({
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-sm">执行过程 <span className="text-xs font-normal text-ink-muted">{task.progress}%</span></CardTitle>
                 <div className="flex items-center gap-2">
+                  <Badge tone={task.mode === "model" ? "teal" : task.mode === "fallback" ? "amber" : "gray"}>
+                    {task.mode === "model" ? "模型驱动" : task.mode === "fallback" ? "确定性降级" : "确定性模式"}
+                  </Badge>
                   <Badge tone={statusTone(task.status)}>{STATUS_LABEL[task.status] ?? task.status}</Badge>
                   {["queued", "running"].includes(task.status) && (
                     <Button size="sm" variant="outline" onClick={() => void cancel()}><Square className="h-3.5 w-3.5" /> 取消</Button>
@@ -550,6 +598,17 @@ export function InvestmentWorkbench({
                   ))}
                 </div>
               </div>
+              {task.modelError && (
+                <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                  模型状态：{task.modelError}
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2 text-[11px] text-ink-muted md:grid-cols-4">
+                <div>模型 {task.modelName ?? "未启用"}</div>
+                <div>模型调用 {task.modelCalls} 次</div>
+                <div>工具调用 {task.toolCallCount} 次</div>
+                <div>Token 输入 {task.inputTokens ?? "未提供"} / 输出 {task.outputTokens ?? "未提供"}</div>
+              </div>
               {task.error && <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">失败原因：{task.error}（未生成候选/报告）</div>}
             </CardContent>
           </Card>
@@ -579,6 +638,12 @@ export function InvestmentWorkbench({
                   {c.districtName && <div className="mt-1 text-[11px] text-ink-muted">区县（近似）：{c.districtName}</div>}
                   <div className="mt-1 text-[11px] text-ink-muted">优势：{c.strengths[0] ?? "无高置信优势"}</div>
                   <div className="mt-0.5 text-[11px] text-amber-700">风险：{c.risks[0] ?? "—"}</div>
+                  {c.aiJudgement && (
+                    <div className="mt-1 rounded bg-slate-50 px-2 py-1 text-[11px] text-ink">
+                      AI 研判：{REC_LABEL[c.aiJudgement.recommendation] ?? c.aiJudgement.recommendation}
+                      {c.aiJudgement.confidence ? ` · ${c.aiJudgement.confidence}` : ""}
+                    </div>
+                  )}
                 </button>
               ))}
             </CardContent>
@@ -648,6 +713,31 @@ export function InvestmentWorkbench({
                 <div className="font-medium text-ink">建议调查</div>
                 <ul className="list-disc pl-4 text-ink-muted">{selectedCandidate.investigations.map((s) => <li key={s}>{s}</li>)}</ul>
               </div>
+              {selectedCandidate.aiJudgement && (
+                <div className="space-y-1 rounded-md bg-blue-50/50 p-2">
+                  <div className="font-medium text-ink">AI 深度研判</div>
+                  <div>结论：{REC_LABEL[selectedCandidate.aiJudgement.recommendation] ?? selectedCandidate.aiJudgement.recommendation}</div>
+                  <div>优势：{(selectedCandidate.aiJudgement.strengths ?? []).join("；") || "—"}</div>
+                  <div>劣势：{(selectedCandidate.aiJudgement.weaknesses ?? []).join("；") || "—"}</div>
+                  <div>风险：{(selectedCandidate.aiJudgement.risks ?? []).join("；") || "—"}</div>
+                  <div className="text-amber-700">反向质疑：{(selectedCandidate.aiJudgement.counterQuestions ?? []).join("；") || "—"}</div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {task?.trust && (
+          <Card>
+            <CardHeader className="pb-2"><CardTitle className="text-sm">决策可信度</CardTitle></CardHeader>
+            <CardContent className="space-y-1 text-[11px]">
+              {(["data", "algorithm", "explanation", "investment"] as const).map((k) => (
+                <div key={k} className="flex items-center justify-between gap-2">
+                  <span className="text-ink-muted">{{ data: "数据可信度", algorithm: "算法计算", explanation: "AI 解释", investment: "投资决策" }[k]}</span>
+                  <Badge tone={task.trust![k].level === "high" ? "teal" : task.trust![k].level === "medium" ? "blue" : "amber"}>{task.trust![k].level}</Badge>
+                </div>
+              ))}
+              <p className="pt-1 text-ink-muted">四类分别计算，不合成单一分数；模型不能覆盖。</p>
             </CardContent>
           </Card>
         )}
@@ -658,6 +748,12 @@ export function InvestmentWorkbench({
             <CardContent className="space-y-2 text-xs">
               <p className="text-ink">{task.decision.rationale}</p>
               <ul className="list-disc pl-4 text-ink-muted">{task.decision.uncertainty.map((u) => <li key={u}>{u}</li>)}</ul>
+              {(task.decision.counterQuestions ?? []).length > 0 && (
+                <div>
+                  <div className="font-medium text-amber-700">反向质疑</div>
+                  <ul className="list-disc pl-4 text-amber-700">{task.decision.counterQuestions.map((q) => <li key={q}>{q}</li>)}</ul>
+                </div>
+              )}
               {task.reportId && (
                 <div className="flex gap-2">
                   <Button size="sm" onClick={() => void openReport()}><FileText className="h-3.5 w-3.5" /> 预览报告</Button>

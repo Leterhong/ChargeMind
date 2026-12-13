@@ -18,6 +18,8 @@ const createSchema = z.object({
   timeoutMs: z.number().int().min(3000).max(120000).optional(),
   maxTokens: z.number().int().min(128).max(32000).optional(),
   toolCalling: z.boolean().optional(),
+  temperature: z.number().min(0).max(2).optional(),
+  contextWindow: z.number().int().min(1000).max(2000000).optional(),
   notes: z.string().max(300).optional(),
 });
 
@@ -25,7 +27,7 @@ const createSchema = z.object({
 function toDto(c: {
   id: string; displayName: string; modelName: string; modelId: string; baseUrl: string;
   protocol: string; apiKeyHint: string; enabled: boolean; timeoutMs: number; maxTokens: number;
-  toolCalling: boolean; toolCallingSupported: string; toolCallingCheckedAt: Date | null; notes: string | null;
+  toolCalling: boolean; toolCallingSupported: string; toolCallingCheckedAt: Date | null; capabilities: unknown; lastProbeAt: Date | null; temperature: number; contextWindow: number | null; notes: string | null;
   createdAt: Date; updatedAt: Date;
 }): ModelConfigDto {
   return {
@@ -42,6 +44,10 @@ function toDto(c: {
     toolCalling: c.toolCalling,
     toolCallingSupported: (c.toolCallingSupported as ModelConfigDto["toolCallingSupported"]) ?? "unknown",
     toolCallingCheckedAt: c.toolCallingCheckedAt?.toISOString() ?? null,
+    capabilities: c.capabilities ?? null,
+    lastProbeAt: c.lastProbeAt?.toISOString() ?? null,
+    temperature: c.temperature,
+    contextWindow: c.contextWindow,
     notes: c.notes,
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
@@ -79,6 +85,8 @@ export async function POST(req: Request) {
         timeoutMs: body.timeoutMs ?? 30000,
         maxTokens: body.maxTokens ?? 2000,
         toolCalling: body.toolCalling ?? false,
+        temperature: body.temperature ?? 0.3,
+        contextWindow: body.contextWindow ?? null,
         notes: body.notes ?? null,
       },
     });
@@ -101,6 +109,8 @@ const patchSchema = z.object({
   timeoutMs: z.number().int().min(3000).max(120000).optional(),
   maxTokens: z.number().int().min(128).max(32000).optional(),
   toolCalling: z.boolean().optional(),
+  temperature: z.number().min(0).max(2).optional(),
+  contextWindow: z.number().int().min(1000).max(2000000).optional(),
   notes: z.string().max(300).optional(),
 });
 
@@ -120,6 +130,8 @@ export async function PATCH(req: Request) {
         ...(body.timeoutMs !== undefined ? { timeoutMs: body.timeoutMs } : {}),
         ...(body.maxTokens !== undefined ? { maxTokens: body.maxTokens } : {}),
         ...(body.toolCalling !== undefined ? { toolCalling: body.toolCalling } : {}),
+        ...(body.temperature !== undefined ? { temperature: body.temperature } : {}),
+        ...(body.contextWindow !== undefined ? { contextWindow: body.contextWindow } : {}),
         ...(body.notes !== undefined ? { notes: body.notes } : {}),
       },
     });

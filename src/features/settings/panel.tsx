@@ -37,6 +37,8 @@ const EMPTY_FORM = {
   timeoutMs: "30000",
   maxTokens: "2000",
   toolCalling: false,
+  temperature: "0.3",
+  contextWindow: "",
   notes: "",
 };
 
@@ -65,6 +67,8 @@ export function SettingsPanel() {
         ...form,
         timeoutMs: Number(form.timeoutMs) || 30000,
         maxTokens: Number(form.maxTokens) || 2000,
+        temperature: Number(form.temperature) || 0.3,
+        contextWindow: form.contextWindow ? Number(form.contextWindow) : undefined,
       });
       setForm(EMPTY_FORM);
       await load();
@@ -94,6 +98,34 @@ export function SettingsPanel() {
       if (mode === "tools") await load();
     } catch (e) {
       setTestMsg((m) => ({ ...m, [c.id]: { tone: "err", text: e instanceof ApiClientError ? e.message : "测试失败" } }));
+    } finally {
+      setTestBusy(null);
+    }
+  }
+
+  async function probe(c: ModelConfigDto) {
+    setTestBusy(`${c.id}:probe`);
+    setTestMsg((m) => ({ ...m, [c.id]: { tone: "ok", text: "完整能力探测中（会产生模型调用费用）…" } }));
+    try {
+      const r = await api.post<{
+        toolsUsable: boolean;
+        chat: { status: string };
+        stream: { status: string };
+        tools: { status: string };
+        toolResult: { status: string };
+        multiTurn: { status: string };
+        json: { status: string };
+      }>("/api/model-config/probe", { id: c.id });
+      setTestMsg((m) => ({
+        ...m,
+        [c.id]: {
+          tone: r.toolsUsable ? "ok" : "err",
+          text: `对话 ${r.chat.status} · 流式 ${r.stream.status} · 工具 ${r.tools.status} · 工具结果 ${r.toolResult.status} · 多轮 ${r.multiTurn.status} · JSON ${r.json.status}；工具链${r.toolsUsable ? "可用" : "不可用（任务会显式降级）"}`,
+        },
+      }));
+      await load();
+    } catch (e) {
+      setTestMsg((m) => ({ ...m, [c.id]: { tone: "err", text: e instanceof ApiClientError ? e.message : "能力探测失败" } }));
     } finally {
       setTestBusy(null);
     }
@@ -173,6 +205,16 @@ export function SettingsPanel() {
                 <span className="text-xs text-ink-muted">声明支持工具调用（仍需实测）</span>
               </div>
             </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <Label htmlFor="mc-temp">温度（0~2）</Label>
+                <Input id="mc-temp" type="number" step="0.1" min={0} max={2} value={form.temperature} onChange={set("temperature")} />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="mc-ctx">上下文长度备注（tokens）</Label>
+                <Input id="mc-ctx" type="number" min={1000} placeholder="由供应商提供，可留空" value={form.contextWindow} onChange={set("contextWindow")} />
+              </div>
+            </div>
             <div className="space-y-1">
               <Label htmlFor="mc-notes">能力备注</Label>
               <Input id="mc-notes" placeholder="如：仅支持文本、上下文长度等" value={form.notes} onChange={set("notes")} />
@@ -221,6 +263,7 @@ export function SettingsPanel() {
                       <div className="mt-1 flex flex-wrap gap-1.5">
                         <Button variant="ghost" size="sm" disabled={testBusy === `${c.id}:chat` || !c.enabled} onClick={() => void test(c, "chat")}>测试连接</Button>
                         <Button variant="ghost" size="sm" disabled={testBusy === `${c.id}:tools` || !c.enabled} onClick={() => void test(c, "tools")}>探测工具调用</Button>
+                        <Button variant="ghost" size="sm" disabled={testBusy === `${c.id}:probe` || !c.enabled} onClick={() => void probe(c)}>完整能力探测</Button>
                       </div>
                       {testMsg[c.id] && (
                         <div className={`mt-1 text-[11px] ${testMsg[c.id]!.tone === "ok" ? "text-accent" : "text-danger"}`}>{testMsg[c.id]!.text}</div>

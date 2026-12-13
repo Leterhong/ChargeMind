@@ -17,6 +17,15 @@ const schema = z.object({
   previousRequirement: z.record(z.string(), z.unknown()).optional().nullable(),
   confirmed: z.boolean().optional(),
   modelConfigId: z.string().min(1).optional().nullable(),
+  budget: z
+    .object({
+      maxModelCalls: z.number().int().min(1).max(12).optional(),
+      maxToolCalls: z.number().int().min(4).max(30).optional(),
+      maxInputTokens: z.number().int().min(5000).max(200000).optional(),
+      maxMinutes: z.number().int().min(1).max(10).optional(),
+    })
+    .optional()
+    .nullable(),
 });
 
 export async function POST(req: Request) {
@@ -34,6 +43,7 @@ export async function POST(req: Request) {
         conversationId: body.conversationId ?? null,
         requirement: body.requirement as never,
         modelConfigId: body.modelConfigId ?? null,
+        budget: body.budget ?? null,
       });
       await audit("agent_task.start", { ip: meta.ip, userAgent: meta.userAgent, detail: { taskId: started.taskId ?? null, city: cityAdcode } });
       return ok(started, { status: 201 });

@@ -7,6 +7,8 @@
  * - 任何结论都必须能回指 evidence，不允许模型凭空补数。
  */
 
+import type { AgentTrust } from "@/lib/ai-agent/trust";
+
 export type RequirementSource = "explicit" | "context" | "inferred" | "default";
 
 export interface AgentRequirement {
@@ -108,6 +110,15 @@ export interface CandidateDraft {
   risks: string[];
   investigations: string[];
   evidenceId?: string | null;
+  aiJudgement?: {
+    strengths: string[];
+    weaknesses: string[];
+    risks: string[];
+    counterQuestions: string[];
+    recommendation: string;
+    confidence?: string;
+    source?: string;
+  } | null;
 }
 
 export interface CandidateComparison {
@@ -159,6 +170,14 @@ export interface AgentTaskDetailDto {
   reportId: string | null;
   modelConfigId: string | null;
   toolCallCount: number;
+  mode: "model" | "deterministic" | "fallback";
+  modelName: string | null;
+  modelError: string | null;
+  modelCalls: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  budget: { maxModelCalls: number; maxToolCalls: number; maxInputTokens: number; maxMinutes: number } | null;
+  trust: AgentTrust | null;
   createdAt: string;
   updatedAt: string;
   startedAt: string | null;
@@ -181,6 +200,9 @@ export interface AgentTaskDetailDto {
     rationale: string;
     uncertainty: string[];
     evidenceIds: string[];
+    modelNarrative: string | null;
+    counterQuestions: string[];
+    confidence: string | null;
   } | null;
   dataQuality: DataQualityAssessment | null;
   duplicateAssessment: DuplicateAssessment | null;

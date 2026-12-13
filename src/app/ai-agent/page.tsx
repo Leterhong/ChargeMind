@@ -30,7 +30,7 @@ export default async function AiAgentPage() {
     prisma.modelConfig.findMany({
       where: { enabled: true },
       orderBy: { createdAt: "asc" },
-      select: { id: true, displayName: true, modelName: true, enabled: true, toolCallingSupported: true },
+      select: { id: true, displayName: true, modelName: true, enabled: true, toolCallingSupported: true, capabilities: true, lastProbeAt: true },
     }),
     getAmapJsapiSetting(),
   ]);
@@ -38,7 +38,7 @@ export default async function AiAgentPage() {
   return (
     <InvestmentWorkbench
       city={{ adcode: city.adcode, name: city.name }}
-      models={models.map((m) => ({ ...m }))}
+      models={models.map((m) => ({ ...m, capabilities: (m.capabilities ?? null) as never, lastProbeAt: m.lastProbeAt?.toISOString() ?? null }))}
       initialTasks={tasks.map((t) => ({
         id: t.id,
         status: t.status,

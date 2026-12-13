@@ -73,6 +73,10 @@ export interface ModelConfigDto {
   toolCalling: boolean;
   toolCallingSupported: "supported" | "unsupported" | "unknown";
   toolCallingCheckedAt: string | null;
+  capabilities: unknown;
+  lastProbeAt: string | null;
+  temperature: number;
+  contextWindow: number | null;
   notes: string | null;
   createdAt: string;
   updatedAt: string;
