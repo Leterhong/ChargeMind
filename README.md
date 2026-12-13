@@ -2,9 +2,16 @@
 
 全国城市级新能源基础设施智能选址与空间决策平台。
 
-**V2.5 定位**：在 V2.4 空间引擎之上建成 **AI 智能选址与投资决策智能体**——
-自然语言理解投资需求、结构化确认、多步骤任务规划、真实调用 V2.4 五类空间分析、筛选并比较候选区域、
-生成可追溯到分析结果 ID 的决策报告；模型只做理解/解读，工具执行与权限校验全部在服务端。
+**V2.6 定位**：在 V2.5 智能体之上接入**真实大模型 Tool Calling**——
+模型自主选择/多轮调用 14 个受控业务工具，服务端校验参数/城市/预算/重复并回传真实结果；
+模型输出深度研判与反向质疑，服务端计算四级可信度并约束结论；模型未配置/不可用时显式降级为确定性分析。
+
+- 模型驱动：`src/lib/ai-agent/{llm,model-tools,model-runner,capabilities,trust}.ts`
+- 能力矩阵：对话/流式/Tool Calling/工具结果回传/多轮/JSON，用户主动探测后落库
+- 成本控制：任务级模型/工具调用上限、Token 记录（供应商返回时）、预算耗尽停止
+- 重要：本环境无真实模型 Key，V2.6 真实模型链路**未验证**；详见 v26 验收报告
+
+**V2.5 定位**：AI 智能选址与投资决策智能体（需求/规划/14 工具/证据/报告/任务可靠性）。
 
 - AI 智能体：`src/lib/ai-agent/`（需求/规划/工具/执行/证据/报告），14 个受控工具，任务可取消/重试/恢复
 - 数据质量：需求 POI 空间代表性、重复设施识别（只标记不删除）、数据不足时拒绝推荐
@@ -107,6 +114,7 @@ npm run test:spatial                                 # 空间引擎算法（19/1
 npm run verify:spatial-engine                        # 空间引擎服务层（11/11，真实查库）
 npm run verify:agent                                 # AI 智能体（25/25，真实工具调用）
 npm run verify:agent-tools                           # 智能体工具/权限/参数（12/12）
+npm run verify:agent-protocol                        # 模型工具循环协议（11/11，注入响应，非真实模型）
 ADMIN_PASSWORD=*** AMAP_BASE=http://127.0.0.1:3000 npm run verify:spatial-api  # 空间分析 API（17/17）
 ADMIN_PASSWORD=*** AMAP_BASE=http://127.0.0.1:3000 npm run test:e2e   # 端到端（40/40）
 ```
@@ -126,7 +134,7 @@ ADMIN_PASSWORD=*** AMAP_BASE=http://127.0.0.1:3000 npm run test:e2e   # 端到�
 | `/business-analysis` | 商圈分析 | 需求锚点结构与 1km 供给快照 |
 | `/competitor-analysis` | 竞争分析 | 候选×竞品距离矩阵（**仅本城**）+ **空间分析工作台**（覆盖/密度/盲区/机会/竞争、地图色阶格网、任务与导出） |
 | `/scenario-simulation` | 情景模拟 | 方案A/B/C/D 四套权重策略 × 候选矩阵、假设调整、**敏感性分析** |
-| `/ai-agent` | AI 智能体 | 投资需求理解与确认 → 10 步真实工具链（V2.4 五类分析）→ 候选比较 → 可追溯报告；含任务/证据/地图联动 |
+| `/ai-agent` | AI 智能体 | 模型驱动/确定性双模式 → V2.4 五类分析 → 候选 AI 研判/反向质疑 → 可信度 → 可追溯报告 |
 | `/decision-reports` | 决策报告 | 证据链驱动的结构化报告，可导出 HTML / 打印 PDF |
 | `/settings` | 设置 | 模型配置、**高德 JSAPI 运行时配置**、调用日志、健康与合规 |
 
@@ -201,6 +209,8 @@ docs/             # 交付文档（见下）
 
 | 文档 | 内容 |
 |---|---|
+| [docs/v26-final-acceptance.md](docs/v26-final-acceptance.md) | **V2.6 最终验收报告**（模型架构/能力探测/Tool Calling 协议/可信度/A–E/未验证项） |
+| [docs/v26-audit.md](docs/v26-audit.md) | **V2.6 开发前审计**（现有模型链、能力探测缺口、兼容性风险） |
 | [docs/v25-final-acceptance.md](docs/v25-final-acceptance.md) | **V2.5 最终验收报告**（智能体架构/工具/演示/安全/回归/A–E 分类与结论） |
 | [docs/v25-audit.md](docs/v25-audit.md) | **V2.5 开发前审计**（现有 AI 能力、复用清单、V2.4 遗留、数据限制） |
 | [docs/v24-final-acceptance.md](docs/v24-final-acceptance.md) | V2.4 最终独立验收报告（8 项任务、13 项重点验证、需求 POI 审计、迁移检查） |
