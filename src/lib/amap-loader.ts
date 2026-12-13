@@ -23,14 +23,22 @@ export interface AMapGroup {
   getOverlays(): AMapOverlay[];
 }
 
+export interface AMapMassMarks {
+  setData(data: unknown[]): void;
+  show(): void;
+  hide(): void;
+  on(event: string, fn: (e?: unknown) => void): void;
+}
+
 export interface AMapMap {
-  add(o: AMapGroup | AMapOverlay | AMapOverlay[]): void;
-  remove(o: AMapGroup | AMapOverlay | AMapOverlay[]): void;
+  add(o: AMapGroup | AMapOverlay | AMapMassMarks | AMapOverlay[]): void;
+  remove(o: AMapGroup | AMapOverlay | AMapMassMarks | AMapOverlay[]): void;
   setFitView(overlays?: unknown, immediately?: boolean, avoid?: number[]): void;
   setCenter(center: [number, number]): void;
   setZoom(z: number): void;
   setZoomAndCenter(z: number, center: [number, number]): void;
   getCenter(): { getLng(): number; getLat(): number };
+  getZoom?(): number;
   on(event: string, fn: (e?: unknown) => void): void;
   destroy(): void;
   resize?(): void;
@@ -90,6 +98,7 @@ export interface AMapNS {
   Rectangle: new (opts: Record<string, unknown>) => AMapOverlay;
   InfoWindow: new (opts: Record<string, unknown>) => AMapInfoWindow;
   OverlayGroup: new (overlays?: AMapOverlay[]) => AMapGroup;
+  MassMarks: new (opts: Record<string, unknown>) => AMapMassMarks;
   LngLat: new (lng: number, lat: number) => unknown;
   plugin(names: string[], cb: () => void): void;
   PlaceSearch?: new (opts: Record<string, unknown>) => PlaceSearchLike;

@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/primitives";
 import { EmptyState } from "@/components/ui/states";
-import { AmapView, type MapLayerDef, type SpatialCellView } from "@/components/map/amap-view";
+import { SpatialMapWorkbench } from "@/features/ai-agent/spatial-map-workbench";
 import { cn } from "@/lib/utils";
 import type { AgentRequirement, AgentTaskDetailDto, AiRequirementUnderstanding } from "@/lib/ai-agent/types";
 
@@ -166,6 +166,11 @@ export function InvestmentWorkbench({
   const [starting, setStarting] = useState(false);
   const [task, setTask] = useState<AgentTaskDetailDto | null>(null);
   const [selectedRank, setSelectedRank] = useState<number | null>(null);
+  const [mapFocusToken, setMapFocusToken] = useState(0);
+  const selectCandidate = useCallback((rank: number) => {
+    setSelectedRank(rank);
+    setMapFocusToken((t) => t + 1);
+  }, []);
   const [modelId, setModelId] = useState<string>("");
   const [maxModelCalls, setMaxModelCalls] = useState(10);
   const [maxToolCalls, setMaxToolCalls] = useState(16);
@@ -443,22 +448,6 @@ export function InvestmentWorkbench({
       setError(e instanceof ApiClientError ? e.message : "报告读取失败");
     }
   }, [task?.reportId]);
-
-  const mapCells: SpatialCellView[] = useMemo(() => {
-    if (!task) return [];
-    const colors = ["#1668dc", "#0e9f8a", "#c07f13", "#7b5cd6", "#d6699e"];
-    return task.candidates.map((c, i) => ({
-      centerLng: c.centerLng,
-      centerLat: c.centerLat,
-      cellM: c.cellM,
-      color: colors[i % colors.length]!,
-      opacity: selectedCandidate?.rank === c.rank ? 0.55 : 0.28,
-      label: `#${c.rank} ${c.name}`,
-      detail: `机会分 ${c.score}（${c.grade}）；最近站 ${c.metrics.nearestFacilityM ?? "-"}m；半径内 ${c.metrics.facilityWithinRadius ?? "-"} 站`,
-    }));
-  }, [selectedCandidate?.rank, task]);
-
-  const mapLayers: MapLayerDef[] = useMemo(() => [], []);
 
   const requirementSource = (key: keyof AgentRequirement["sources"]) => {
     const v = requirement?.sources?.[key];
@@ -926,7 +915,7 @@ export function InvestmentWorkbench({
                 <button
                   key={c.id}
                   type="button"
-                  onClick={() => setSelectedRank(c.rank)}
+                  onClick={() => selectCandidate(c.rank)}
                   className={cn("rounded-lg border p-3 text-left text-xs", selectedRank === c.rank || (!selectedRank && c.rank === 1) ? "border-brand-blue bg-blue-50/30" : "border-border-soft bg-white")}
                 >
                   <div className="flex items-center justify-between">
@@ -978,20 +967,17 @@ export function InvestmentWorkbench({
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-sm">候选地图</CardTitle></CardHeader>
           <CardContent className="p-2">
-            {task && task.candidates.length > 0 ? (
-              <AmapView
-                layers={mapLayers}
-                center={selectedCandidate ? [selectedCandidate.centerLng, selectedCandidate.centerLat] : [114.05, 22.55]}
-                zoom={13}
-                selectedId={null}
-                spatialCells={mapCells}
-                onSelect={() => undefined}
+            {task ? (
+              <SpatialMapWorkbench
+                task={task}
+                selectedRank={selectedRank}
+                focusToken={mapFocusToken}
+                onSelectRank={setSelectedRank}
                 jsapiKey={jsapiKey}
                 securityCode={securityCode}
-                className="h-56 w-full overflow-hidden rounded-md"
               />
             ) : (
-              <div className="flex h-40 items-center justify-center rounded-md bg-slate-50 text-xs text-ink-muted">候选区域生成后显示地图</div>
+              <div className="flex h-60 items-center justify-center rounded-md bg-slate-50 text-xs text-ink-muted">完成一次调查后显示空间图层</div>
             )}
           </CardContent>
         </Card>
