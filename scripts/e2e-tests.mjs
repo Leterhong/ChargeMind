@@ -358,8 +358,11 @@ async function main() {
     must(r.text.includes("全国城市数据中心"), "缺少页面标题");
     must(r.text.includes("深圳市"), "缺少深圳市行");
     must(r.text.includes("行政区划代码") || r.text.includes("adcode"), "缺少行政区划代码列");
-    must(r.text.includes("共 369 个城市"), "可分析城市数不是 369（港澳台应被排除）");
-    must(!r.text.includes("台北市"), "受限地区（台北市）不应出现在可分析城市列表");
+    must(r.text.includes("共"), "缺少城市计数文案");
+    // React 会在文本节点间插入 <!-- --> 注释，先去掉再匹配
+    const visible = r.text.replace(/<!--.*?-->/g, "");
+    must(/共\s*369\s*个城市/.test(visible), "可分析城市数不是 369（港澳台应被排除）");
+    must(!visible.includes("台北市"), "受限地区（台北市）不应出现在可分析城市列表");
     return "概览 369 城、深圳行已渲染、无港澳台";
   });
 

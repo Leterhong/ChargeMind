@@ -53,15 +53,18 @@ export function RegionExplorer({ jsapiKey, securityCode }: Props) {
   const [boundary, setBoundary] = useState<RegionBoundaryView | null>(null);
   const [loadingList, setLoadingList] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const seqRef = useRef(0);
+  // 列表与边界各自独立防竞态：drill() 会并行发两个请求，
+  // 共用一个序号会让后发的请求把先发的成功结果判为过期（实测：下钻后列表永远"加载中"）。
+  const listSeqRef = useRef(0);
+  const boundarySeqRef = useRef(0);
 
   const fetchList = useCallback(async (params: string) => {
-    const seq = ++seqRef.current;
+    const seq = ++listSeqRef.current;
     setLoadingList(true);
     setError(null);
     try {
       const r = await api.get<{ items: RegionNode[] }>(params);
-      if (seq !== seqRef.current) return;
+      if (seq !== listSeqRef.current) return;
       setList(r.items);
       setMarkers(
         r.items
@@ -69,17 +72,17 @@ export function RegionExplorer({ jsapiKey, securityCode }: Props) {
           .map((x) => ({ adcode: x.adcode, name: x.name, lng: x.centerLng as number, lat: x.centerLat as number, level: x.level, isMunicipality: x.isMunicipality })),
       );
     } catch (e) {
-      if (seq !== seqRef.current) return;
+      if (seq !== listSeqRef.current) return;
       setError(e instanceof ApiClientError ? e.message : "加载失败");
       setList([]);
       setMarkers([]);
     } finally {
-      if (seq === seqRef.current) setLoadingList(false);
+      if (seq === listSeqRef.current) setLoadingList(false);
     }
   }, []);
 
   const fetchBoundary = useCallback(async (adcode: string) => {
-    const seq = ++seqRef.current;
+    const seq = ++boundarySeqRef.current;
     setBoundary({ polyline: "", available: false, loading: true, error: null, reason: null });
     try {
       const b = await api.get<{
@@ -89,10 +92,10 @@ export function RegionExplorer({ jsapiKey, securityCode }: Props) {
         error: string | null;
         reason: string | null;
       }>(`/api/regions/boundary?adcode=${adcode}`);
-      if (seq !== seqRef.current) return;
+      if (seq !== boundarySeqRef.current) return;
       setBoundary({ polyline: b.polyline ?? "", available: b.available, loading: false, error: b.error, reason: b.reason });
     } catch (e) {
-      if (seq !== seqRef.current) return;
+      if (seq !== boundarySeqRef.current) return;
       setBoundary({ polyline: "", available: false, loading: false, error: e instanceof ApiClientError ? e.message : "边界加载失败", reason: null });
     }
   }, []);
