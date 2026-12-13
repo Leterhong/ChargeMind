@@ -216,7 +216,26 @@ async function main() {
     return "成都 0 设施 / 0 机会区域";
   });
 
-  console.log("\n[6] 投资机会查询接口");
+  console.log("\n[6] 设置页密钥脱敏");
+  await check("GET /api/settings/amap 不回传 Key/安全密钥明文", async () => {
+    const r = await req("/api/settings/amap");
+    must(r.status === 200, `status=${r.status}`);
+    const d = r.json.data;
+    must(typeof d.configured === "boolean", "缺少 configured");
+    must(!("key" in d) && !("securityCode" in d), "响应仍包含 key/securityCode 字段");
+    if (d.configured) {
+      must(typeof d.keyHint === "string" && d.keyHint.includes("…"), `keyHint 不是脱敏值：${d.keyHint}`);
+      must(d.keyHint.length <= 12, `keyHint 过长：${d.keyHint}`);
+    }
+    must(!JSON.stringify(d).includes("2d43d412"), "响应中出现完整 Key");
+  });
+
+  await check("只提交 Key 或缺安全密钥 → 422（不落库）", async () => {
+    const r = await req("/api/settings/amap", { method: "PUT", body: { key: "0123456789abcdef0123456789abcdef" } });
+    must(r.status === 422, `status=${r.status}`);
+  });
+
+  console.log("\n[7] 投资机会查询接口");
   await check("GET /api/spatial/opportunities 返回最近机会结果", async () => {
     const r = await req("/api/spatial/opportunities");
     must(r.status === 200, `status=${r.status} ${r.text.slice(0, 120)}`);
