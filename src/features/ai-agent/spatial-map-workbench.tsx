@@ -121,6 +121,7 @@ export function SpatialMapWorkbench({
   selectedRank,
   focusToken,
   onSelectRank,
+  comparison,
   jsapiKey,
   securityCode,
 }: {
@@ -128,6 +129,7 @@ export function SpatialMapWorkbench({
   selectedRank: number | null;
   focusToken: number;
   onSelectRank: (rank: number) => void;
+  comparison?: { changes: Array<{ changeType: string; before: unknown }> } | null;
   jsapiKey: string;
   securityCode: string;
 }) {
@@ -156,6 +158,19 @@ export function SpatialMapWorkbench({
     () => task.candidates.filter((c) => isValidLngLat({ lng: c.centerLng, lat: c.centerLat })),
     [task.candidates],
   );
+  const eliminatedCandidates = useMemo(
+    () =>
+      (comparison?.changes ?? [])
+        .filter((ch) => ch.changeType === "eliminated")
+        .map((ch, i) => {
+          const b = ch.before as { candidateKey?: string; name?: string; centerLng?: number; centerLat?: number; cellM?: number } | null;
+          if (!b || !isValidLngLat({ lng: b.centerLng ?? NaN, lat: b.centerLat ?? NaN })) return null;
+          return { id: `eliminated:${b.candidateKey ?? i}`, rank: -1 - i, name: b.name ?? "已淘汰候选", centerLng: b.centerLng!, centerLat: b.centerLat!, cellM: b.cellM ?? 500, lifecycle: "eliminated" };
+        })
+        .filter((x): x is NonNullable<typeof x> => Boolean(x)),
+    [comparison],
+  );
+  const displayCandidates = useMemo(() => [...candidates, ...eliminatedCandidates], [candidates, eliminatedCandidates]);
   const selected = candidates.find((c) => c.rank === selectedRank) ?? null;
   const selectedPoint = selected ? ([selected.centerLng, selected.centerLat] as [number, number]) : null;
   dataRef.current = { ctx, selected, visible };
@@ -371,24 +386,32 @@ export function SpatialMapWorkbench({
     const manager = managerRef.current;
     if (!ready || !AMap || !map || !manager) return;
     const group = new AMap.OverlayGroup();
-    for (const c of candidates) {
+    for (const c of displayCandidates) {
       const isSelected = c.rank === selectedRank;
+      const lc = (c as { lifecycle?: string | null }).lifecycle;
+      const color = lc === "eliminated" ? "#d64545" : lc === "changed" ? "#c07f13" : lc === "pending_review" ? "#6b7686" : lc === "reactivated" ? "#7b5cd6" : lc === "active" ? "#1668dc" : "#0e9f8a";
       const marker = new AMap.Marker({
         position: [c.centerLng, c.centerLat],
         anchor: "bottom-center",
         bubble: true,
         cursor: "pointer",
         zIndex: 120,
-        content: `<div style="display:flex;align-items:center;justify-content:center;width:${isSelected ? 30 : 24}px;height:${isSelected ? 30 : 24}px;border-radius:50%;background:${isSelected ? "#0b3d6e" : "#0e9f8a"};color:#fff;font-size:11px;font-weight:700;border:2px solid #fff;box-shadow:0 2px 8px rgba(11,61,110,.35)">${c.rank}</div>`,
+        content: `<div style="display:flex;align-items:center;justify-content:center;width:${isSelected ? 30 : 24}px;height:${isSelected ? 30 : 24}px;border-radius:50%;background:${isSelected ? "#0b3d6e" : color};color:#fff;font-size:11px;font-weight:700;border:2px solid #fff;box-shadow:0 2px 8px rgba(11,61,110,.35)">${c.rank < 0 ? "×" : c.rank}</div>`,
       });
       marker.on("click", () => {
-        onSelectRank(c.rank);
-        showInfo(`候选 #${c.rank} ${c.name}`, [`机会分 ${c.score}（${c.grade}）`, `格网 ${c.cellM}m`, `坐标 ${c.centerLng.toFixed(6)}, ${c.centerLat.toFixed(6)}`], [c.centerLng, c.centerLat]);
+        if (c.rank > 0) onSelectRank(c.rank);
+        showInfo(
+          lc === "eliminated" ? `已淘汰候选 ${c.name}` : `候选 #${c.rank} ${c.name}`,
+          lc === "eliminated"
+            ? ["上一版本存在，本版本未匹配或不再满足条件", `格网 ${c.cellM}m`]
+            : [`机会分 ${(c as { score?: number }).score ?? "-"}（${(c as { grade?: string }).grade ?? "-"}）`, `格网 ${c.cellM}m`, `坐标 ${c.centerLng.toFixed(6)}, ${c.centerLat.toFixed(6)}`],
+          [c.centerLng, c.centerLat],
+        );
       });
       group.addOverlay(marker);
     }
-    manager.set("candidates", group, candidates.length, visible.candidates);
-  }, [ready, candidates, selectedRank, visible.candidates, onSelectRank, showInfo]);
+    manager.set("candidates", group, displayCandidates.length, visible.candidates);
+  }, [ready, candidates, displayCandidates, selectedRank, visible.candidates, onSelectRank, showInfo]);
 
   // AOI：由该版本候选点推导（没有原始报批边界时明确标注“推导”）
   useEffect(() => {
@@ -581,7 +604,7 @@ export function SpatialMapWorkbench({
   const layerCounts: Record<LayerId, number> = {
     aoi: candidates.length > 0 ? 1 : 0,
     district: boundary.rings.length,
-    candidates: candidates.length,
+    candidates: displayCandidates.length,
     charging: ctx?.counts.charging ?? 0,
     competition: selected && ctx ? ctx.charging.filter((p) => haversineM({ lng: selected.centerLng, lat: selected.centerLat }, { lng: p.lng, lat: p.lat }) <= 3000).length : 0,
     demand: ctx?.counts.demand ?? 0,
@@ -663,7 +686,11 @@ export function SpatialMapWorkbench({
       {/* 图例/质量提示 */}
       <div className="pointer-events-none absolute bottom-2 right-2 z-10 max-w-[250px] rounded-md border border-surface-border bg-white/95 p-2 text-[10px] leading-relaxed text-ink-muted shadow-sm">
         <div className="flex flex-wrap gap-x-2 gap-y-1">
-          <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#0e9f8a]" />候选</span>
+          <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#0e9f8a]" />新增</span>
+          <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#1668dc]" />持续</span>
+          <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#c07f13]" />变化</span>
+          <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#d64545]" />淘汰</span>
+          <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#6b7686]" />待确认</span>
           <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#4b5563]" />充电站</span>
           <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#c07f13]" />竞争</span>
           <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#0e9f8a] opacity-60" />需求代理</span>

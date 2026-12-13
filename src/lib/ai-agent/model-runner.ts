@@ -8,6 +8,7 @@ import { runTool, type ToolContext, type ToolName } from "@/lib/ai-agent/tools";
 import { MODEL_TOOLS, toRegistryToolName } from "@/lib/ai-agent/model-tools";
 import { chatWithTools, type LlmMessage, type LlmUsage } from "@/lib/ai-agent/llm";
 import { createAgentReport } from "@/lib/ai-agent/report";
+import { finalizeCandidateLifecycle } from "@/services/candidate-lifecycle";
 import { computeTrust, capRecommendation } from "@/lib/ai-agent/trust";
 import type { AgentPlanStep, AgentRequirement, CandidateDraft } from "@/lib/ai-agent/types";
 
@@ -486,6 +487,7 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
       data: { plan: plan as unknown as object, toolCallCount: toolCalls, trust: trust as unknown as object },
     });
 
+    try { await finalizeCandidateLifecycle(taskId); } catch (e) { console.error("candidate_lifecycle_failed", { taskId, err: e }); }
     const report = await createAgentReport(taskId);
     plan[3]!.status = "done";
     plan[3]!.summary = report.title;

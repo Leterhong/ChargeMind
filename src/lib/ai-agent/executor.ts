@@ -6,6 +6,7 @@ import { getCurrentCityKey } from "@/lib/city-context";
 import { requireCity } from "@/lib/city";
 import { runTool, type ToolContext, type ToolName } from "@/lib/ai-agent/tools";
 import { createAgentReport } from "@/lib/ai-agent/report";
+import { finalizeCandidateLifecycle, clearCandidateLifecycleForTask } from "@/services/candidate-lifecycle";
 import type {
   AgentPlanStep,
   AgentRequirement,
@@ -261,6 +262,7 @@ export async function runAgentTask(taskId: string): Promise<void> {
             mode: task.modelConfigId ? "fallback" : "deterministic",
           });
           await prisma.agentTask.update({ where: { id: taskId }, data: { trust: trust as unknown as object } });
+          try { await finalizeCandidateLifecycle(taskId); } catch (e) { logger.error("candidate_lifecycle_failed", { taskId, err: e }); }
           const report = await createAgentReport(taskId);
           const summary = `数据不足，未生成推荐。${decision.rationale} 报告已生成：${report.title}`;
           await prisma.agentTask.update({
@@ -312,6 +314,7 @@ export async function runAgentTask(taskId: string): Promise<void> {
             mode: task.modelConfigId ? "fallback" : "deterministic",
           });
           await prisma.agentTask.update({ where: { id: taskId }, data: { trust: preTrust as unknown as object } });
+          try { await finalizeCandidateLifecycle(taskId); } catch (e) { logger.error("candidate_lifecycle_failed", { taskId, err: e }); }
           const report = await withTimeout(createAgentReport(taskId), TOOL_TIMEOUT_MS, "生成报告");
           // 报告生成期间被取消：删除刚生成的报告，不留下"成功结果"
           if (await isRunSuperseded(taskId, runStartedAt)) {
@@ -544,6 +547,7 @@ export async function cancelAgentTask(taskId: string): Promise<{ status: string 
     prisma.agentCandidate.deleteMany({ where: { taskId } }),
     prisma.agentDecision.deleteMany({ where: { taskId } }),
   ]);
+  await clearCandidateLifecycleForTask(taskId).catch(() => undefined);
   return { status: updated.status };
 }
 
@@ -559,6 +563,7 @@ export async function retryAgentTask(taskId: string): Promise<{ status: string }
       data: { status: "queued", progress: 0, error: null, summary: null, finishedAt: null, reportId: null, plan: buildPlan() as unknown as object },
     }),
   ]);
+  await clearCandidateLifecycleForTask(taskId).catch(() => undefined);
   setTimeout(() => {
     void runAgentTask(taskId).catch((e: unknown) => logger.error("agent_task_retry_crash", { taskId, err: e }));
   }, 30);
@@ -648,6 +653,10 @@ export async function getAgentTaskDetail(taskId: string, cityAdcode?: string): P
       investigations: c.investigations as string[],
       aiJudgement: c.aiJudgement as AgentTaskDetailDto["candidates"][number]["aiJudgement"],
       evidenceId: c.evidenceId,
+      candidateKey: c.candidateKey,
+      lifecycle: c.lifecycle,
+      matchStatus: c.matchStatus,
+      matchConfidence: c.matchConfidence,
     })),
     toolCalls: task.toolCalls.map((t) => ({
       id: t.id,

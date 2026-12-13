@@ -11,21 +11,21 @@ datasource db {
 
 // 需求锚点 / 竞品站等开放平台 POI
 model Poi {
-  id          String   @id // 高德 poiId
-  name        String
-  category    String
-  lng         Float
-  lat         Float
-  adcode      String?
+  id                String   @id // 高德 poiId
+  name              String
+  category          String
+  lng               Float
+  lat               Float
+  adcode            String?
   /// 城市归属（V2.3：值为 6 位市级 adcode，如 440300）
-  cityKey     String?
+  cityKey           String?
   /// 数据集版本（该记录由哪一版城市数据集采集而来）
-  datasetVersion String?
+  datasetVersion    String?
   /// 来源采集任务 id（可追溯是哪次任务写入）
   collectedFromTask String?
-  source      String   @default("amap_webservice")
-  collectedAt DateTime @default(now())
-  createdAt   DateTime @default(now())
+  source            String   @default("amap_webservice")
+  collectedAt       DateTime @default(now())
+  createdAt         DateTime @default(now())
 
   @@index([category])
   @@index([cityKey])
@@ -35,21 +35,21 @@ model Poi {
 
 // 选址候选点
 model Candidate {
-  id         String   @id @default(cuid())
-  name       String
-  lng        Float
-  lat        Float
+  id              String             @id @default(cuid())
+  name            String
+  lng             Float
+  lat             Float
   /// 城市归属（V2.3：值为 6 位市级 adcode；禁止跨城市混算）
-  cityKey    String
-  adcode     String?
+  cityKey         String
+  adcode          String?
   /// 区县归属（可选；直筒子市无区县时为空）
-  districtAdcode String?
-  status     String   @default("evaluating")
-  note       String?
-  createdAt  DateTime @default(now())
-  scores     Score[]
-  simulations Simulation[]
-  reports    Report[]
+  districtAdcode  String?
+  status          String             @default("evaluating")
+  note            String?
+  createdAt       DateTime           @default(now())
+  scores          Score[]
+  simulations     Simulation[]
+  reports         Report[]
   metricsSnapshot CandidateMetrics?
   decisionScores  DecisionScore[]
   feasibility     FeasibilityRecord?
@@ -60,99 +60,99 @@ model Candidate {
 
 // 评分记录（阶段1 demo_v0，公式与权重快照随记录保存）
 model Score {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   candidateId String
   candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
   caliber     String
   weights     Json
   metrics     Json
   total       Float
-  createdAt   DateTime @default(now())
+  createdAt   DateTime  @default(now())
 
   @@index([candidateId])
 }
 
 // 竞品供给盘点快照
 model SupplySnapshot {
-  id            String   @id @default(cuid())
-  areaName      String
-  centerLng     Float
-  centerLat     Float
-  radiusM       Int
-  cityKey       String?
+  id             String   @id @default(cuid())
+  areaName       String
+  centerLng      Float
+  centerLat      Float
+  radiusM        Int
+  cityKey        String?
   categoryCounts Json
-  subjectCounts Json?
-  note          String?
-  collectedAt   DateTime
-  createdAt     DateTime @default(now())
+  subjectCounts  Json?
+  note           String?
+  collectedAt    DateTime
+  createdAt      DateTime @default(now())
 
   @@index([cityKey])
 }
 
 // 情景模拟参数与结果
 model Simulation {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   candidateId String
   candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
   /// 分析城市（V2.3：6 位市级 adcode）
   cityKey     String?
   params      Json
   result      Json
-  createdAt   DateTime @default(now())
+  createdAt   DateTime  @default(now())
 
   @@index([cityKey])
 }
 
 // 用户自配置 AI 模型（密钥 AES-256-GCM 加密，任何接口不回传明文/密文）
 model ModelConfig {
-  id           String   @id @default(cuid())
-  displayName  String
-  modelName    String
-  modelId      String
-  baseUrl      String
-  protocol     String   @default("openai_chat_completions")
-  apiKeyEnc    String
-  apiKeyHint   String
-  enabled      Boolean  @default(true)
+  id                   String    @id @default(cuid())
+  displayName          String
+  modelName            String
+  modelId              String
+  baseUrl              String
+  protocol             String    @default("openai_chat_completions")
+  apiKeyEnc            String
+  apiKeyHint           String
+  enabled              Boolean   @default(true)
   /// V2.5：调用超时/最大输出/是否声明支持工具调用
-  timeoutMs    Int      @default(30000)
-  maxTokens    Int      @default(2000)
-  toolCalling  Boolean  @default(false)
+  timeoutMs            Int       @default(30000)
+  maxTokens            Int       @default(2000)
+  toolCalling          Boolean   @default(false)
   /// 实测探测结果（不信任用户勾选）：supported / unsupported / unknown
-  toolCallingSupported String @default("unknown")
+  toolCallingSupported String    @default("unknown")
   toolCallingCheckedAt DateTime?
   /// V2.6：完整能力矩阵（chat/stream/tools/toolResult/multiTurn/json）与探测时间
-  capabilities Json?
-  lastProbeAt  DateTime?
-  temperature  Float    @default(0.3)
-  contextWindow Int?
-  notes        String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  capabilities         Json?
+  lastProbeAt          DateTime?
+  temperature          Float     @default(0.3)
+  contextWindow        Int?
+  notes                String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
 }
 
 // 决策报告
 model Report {
-  id          String   @id @default(cuid())
-  title       String
-  candidateId String?
-  candidate   Candidate? @relation(fields: [candidateId], references: [id], onDelete: SetNull)
+  id           String     @id @default(cuid())
+  title        String
+  candidateId  String?
+  candidate    Candidate? @relation(fields: [candidateId], references: [id], onDelete: SetNull)
   /// 报告所属城市（候选级报告继承候选城市）
-  cityKey     String?
+  cityKey      String?
   /// V2.7：报告归属任务与版本；历史报告可为空（legacy/unlinked）
-  taskId      String?
-  task        AgentTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
-  version     Int      @default(1)
+  taskId       String?
+  task         AgentTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  version      Int        @default(1)
   supersedesId String?
-  supersedes  Report?  @relation("ReportVersions", fields: [supersedesId], references: [id], onDelete: SetNull)
-  supersededBy Report[] @relation("ReportVersions")
-  content     Json
-  status      String   @default("draft")
-  createdAt   DateTime @default(now())
+  supersedes   Report?    @relation("ReportVersions", fields: [supersedesId], references: [id], onDelete: SetNull)
+  supersededBy Report[]   @relation("ReportVersions")
+  content      Json
+  status       String     @default("draft")
+  createdAt    DateTime   @default(now())
 
+  @@unique([taskId, version])
   @@index([cityKey])
   @@index([taskId, version])
-  @@unique([taskId, version])
 }
 
 // 应用设置（非敏感项）
@@ -196,56 +196,56 @@ model ApiCallLog {
 // ===== 阶段3：六维评分与空间决策 =====
 
 model CandidateMetrics {
-  id            String   @id @default(cuid())
-  candidateId   String   @unique
-  candidate     Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
-  metrics       Json
-  dataSources   Json
-  missing       Json
-  completeness  Float
-  computedAt    DateTime @default(now())
+  id           String    @id @default(cuid())
+  candidateId  String    @unique
+  candidate    Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  metrics      Json
+  dataSources  Json
+  missing      Json
+  completeness Float
+  computedAt   DateTime  @default(now())
 }
 
 model DecisionScore {
-  id          String   @id @default(cuid())
-  candidateId String
-  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
-  model       String   @default("six_dim_v1")
-  weights     Json
-  dimensions  Json
-  total       Float
+  id              String    @id @default(cuid())
+  candidateId     String
+  candidate       Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  model           String    @default("six_dim_v1")
+  weights         Json
+  dimensions      Json
+  total           Float
   evaluableWeight Float
-  rank        Int?
-  batchId     String?
-  reason      String?
-  createdAt   DateTime @default(now())
+  rank            Int?
+  batchId         String?
+  reason          String?
+  createdAt       DateTime  @default(now())
 
   @@index([candidateId])
   @@index([batchId])
 }
 
 model FeasibilityRecord {
-  id          String   @id @default(cuid())
-  candidateId String   @unique
-  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  id              String    @id @default(cuid())
+  candidateId     String    @unique
+  candidate       Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
   powerCapacityOk Boolean?
   landLeaseYears  Float?
   fireCompliant   Boolean?
-  note        String?
-  updatedAt   DateTime @updatedAt
+  note            String?
+  updatedAt       DateTime  @updatedAt
 }
 
 // ===== V2.1：管理员认证与安全审计 =====
 
 // 管理员会话（服务端可撤销记录；Cookie 本身为 HMAC 签名令牌，校验不依赖本表）
 model AdminSession {
-  id        String   @id @default(cuid())
-  tokenHash String   @unique
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
   ip        String?
   userAgent String?
   expiresAt DateTime
   revokedAt DateTime?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 
   @@index([expiresAt])
 }
@@ -267,50 +267,50 @@ model AuditLog {
 // ===== 阶段4：Agent 会话与工具调用 =====
 
 model ChatSession {
-  id        String   @id @default(cuid())
+  id        String          @id @default(cuid())
   title     String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
   messages  ChatMessage[]
   toolCalls AgentToolCall[]
   tasks     AgentTask[]
 }
 
 model ChatMessage {
-  id        String   @id @default(cuid())
+  id        String      @id @default(cuid())
   sessionId String
   session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   role      String // user / assistant / system
   content   String
   payload   Json?
-  createdAt DateTime @default(now())
+  createdAt DateTime    @default(now())
 
   @@index([sessionId])
 }
 
 model AgentToolCall {
-  id        String   @id @default(cuid())
-  sessionId String?
-  session   ChatSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  id            String       @id @default(cuid())
+  sessionId     String?
+  session       ChatSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
   /// V2.5：归属智能体任务与步骤
-  taskId    String?
-  task      AgentTask? @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  stepIndex Int?
+  taskId        String?
+  task          AgentTask?   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  stepIndex     Int?
   /// V2.6：deterministic | model（模型自主调用）
-  source    String   @default("deterministic")
-  round     Int?
-  tool      String
-  args      Json
+  source        String       @default("deterministic")
+  round         Int?
+  tool          String
+  args          Json
   /// 执行时的分析城市（V2.3：6 位市级 adcode）
-  cityKey   String?
-  status    String // ok / error
+  cityKey       String?
+  status        String // ok / error
   resultSummary String
-  errorMessage String?
-  evidence  Json
-  sources   Json
-  isSimulated Boolean @default(false)
-  durationMs Int
-  createdAt DateTime @default(now())
+  errorMessage  String?
+  evidence      Json
+  sources       Json
+  isSimulated   Boolean      @default(false)
+  durationMs    Int
+  createdAt     DateTime     @default(now())
 
   @@index([sessionId])
   @@index([taskId])
@@ -321,54 +321,54 @@ model AgentToolCall {
 // ===== V2.5：AI 选址智能体 =====
 
 model AgentTask {
-  id             String   @id @default(cuid())
-  conversationId String?
-  conversation   ChatSession? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  id                 String         @id @default(cuid())
+  conversationId     String?
+  conversation       ChatSession?   @relation(fields: [conversationId], references: [id], onDelete: SetNull)
   /// V2.7：所属投资调查（历史任务可为空）
-  investigationId String?
-  investigation   Investigation? @relation(fields: [investigationId], references: [id], onDelete: SetNull)
+  investigationId    String?
+  investigation      Investigation? @relation(fields: [investigationId], references: [id], onDelete: SetNull)
   /// V2.7：上一版本任务
-  parentTaskId   String?
-  parent         AgentTask? @relation("TaskVersions", fields: [parentTaskId], references: [id], onDelete: SetNull)
-  children       AgentTask[] @relation("TaskVersions")
+  parentTaskId       String?
+  parent             AgentTask?     @relation("TaskVersions", fields: [parentTaskId], references: [id], onDelete: SetNull)
+  children           AgentTask[]    @relation("TaskVersions")
   /// V2.7：调查内版本号（服务端事务生成；历史任务为 0）
-  revision       Int      @default(0)
+  revision           Int            @default(0)
   /// V2.7：用户本次原始自然语言输入（不丢失）
-  rawInput       String?
-  requirementVersion Int  @default(1)
-  datasetVersion String?
-  dataFingerprint String?
-  cityAdcode     String
-  intent         String   @default("site_selection")
+  rawInput           String?
+  requirementVersion Int            @default(1)
+  datasetVersion     String?
+  dataFingerprint    String?
+  cityAdcode         String
+  intent             String         @default("site_selection")
   /// 结构化需求（含 explicit / inferred 标记）
-  requirement    Json
-  status         String   @default("queued")
-  progress       Int      @default(0)
-  plan           Json?
-  summary        String?
-  error          String?
-  reportId       String?
-  modelConfigId  String?
-  toolCallCount  Int      @default(0)
+  requirement        Json
+  status             String         @default("queued")
+  progress           Int            @default(0)
+  plan               Json?
+  summary            String?
+  error              String?
+  reportId           String?
+  modelConfigId      String?
+  toolCallCount      Int            @default(0)
   /// V2.6：deterministic | model | fallback
-  mode           String   @default("deterministic")
-  modelCalls     Int      @default(0)
-  inputTokens    Int?
-  outputTokens   Int?
-  modelName      String?
-  modelError     String?
-  budget         Json?
-  trust          Json?
-  startedAt      DateTime?
-  finishedAt     DateTime?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  mode               String         @default("deterministic")
+  modelCalls         Int            @default(0)
+  inputTokens        Int?
+  outputTokens       Int?
+  modelName          String?
+  modelError         String?
+  budget             Json?
+  trust              Json?
+  startedAt          DateTime?
+  finishedAt         DateTime?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
 
-  toolCalls  AgentToolCall[]
-  candidates AgentCandidate[]
-  evidence   AgentEvidence[]
-  decision   AgentDecision?
-  reports    Report[]
+  toolCalls           AgentToolCall[]
+  candidates          AgentCandidate[]
+  evidence            AgentEvidence[]
+  decision            AgentDecision?
+  reports             Report[]
   requirementRevision AgentRequirementRevision?
 
   @@unique([investigationId, revision])
@@ -392,31 +392,32 @@ model Investigation {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  tasks     AgentTask[]
-  revisions AgentRequirementRevision[]
+  tasks               AgentTask[]
+  revisions           AgentRequirementRevision[]
+  candidateIdentities CandidateIdentity[]
 
   @@index([cityAdcode, updatedAt])
 }
 
 model AgentRequirementRevision {
-  id                   String   @id @default(cuid())
-  investigationId      String
-  investigation        Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
-  taskId               String?  @unique
-  task                 AgentTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
-  revision             Int
-  previousRequirement  Json?
-  currentRequirement   Json
-  changedFields        Json
-  changeSummary        String
-  createdAt            DateTime @default(now())
+  id                  String        @id @default(cuid())
+  investigationId     String
+  investigation       Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+  taskId              String?       @unique
+  task                AgentTask?    @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  revision            Int
+  previousRequirement Json?
+  currentRequirement  Json
+  changedFields       Json
+  changeSummary       String
+  createdAt           DateTime      @default(now())
 
   @@unique([investigationId, revision])
   @@index([investigationId, revision])
 }
 
 model AgentEvidence {
-  id               String   @id @default(cuid())
+  id               String    @id @default(cuid())
   taskId           String
   task             AgentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
   toolCallId       String?
@@ -428,43 +429,51 @@ model AgentEvidence {
   algorithmVersion String?
   params           Json?
   summary          Json?
-  createdAt        DateTime @default(now())
+  createdAt        DateTime  @default(now())
 
   @@index([taskId])
 }
 
 model AgentCandidate {
-  id            String   @id @default(cuid())
-  taskId        String
-  task          AgentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  rank          Int
-  name          String
-  cityAdcode    String
-  districtName  String?
-  districtBasis String?
-  centerLng     Float
-  centerLat     Float
-  cellM         Float
-  score         Float
-  grade         String
-  confidence    String
-  metrics       Json
-  coverage      Json?
-  competition   Json?
-  strengths     Json
-  risks         Json
-  investigations Json
+  id              String             @id @default(cuid())
+  taskId          String
+  task            AgentTask          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  /// V2.7 Phase3：调查内稳定候选身份；历史记录为 null
+  candidateKey    String?
+  identityId      String?
+  identity        CandidateIdentity? @relation("CandidateIdentityCandidates", fields: [identityId], references: [id], onDelete: SetNull)
+  /// new/active/changed/eliminated/reactivated/pending_review；历史 null
+  lifecycle       String?
+  matchConfidence Float?
+  matchStatus     String?
+  rank            Int
+  name            String
+  cityAdcode      String
+  districtName    String?
+  districtBasis   String?
+  centerLng       Float
+  centerLat       Float
+  cellM           Float
+  score           Float
+  grade           String
+  confidence      String
+  metrics         Json
+  coverage        Json?
+  competition     Json?
+  strengths       Json
+  risks           Json
+  investigations  Json
   /// V2.6：模型对候选的深度研判（优势/劣势/风险/反向质疑/结论）
-  aiJudgement   Json?
-  evidenceId    String?
-  createdAt     DateTime @default(now())
+  aiJudgement     Json?
+  evidenceId      String?
+  createdAt       DateTime           @default(now())
 
   @@index([taskId, rank])
 }
 
 model AgentDecision {
-  id                     String   @id @default(cuid())
-  taskId                 String   @unique
+  id                     String    @id @default(cuid())
+  taskId                 String    @unique
   task                   AgentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
   recommendedCandidateId String?
   rationale              String
@@ -473,35 +482,97 @@ model AgentDecision {
   modelNarrative         String?
   counterQuestions       Json?
   confidence             String?
-  createdAt              DateTime @default(now())
+  createdAt              DateTime  @default(now())
+}
+
+// ===== V2.7 Phase3：候选身份/匹配/变化 =====
+
+model CandidateIdentity {
+  id               String        @id @default(cuid())
+  investigationId  String
+  investigation    Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+  candidateKey     String        @unique
+  currentLifecycle String        @default("new")
+  firstTaskId      String
+  firstRevision    Int
+  lastTaskId       String?
+  lastRevision     Int?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  candidates AgentCandidate[] @relation("CandidateIdentityCandidates")
+
+  @@index([investigationId, currentLifecycle])
+}
+
+model CandidateMatch {
+  id              String   @id @default(cuid())
+  investigationId String
+  fromTaskId      String
+  toTaskId        String
+  fromCandidateId String
+  toCandidateId   String
+  candidateKey    String?
+  confidence      Float
+  method          String   @default("spatial_square_v1")
+  status          String   @default("auto")
+  distanceM       Float?
+  overlapRatio    Float?
+  details         Json?
+  createdAt       DateTime @default(now())
+
+  @@unique([toCandidateId])
+  @@unique([fromCandidateId, toTaskId])
+  @@index([investigationId, toTaskId])
+}
+
+model CandidateChange {
+  id              String   @id @default(cuid())
+  investigationId String
+  candidateKey    String
+  fromTaskId      String?
+  toTaskId        String
+  changeType      String
+  before          Json?
+  after           Json?
+  fields          Json
+  summary         String
+  cause           String   @default("unknown")
+  causeConfidence String   @default("low")
+  decisionImpact  String   @default("unknown")
+  evidenceIds     Json?
+  createdAt       DateTime @default(now())
+
+  @@index([investigationId, toTaskId])
+  @@index([candidateKey])
 }
 
 // ===== V2.3：全国城市体系 =====
 
 /// 全国行政区划（国家标准 adcode 为唯一权威标识；名称不作唯一键）
 model AdministrativeRegion {
-  adcode         String   @id // 6 位国标码（高德返回的单位码）
-  name           String // 全称，如「深圳市」
-  shortName      String? // 简称，如「深圳」
-  pinyin         String? // 全拼小写，用于拼音搜索
-  initials       String? // 首字母小写，如「sz」
-  level          String // country | province | city | district | street
-  parentAdcode   String? // 上级 adcode；country 为 null
-  centerLng      Float?
-  centerLat      Float?
-  citycode       String? // 高德 citycode（港澳台为 1852/1853/1886）
+  adcode            String    @id // 6 位国标码（高德返回的单位码）
+  name              String // 全称，如「深圳市」
+  shortName         String? // 简称，如「深圳」
+  pinyin            String? // 全拼小写，用于拼音搜索
+  initials          String? // 首字母小写，如「sz」
+  level             String // country | province | city | district | street
+  parentAdcode      String? // 上级 adcode；country 为 null
+  centerLng         Float?
+  centerLat         Float?
+  citycode          String? // 高德 citycode（港澳台为 1852/1853/1886）
   /// 边界数据引用（指向 RegionBoundary.adcode，不把大文本放主表）
-  boundaryRef    String?
-  source         String   @default("amap_district")
-  datasetVersion String // 区划数据版本，如 2026-12
+  boundaryRef       String?
+  source            String    @default("amap_district")
+  datasetVersion    String // 区划数据版本，如 2026-12
   /// 数据可信度：full 完整 / partial 部分（港澳台等） / unsupported 仅有区划无业务数据
-  dataConfidence String   @default("full")
+  dataConfidence    String    @default("full")
   unsupportedReason String?
-  enabled        Boolean  @default(true)
+  enabled           Boolean   @default(true)
   /// 失效标记：行政区划调整后旧码不删除，只置 false（保留历史可追溯）
-  deprecatedAt   DateTime?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  deprecatedAt      DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   @@index([level])
   @@index([parentAdcode])
@@ -528,23 +599,23 @@ model RegionBoundary {
 
 /// 城市独立数据集（每个城市 × 业务类型 唯一；禁止共享或默认继承其他城市）
 model CityDataset {
-  id                String   @id @default(cuid())
+  id                String    @id @default(cuid())
   cityAdcode        String
-  businessType      String   @default("charging")
-  datasetVersion    String   @default("v1")
+  businessType      String    @default("charging")
+  datasetVersion    String    @default("v1")
   /// not_started | collecting | partial | completed | failed
-  status            String   @default("not_started")
-  recordCount       Int      @default(0)
-  candidatesCount   Int      @default(0)
+  status            String    @default("not_started")
+  recordCount       Int       @default(0)
+  candidatesCount   Int       @default(0)
   categoryCounts    Json? // { charging_station: 123, ... }
   /// 数据完整度 0~1：按「应有类别中已取到数据的比例」计算，与评分权重无关
-  completeness      Float    @default(0)
+  completeness      Float     @default(0)
   sourceSummary     Json? // { amap_webservice: n, amap_cache: n, db_sample: n, user_input: n }
   failedCategories  Json? // [{ key, reason }]
   missingCategories Json? // ["education", ...]
   lastCollectedAt   DateTime?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   @@unique([cityAdcode, businessType])
   @@index([status])
@@ -553,30 +624,30 @@ model CityDataset {
 
 /// 城市数据采集任务（数据库任务机制，可恢复、可重试；不引入队列中间件）
 model CollectionTask {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   cityAdcode     String
   districtAdcode String?
-  businessType   String   @default("charging")
+  businessType   String    @default("charging")
   /// 目标 POI 类别 key 数组
   categories     Json
   /// queued | running | succeeded | partial | failed | interrupted | cancelled
-  status         String   @default("queued")
+  status         String    @default("queued")
   /// 分片总数（网格 × 类别）、已完成、失败
-  totalUnits     Int      @default(0)
-  doneUnits      Int      @default(0)
-  failedUnits    Int      @default(0)
+  totalUnits     Int       @default(0)
+  doneUnits      Int       @default(0)
+  failedUnits    Int       @default(0)
   /// 断点续跑游标：下一个待处理单元下标（稳定序 cells × categories）
-  cursor         Int      @default(0)
-  poiUpserted    Int      @default(0)
-  cacheHits      Int      @default(0)
-  requestCount   Int      @default(0)
+  cursor         Int       @default(0)
+  poiUpserted    Int       @default(0)
+  cacheHits      Int       @default(0)
+  requestCount   Int       @default(0)
   /// 失败明细：[{ unit, category, cellIndex, reason, infocode }]
   errorSummary   Json?
-  attempts       Int      @default(0)
+  attempts       Int       @default(0)
   heartbeatAt    DateTime?
   startedAt      DateTime?
   finishedAt     DateTime?
-  createdAt      DateTime @default(now())
+  createdAt      DateTime  @default(now())
 
   @@index([cityAdcode, status])
   @@index([status])

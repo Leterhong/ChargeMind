@@ -3,6 +3,7 @@ import { Errors } from "@/lib/errors";
 import { dimensionLegend } from "@/services/evidence";
 import type { ReportContent, ReportSection } from "@/services/report";
 import type { AgentRequirement } from "@/lib/ai-agent/types";
+import { getCandidateChangesForTask } from "@/services/candidate-lifecycle";
 
 const DISCLAIMER =
   "本报告由 ChargeMind V2.5 AI 选址智能体依据真实工具调用结果生成；" +
@@ -239,6 +240,35 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
     body: task.decision?.rationale ?? "无推荐：数据不足或没有满足约束的候选。",
     note: "推荐仅代表值得进一步考察，不代表投资建议。",
   });
+
+  const compare = await getCandidateChangesForTask(taskId);
+  if (compare.hasPrevious && compare.changes.length > 0) {
+    const c: Record<string, number> = compare.summary;
+    const rows = compare.changes.map((ch) => {
+      const item = ch as { candidateKey?: string; changeType?: string; summary?: string; cause?: string; causeConfidence?: string; decisionImpact?: string };
+      return [
+        item.candidateKey ?? "legacy/无身份",
+        item.changeType ?? "unknown",
+        item.summary ?? "",
+        item.cause ?? "unknown",
+        item.causeConfidence ?? "low",
+        item.decisionImpact ?? "unknown",
+      ];
+    });
+    sections.push({
+      heading: "跨版本候选变化（相对上一版本）",
+      body: `对比 V${compare.previousRevision ?? "?"} → V${task.revision}：新增 ${c.new ?? 0}、持续 ${c.active ?? 0}、变化 ${c.changed ?? 0}、淘汰 ${c.eliminated ?? 0}、重新激活 ${c.reactivated ?? 0}、待确认 ${c.pending_review ?? 0}。变化原因由服务端规则分类；无法确定时为 unknown，不编造数据更新或需求变化。`,
+      table: {
+        headers: ["candidateKey", "变化", "摘要", "原因", "原因置信度", "决策影响"],
+        rows,
+      },
+    });
+  } else if (compare.hasPrevious) {
+    sections.push({
+      heading: "跨版本候选变化（相对上一版本）",
+      body: "上一版本存在，但该版本候选没有建立稳定身份（历史数据未回填 candidateKey），系统不做猜测性对比。",
+    });
+  }
 
   sections.push({
     heading: "尚未获取的数据与后续调查",

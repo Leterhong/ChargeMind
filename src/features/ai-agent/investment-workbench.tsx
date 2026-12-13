@@ -59,6 +59,31 @@ export interface InvestigationItem {
   versions: InvestigationVersionItem[];
 }
 
+export interface CandidateChangeItem {
+  id: string;
+  candidateKey: string;
+  changeType: string;
+  before: unknown;
+  after: unknown;
+  fields: unknown;
+  summary: string;
+  cause: string;
+  causeConfidence: string;
+  decisionImpact: string;
+}
+
+export interface CandidateComparisonData {
+  investigationId: string;
+  fromTask: { id: string; revision: number } | null;
+  toTask: { id: string; revision: number };
+  hasPrevious: boolean;
+  hasIdentity: boolean;
+  summary: Record<string, number>;
+  changes: CandidateChangeItem[];
+  candidates: Array<{ candidateKey: string; candidateId: string; name: string; lifecycle: string; score: number; grade: string; centerLng: number; centerLat: number; cellM: number; changeType: string | null; summary: string | null }>;
+  note: string;
+}
+
 export interface UnlinkedReportItem {
   id: string;
   title: string;
@@ -160,6 +185,11 @@ export function InvestmentWorkbench({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResult, setAiResult] = useState<AiRequirementUnderstanding | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [comparison, setComparison] = useState<CandidateComparisonData | null>(null);
+  const [compareLoading, setCompareLoading] = useState(false);
+  const [compareError, setCompareError] = useState<string | null>(null);
+  const [aiExplanation, setAiExplanation] = useState<{ summary: string; causes: Array<{ candidateKey: string; cause: string; explanation: string }>; caveats: string[]; source: string } | null>(null);
+  const [explaining, setExplaining] = useState(false);
   const aiTokenRef = useRef<object | null>(null);
   const aiInFlightRef = useRef(false);
   const startingRef = useRef(false);
@@ -218,6 +248,9 @@ export function InvestmentWorkbench({
     setTask(detail);
     setRequirement(detail.requirement);
     setInvestigationId(detail.investigationId ?? null);
+    setComparison(null);
+    setAiExplanation(null);
+    setCompareError(null);
     setMessages((m) => {
       if (m.some((x) => x.text.includes(`任务 ${detail.id.slice(0, 6)}`))) return m;
       return [...m, { role: "assistant", text: `已加载历史任务 ${detail.id.slice(0, 6)}（${STATUS_LABEL[detail.status] ?? detail.status}）。` }];
@@ -372,6 +405,40 @@ export function InvestmentWorkbench({
       setParsing(false);
     }
   }, [applyUnderstanding, input, investigationId, parsing]);
+
+  const loadComparison = useCallback(async () => {
+    if (!task?.investigationId) return;
+    setCompareLoading(true);
+    setCompareError(null);
+    try {
+      const res = await api.get<CandidateComparisonData>(`/api/agent/investigations/${task.investigationId}/compare?toTaskId=${encodeURIComponent(task.id)}`);
+      setComparison(res);
+      setAiExplanation(null);
+    } catch (e) {
+      setCompareError(e instanceof ApiClientError ? e.message : "版本对比加载失败");
+    } finally {
+      setCompareLoading(false);
+    }
+  }, [task?.id, task?.investigationId]);
+
+  const explainChanges = useCallback(async () => {
+    if (!comparison || !task?.investigationId) return;
+    setExplaining(true);
+    setCompareError(null);
+    try {
+      const res = await api.post<{ summary: string; causes: Array<{ candidateKey: string; cause: string; explanation: string }>; caveats: string[]; source: string }>("/api/agent/candidates/explain", {
+        investigationId: task.investigationId,
+        fromTaskId: comparison.fromTask?.id,
+        toTaskId: comparison.toTask.id,
+        modelConfigId: modelId || undefined,
+      });
+      setAiExplanation(res);
+    } catch (e) {
+      setCompareError(e instanceof ApiClientError ? e.message : "变化解释失败");
+    } finally {
+      setExplaining(false);
+    }
+  }, [comparison, modelId, task?.investigationId]);
 
   const confirm = useCallback(async () => {
     if (!requirement || startingRef.current) return;
@@ -829,7 +896,82 @@ export function InvestmentWorkbench({
                 </div>
               )}
               {task.investigationId && (
-                <div className="text-[11px] text-ink-muted">调查 ID：{task.investigationId}</div>
+                <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+                  <span>调查 ID：{task.investigationId}</span>
+                  {task.revision > 1 && (
+                    <Button size="sm" variant="outline" onClick={() => void loadComparison()} disabled={compareLoading}>
+                      {compareLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : null} 对比上一版本
+                    </Button>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {(comparison || compareError) && task && (
+          <Card>
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-sm">跨版本候选对比</CardTitle>
+                <Badge tone="blue">V{comparison?.fromTask?.revision ?? "?"} → V{comparison?.toTask.revision ?? task.revision}</Badge>
+              </div>
+              <CardDescription>{comparison?.note ?? "只比较同一调查内的版本；历史候选没有身份时不猜测。"}</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3 text-xs">
+              {compareError && <div className="rounded bg-red-50 p-2 text-red-700">{compareError}</div>}
+              {comparison && !comparison.hasIdentity && (
+                <div className="rounded bg-amber-50 p-2 text-amber-800">该版本缺少 candidateKey（历史数据），无法生成可靠对比。</div>
+              )}
+              {comparison?.hasPrevious && (
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    ["new", "新增"], ["active", "持续"], ["changed", "变化"], ["reactivated", "重新激活"],
+                    ["eliminated", "淘汰"], ["pending_review", "待确认"],
+                  ].map(([key, label]) => (
+                    <Badge key={key} tone={key === "eliminated" ? "red" : key === "pending_review" ? "gray" : key === "new" ? "teal" : "blue"}>
+                      {label} {comparison.summary[key as string] ?? 0}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+              {comparison?.changes.length === 0 && comparison.hasPrevious && (
+                <div className="text-ink-muted">本次版本未产生候选变化记录。</div>
+              )}
+              <div className="max-h-64 space-y-1 overflow-auto">
+                {comparison?.changes.slice(0, 30).map((c) => {
+                  const current = comparison.candidates.find((x) => x.candidateKey === c.candidateKey);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => { if (current) selectCandidate(task.candidates.find((x) => x.id === current.candidateId)?.rank ?? 1); }}
+                      className="w-full rounded-md border border-surface-border p-2 text-left hover:bg-surface-muted"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-medium text-ink">{current?.name ?? c.candidateKey}</span>
+                        <Badge tone={c.changeType === "eliminated" ? "red" : c.changeType === "pending_review" ? "gray" : c.changeType === "new" ? "teal" : "amber"}>{c.changeType}</Badge>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-ink-muted">{c.summary}</div>
+                      <div className="mt-0.5 text-[10px] text-ink-muted">原因 {c.cause}（{c.causeConfidence}） · 决策影响 {c.decisionImpact}</div>
+                    </button>
+                  );
+                })}
+              </div>
+              {comparison?.hasPrevious && (
+                <div className="space-y-2 border-t border-slate-100 pt-2">
+                  <Button size="sm" variant="outline" onClick={() => void explainChanges()} disabled={explaining}>
+                    {explaining ? <Loader2 className="h-3 w-3 animate-spin" /> : null} AI 解释变化
+                  </Button>
+                  {aiExplanation && (
+                    <div className="rounded-md bg-blue-50/50 p-2">
+                      <div className="font-medium text-ink">变化解释（{aiExplanation.source === "model" ? "模型" : "确定性"}）</div>
+                      <p className="mt-0.5 text-ink-muted">{aiExplanation.summary}</p>
+                      {aiExplanation.causes.map((x) => <div key={x.candidateKey} className="mt-0.5 text-[11px] text-ink-muted">{x.candidateKey} · {x.cause}：{x.explanation}</div>)}
+                      {aiExplanation.caveats.length > 0 && <div className="mt-1 text-[10px] text-amber-700">{aiExplanation.caveats.join("；")}</div>}
+                    </div>
+                  )}
+                </div>
               )}
             </CardContent>
           </Card>
@@ -973,6 +1115,7 @@ export function InvestmentWorkbench({
                 selectedRank={selectedRank}
                 focusToken={mapFocusToken}
                 onSelectRank={setSelectedRank}
+                comparison={comparison}
                 jsapiKey={jsapiKey}
                 securityCode={securityCode}
               />

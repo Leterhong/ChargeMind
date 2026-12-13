@@ -209,7 +209,7 @@ export interface AgentTaskDetailDto {
   updatedAt: string;
   startedAt: string | null;
   finishedAt: string | null;
-  candidates: Array<CandidateDraft & { id: string; evidenceId: string | null }>;
+  candidates: Array<CandidateDraft & { id: string; evidenceId: string | null; candidateKey: string | null; lifecycle: string | null; matchStatus: string | null; matchConfidence: number | null }>;
   toolCalls: Array<{
     id: string;
     tool: string;
