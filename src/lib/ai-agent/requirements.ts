@@ -83,6 +83,50 @@ function baseRequirement(city: { adcode: string; name: string }): AgentRequireme
   };
 }
 
+/**
+ * 多轮需求合并：只覆盖新消息中**明确出现**的字段，其余保留上一轮条件；
+ * 不会因为用户补充一句话就把预算/数量/城市清空或另起任务。
+ */
+export function mergeRequirement(previous: AgentRequirement, next: AgentRequirement): AgentRequirement {
+  const merged: AgentRequirement = { ...previous, updatedAt: new Date().toISOString() };
+  const explicit = (k: keyof AgentRequirement["sources"]) => next.sources[k] === "explicit";
+
+  if (explicit("budgetWan") && next.budgetWan !== null) {
+    merged.budgetWan = next.budgetWan;
+    merged.sources.budgetWan = "explicit";
+  }
+  if (explicit("targetCount") && next.targetCount !== null) {
+    merged.targetCount = next.targetCount;
+    merged.sources.targetCount = "explicit";
+  }
+  if (explicit("radiusM")) {
+    merged.radiusM = next.radiusM;
+    merged.sources.radiusM = "explicit";
+  }
+  if (explicit("gridM")) {
+    merged.gridM = next.gridM;
+    merged.sources.gridM = "explicit";
+  }
+  if (explicit("categories") && next.categories.length > 0) {
+    merged.categories = next.categories;
+    merged.sources.categories = "explicit";
+  }
+  if (explicit("districts")) {
+    merged.districts = next.districts;
+    merged.sources.districts = "explicit";
+  }
+  if (next.constraints.length > 0) {
+    merged.constraints = [...new Set([...previous.constraints, ...next.constraints])].slice(0, 10);
+  }
+  if (next.notes.trim().length > 0) {
+    merged.notes = [previous.notes, next.notes].filter(Boolean).join("\n").slice(0, 500);
+  }
+  // 城市永远以当前上下文为准
+  merged.cityKey = previous.cityKey;
+  merged.cityName = previous.cityName;
+  return finalizeRequirement(merged);
+}
+
 /** 计算缺失条件与追问（预算/候选数量必须由用户明确给出，不擅自猜测）。 */
 export function finalizeRequirement(req: AgentRequirement): AgentRequirement {
   const missing: string[] = [];

@@ -57,6 +57,10 @@ const requirement = parsed.json?.data?.requirement;
 check("预算/数量/城市/场景提取正确", requirement?.budgetWan === 100 && requirement?.targetCount === 3 && requirement?.cityKey === "440300" && requirement?.categories?.includes("residential") && requirement?.categories?.includes("mall"), JSON.stringify({ b: requirement?.budgetWan, c: requirement?.targetCount, cats: requirement?.categories }));
 check("明确条件与默认条件可区分", requirement?.sources?.budgetWan === "explicit" && requirement?.sources?.radiusM === "default", JSON.stringify(requirement?.sources));
 
+const merged = await req("/api/agent/investigate", { method: "POST", body: { message: "把预算改成 80 万元，优先考虑办公", previousRequirement: requirement } });
+const mergedReq = merged.json?.data?.requirement;
+check("多轮补充只覆盖明确字段（预算 80，数量/城市保留）", mergedReq?.budgetWan === 80 && mergedReq?.targetCount === 3 && mergedReq?.cityKey === "440300" && mergedReq?.categories?.includes("office"), JSON.stringify({ b: mergedReq?.budgetWan, c: mergedReq?.targetCount, cats: mergedReq?.categories }));
+
 console.log("\n[2] 深圳真实数据完整分析");
 const started = await req("/api/agent/investigate", { method: "POST", body: { message: msg, confirmed: true, requirement } });
 const taskId = started.json?.data?.taskId;

@@ -3,7 +3,7 @@ import { ok, handleApiError, Errors } from "@/lib/errors";
 import { requireAdmin, audit, clientMeta } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { requireCity } from "@/lib/city";
-import { parseRequirement } from "@/lib/ai-agent/requirements";
+import { parseRequirement, mergeRequirement } from "@/lib/ai-agent/requirements";
 import { startAgentTask } from "@/lib/ai-agent/executor";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +13,8 @@ const schema = z.object({
   conversationId: z.string().min(1).optional().nullable(),
   /** 用户确认/编辑后的结构化需求（确认阶段必须携带） */
   requirement: z.record(z.string(), z.unknown()).optional().nullable(),
+  /** 上一轮结构化需求：多轮补充时只覆盖新明确的条件 */
+  previousRequirement: z.record(z.string(), z.unknown()).optional().nullable(),
   confirmed: z.boolean().optional(),
   modelConfigId: z.string().min(1).optional().nullable(),
 });
@@ -41,12 +43,18 @@ export async function POST(req: Request) {
     if (parsed.cityMismatch) {
       throw Errors.invalid(`当前城市为「${parsed.cityMismatch.current}」，需求中提到「${parsed.cityMismatch.requested}」。请先在顶栏切换城市后再发起分析。`);
     }
+    // 多轮：保留上一轮条件，只覆盖本轮明确的字段（预算/数量/场景/半径）
+    const requirement =
+      body.previousRequirement && typeof body.previousRequirement === "object"
+        ? mergeRequirement(body.previousRequirement as unknown as typeof parsed.requirement, parsed.requirement)
+        : parsed.requirement;
     return ok({
       needsConfirmation: true,
       city: { adcode: city.adcode, name: city.name },
-      requirement: parsed.requirement,
-      questions: parsed.requirement.questions,
-      missing: parsed.requirement.missing,
+      requirement,
+      questions: requirement.questions,
+      missing: requirement.missing,
+      merged: Boolean(body.previousRequirement),
     });
   } catch (e) {
     return handleApiError(e, "agent.investigate");

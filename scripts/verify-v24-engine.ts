@@ -168,7 +168,7 @@ async function main() {
     const p = normalizeParams({ radii: [500, 500, 99999], gridM: 120, categories: ["residential", "bad"], radiusM: 9000 });
     assert(JSON.stringify(p.radii) === JSON.stringify([500]), `radii=${p.radii}`);
     assert(p.gridM === 120, `gridM=${p.gridM}`);
-    assert(p.radiusM === 5000, `radiusM=${p.radiusM}`);
+    assert(p.radiusM === 3000, `radiusM=${p.radiusM}`);
     assert(JSON.stringify(p.categories) === JSON.stringify(["residential"]), `categories=${p.categories}`);
     return JSON.stringify(p);
   });

@@ -190,7 +190,7 @@ export function InvestmentWorkbench({
     try {
       const res = await api.post<{ requirement: AgentRequirement; questions: string[]; needsConfirmation: boolean; city: { adcode: string; name: string } }>(
         "/api/agent/investigate",
-        { message: text, modelConfigId: modelId || undefined },
+        { message: text, modelConfigId: modelId || undefined, previousRequirement: requirement ?? undefined },
       );
       setRequirement(res.requirement);
       setQuestions(res.questions ?? []);
