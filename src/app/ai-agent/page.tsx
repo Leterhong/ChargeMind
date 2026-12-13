@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { requireCity } from "@/lib/city";
 import { getAmapJsapiSetting } from "@/services/app-settings";
+import { listInvestigations } from "@/services/investigation";
 import { InvestmentWorkbench } from "@/features/ai-agent/investment-workbench";
 
 export const dynamic = "force-dynamic";
@@ -11,9 +12,10 @@ export default async function AiAgentPage() {
   await requireAdminPage();
   const cityKey = await getCurrentCityKey();
   const city = await requireCity(cityKey);
-  const [tasks, models, amap] = await Promise.all([
+  const [investigations, legacyTasks, unlinkedReports, models, amap] = await Promise.all([
+    listInvestigations(cityKey, 10, 0),
     prisma.agentTask.findMany({
-      where: { cityAdcode: cityKey },
+      where: { cityAdcode: cityKey, investigationId: null },
       orderBy: { createdAt: "desc" },
       take: 20,
       select: {
@@ -27,6 +29,12 @@ export default async function AiAgentPage() {
         _count: { select: { candidates: true } },
       },
     }),
+    prisma.report.findMany({
+      where: { cityKey, taskId: null },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+      select: { id: true, title: true, version: true, createdAt: true },
+    }),
     prisma.modelConfig.findMany({
       where: { enabled: true },
       orderBy: { createdAt: "asc" },
@@ -39,7 +47,8 @@ export default async function AiAgentPage() {
     <InvestmentWorkbench
       city={{ adcode: city.adcode, name: city.name }}
       models={models.map((m) => ({ ...m, capabilities: (m.capabilities ?? null) as never, lastProbeAt: m.lastProbeAt?.toISOString() ?? null }))}
-      initialTasks={tasks.map((t) => ({
+      initialInvestigations={investigations}
+      initialTasks={legacyTasks.map((t) => ({
         id: t.id,
         status: t.status,
         progress: t.progress,
@@ -49,6 +58,7 @@ export default async function AiAgentPage() {
         candidateCount: t._count.candidates,
         createdAt: t.createdAt.toISOString(),
       }))}
+      unlinkedReports={unlinkedReports.map((r) => ({ id: r.id, title: r.title, version: r.version, createdAt: r.createdAt.toISOString() }))}
       jsapiKey={amap.key}
       securityCode={amap.securityCode}
     />

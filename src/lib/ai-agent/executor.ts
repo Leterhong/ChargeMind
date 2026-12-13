@@ -18,6 +18,7 @@ import { chatWithUserModel } from "@/services/model-client";
 import { capabilitiesAllowTools } from "@/lib/ai-agent/capabilities";
 import { runModelDrivenTask, ModelFallbackError } from "@/lib/ai-agent/model-runner";
 import { computeTrust } from "@/lib/ai-agent/trust";
+import { createTaskVersion } from "@/services/investigation";
 
 const TOOL_TIMEOUT_MS = 25000;
 const TASK_TIMEOUT_MS = 180000;
@@ -83,7 +84,11 @@ export async function startAgentTask(opts: {
   requirement?: AgentRequirement | null;
   modelConfigId?: string | null;
   budget?: { maxModelCalls?: number; maxToolCalls?: number; maxInputTokens?: number; maxMinutes?: number } | null;
-}): Promise<{ taskId?: string; conversationId: string; needsConfirmation?: boolean; requirement?: AgentRequirement; questions?: string[]; parse?: RequirementParseResult }> {
+  /** V2.7：已有调查 → 创建下一版本；不传 → 创建新调查 */
+  investigationId?: string | null;
+  /** V2.7：用户本次原始自然语言输入（不丢失） */
+  rawInput?: string | null;
+}): Promise<{ taskId?: string; conversationId: string; investigationId?: string; revision?: number; needsConfirmation?: boolean; requirement?: AgentRequirement; questions?: string[]; parse?: RequirementParseResult }> {
   const currentCity = await getCurrentCityKey();
   const city = await requireCity(currentCity);
 
@@ -113,48 +118,50 @@ export async function startAgentTask(opts: {
     conversationId = session.id;
   }
 
-  // 防止重复任务：同城 + 同需求 + 活跃状态 → 复用
+  // 防止重复任务：同调查/同会话 + 同需求 + 活跃状态 → 复用
   const active = await prisma.agentTask.findMany({
-    where: { conversationId, cityAdcode: city.adcode, status: { in: ["queued", "running"] } },
+    where: {
+      cityAdcode: city.adcode,
+      status: { in: ["queued", "running"] },
+      ...(opts.investigationId ? { investigationId: opts.investigationId } : { conversationId }),
+    },
     orderBy: { createdAt: "desc" },
     take: 5,
   });
   const hash = hashRequirement(req);
   const dup = active.find((t) => hashRequirement(t.requirement as unknown as AgentRequirement) === hash);
-  if (dup) return { taskId: dup.id, conversationId };
+  if (dup) return { taskId: dup.id, conversationId, investigationId: dup.investigationId ?? undefined, revision: dup.revision };
 
   if (opts.modelConfigId) {
     const cfg = await prisma.modelConfig.findUnique({ where: { id: opts.modelConfigId }, select: { id: true } });
     if (!cfg) throw Errors.notFound("模型配置");
   }
 
-  const task = await prisma.agentTask.create({
-    data: {
-      conversationId,
-      cityAdcode: city.adcode,
-      requirement: req as unknown as object,
-      status: "queued",
-      plan: buildPlan() as unknown as object,
-      modelConfigId: opts.modelConfigId ?? null,
-      budget: (opts.budget ?? null) as unknown as object,
-    },
+  const created = await createTaskVersion({
+    cityAdcode: city.adcode,
+    requirement: req,
+    rawInput: opts.rawInput ?? opts.message,
+    conversationId,
+    investigationId: opts.investigationId ?? null,
+    modelConfigId: opts.modelConfigId ?? null,
+    budget: opts.budget ?? null,
   });
 
   await prisma.chatMessage.create({
     data: {
       sessionId: conversationId,
       role: "user",
-      content: opts.message,
-      payload: { requirement: req } as unknown as object,
+      content: opts.rawInput ?? opts.message,
+      payload: { requirement: req, investigationId: created.investigationId, revision: created.revision } as unknown as object,
     },
   });
 
   // 进程内调度（单副本可靠机制；重启由 recoverStaleTasks 标记中断）
   setTimeout(() => {
-    void runAgentTask(task.id).catch((e: unknown) => logger.error("agent_task_crash", { taskId: task.id, err: e }));
+    void runAgentTask(created.taskId).catch((e: unknown) => logger.error("agent_task_crash", { taskId: created.taskId, err: e }));
   }, 30);
 
-  return { taskId: task.id, conversationId };
+  return { taskId: created.taskId, conversationId, investigationId: created.investigationId, revision: created.revision };
 }
 
 /** 执行任务：逐步调用真实工具、落库证据、失败即失败。 */
@@ -576,6 +583,8 @@ export async function getAgentTaskDetail(taskId: string, cityAdcode?: string): P
       toolCalls: { orderBy: { createdAt: "asc" } },
       evidence: { orderBy: { createdAt: "asc" } },
       decision: true,
+      reports: { orderBy: { version: "desc" }, select: { id: true, title: true, version: true, supersedesId: true, createdAt: true } },
+      requirementRevision: true,
     },
   });
   if (!task) throw Errors.notFound("智能体任务");
@@ -584,12 +593,19 @@ export async function getAgentTaskDetail(taskId: string, cityAdcode?: string): P
   const quality = (evidence.find((e) => e.kind === "data_quality")?.summary ?? null) as AgentTaskDetailDto["dataQuality"];
   const duplicates = (evidence.find((e) => e.kind === "data_quality")?.summary as { duplicates?: unknown } | null)?.duplicates ?? null;
   const report = task.reportId
-    ? await prisma.report.findUnique({ where: { id: task.reportId }, select: { id: true, title: true, createdAt: true } })
+    ? await prisma.report.findUnique({ where: { id: task.reportId }, select: { id: true, title: true, createdAt: true, version: true, supersedesId: true } })
     : null;
 
   return {
     id: task.id,
     conversationId: task.conversationId,
+    investigationId: task.investigationId,
+    parentTaskId: task.parentTaskId,
+    revision: task.revision,
+    rawInput: task.rawInput,
+    requirementVersion: task.requirementVersion,
+    datasetVersion: task.datasetVersion,
+    dataFingerprint: task.dataFingerprint,
     cityAdcode: task.cityAdcode,
     status: task.status as AgentTaskDetailDto["status"],
     progress: task.progress,
@@ -670,6 +686,14 @@ export async function getAgentTaskDetail(taskId: string, cityAdcode?: string): P
     dataQuality: quality,
     duplicateAssessment: duplicates as AgentTaskDetailDto["duplicateAssessment"],
     report: report ? { id: report.id, title: report.title, createdAt: report.createdAt.toISOString() } : null,
+    reports: task.reports.map((r) => ({ id: r.id, title: r.title, version: r.version, supersedesId: r.supersedesId, createdAt: r.createdAt.toISOString() })),
+    change: task.requirementRevision
+      ? {
+          changedFields: (task.requirementRevision.changedFields as string[]) ?? [],
+          changeSummary: task.requirementRevision.changeSummary,
+          previousRequirement: (task.requirementRevision.previousRequirement as unknown as AgentRequirement | null) ?? null,
+        }
+      : null,
   };
 }
 

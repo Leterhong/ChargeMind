@@ -160,6 +160,13 @@ export interface DuplicateAssessment {
 export interface AgentTaskDetailDto {
   id: string;
   conversationId: string | null;
+  investigationId: string | null;
+  parentTaskId: string | null;
+  revision: number;
+  rawInput: string | null;
+  requirementVersion: number;
+  datasetVersion: string | null;
+  dataFingerprint: string | null;
   cityAdcode: string;
   status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
   progress: number;
@@ -207,4 +214,10 @@ export interface AgentTaskDetailDto {
   dataQuality: DataQualityAssessment | null;
   duplicateAssessment: DuplicateAssessment | null;
   report: { id: string; title: string; createdAt: string } | null;
+  reports: Array<{ id: string; title: string; version: number; supersedesId: string | null; createdAt: string }>;
+  change: {
+    changedFields: string[];
+    changeSummary: string;
+    previousRequirement: AgentRequirement | null;
+  } | null;
 }

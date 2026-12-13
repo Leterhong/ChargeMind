@@ -139,11 +139,20 @@ model Report {
   candidate   Candidate? @relation(fields: [candidateId], references: [id], onDelete: SetNull)
   /// 报告所属城市（候选级报告继承候选城市）
   cityKey     String?
+  /// V2.7：报告归属任务与版本；历史报告可为空（legacy/unlinked）
+  taskId      String?
+  task        AgentTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  version     Int      @default(1)
+  supersedesId String?
+  supersedes  Report?  @relation("ReportVersions", fields: [supersedesId], references: [id], onDelete: SetNull)
+  supersededBy Report[] @relation("ReportVersions")
   content     Json
   status      String   @default("draft")
   createdAt   DateTime @default(now())
 
   @@index([cityKey])
+  @@index([taskId, version])
+  @@unique([taskId, version])
 }
 
 // 应用设置（非敏感项）
@@ -315,6 +324,20 @@ model AgentTask {
   id             String   @id @default(cuid())
   conversationId String?
   conversation   ChatSession? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  /// V2.7：所属投资调查（历史任务可为空）
+  investigationId String?
+  investigation   Investigation? @relation(fields: [investigationId], references: [id], onDelete: SetNull)
+  /// V2.7：上一版本任务
+  parentTaskId   String?
+  parent         AgentTask? @relation("TaskVersions", fields: [parentTaskId], references: [id], onDelete: SetNull)
+  children       AgentTask[] @relation("TaskVersions")
+  /// V2.7：调查内版本号（服务端事务生成；历史任务为 0）
+  revision       Int      @default(0)
+  /// V2.7：用户本次原始自然语言输入（不丢失）
+  rawInput       String?
+  requirementVersion Int  @default(1)
+  datasetVersion String?
+  dataFingerprint String?
   cityAdcode     String
   intent         String   @default("site_selection")
   /// 结构化需求（含 explicit / inferred 标记）
@@ -345,10 +368,51 @@ model AgentTask {
   candidates AgentCandidate[]
   evidence   AgentEvidence[]
   decision   AgentDecision?
+  reports    Report[]
+  requirementRevision AgentRequirementRevision?
 
+  @@unique([investigationId, revision])
   @@index([cityAdcode, createdAt])
   @@index([status])
   @@index([conversationId])
+  @@index([investigationId, revision])
+  @@index([parentTaskId])
+}
+
+// ===== V2.7：投资调查与版本 =====
+
+model Investigation {
+  id              String   @id @default(cuid())
+  title           String
+  cityAdcode      String
+  cityName        String
+  status          String   @default("active")
+  rootRequirement Json
+  currentRevision Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tasks     AgentTask[]
+  revisions AgentRequirementRevision[]
+
+  @@index([cityAdcode, updatedAt])
+}
+
+model AgentRequirementRevision {
+  id                   String   @id @default(cuid())
+  investigationId      String
+  investigation        Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+  taskId               String?  @unique
+  task                 AgentTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  revision             Int
+  previousRequirement  Json?
+  currentRequirement   Json
+  changedFields        Json
+  changeSummary        String
+  createdAt            DateTime @default(now())
+
+  @@unique([investigationId, revision])
+  @@index([investigationId, revision])
 }
 
 model AgentEvidence {

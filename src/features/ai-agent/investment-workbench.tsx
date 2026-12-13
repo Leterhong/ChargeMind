@@ -35,6 +35,37 @@ export interface WorkbenchCity {
   name: string;
 }
 
+export interface InvestigationVersionItem {
+  taskId: string;
+  revision: number;
+  status: string;
+  rawInput: string | null;
+  reportId: string | null;
+  createdAt: string;
+  reports: Array<{ id: string; title: string; version: number; supersedesId: string | null; createdAt: string }>;
+}
+
+export interface InvestigationItem {
+  id: string;
+  title: string;
+  cityAdcode: string;
+  cityName: string;
+  status: string;
+  currentRevision: number;
+  createdAt: string;
+  updatedAt: string;
+  taskCount: number;
+  revisionCount: number;
+  versions: InvestigationVersionItem[];
+}
+
+export interface UnlinkedReportItem {
+  id: string;
+  title: string;
+  version: number;
+  createdAt: string;
+}
+
 interface TaskListItem {
   id: string;
   status: string;
@@ -44,6 +75,9 @@ interface TaskListItem {
   reportId: string | null;
   candidateCount: number;
   createdAt: string;
+  investigationId?: string | null;
+  revision?: number;
+  rawInput?: string | null;
 }
 
 const CATEGORY_LABELS: Array<{ key: string; label: string }> = [
@@ -85,17 +119,23 @@ function statusTone(status: string): "teal" | "amber" | "red" | "gray" | "blue" 
 export function InvestmentWorkbench({
   city,
   models,
+  initialInvestigations,
   initialTasks,
+  unlinkedReports,
   jsapiKey,
   securityCode,
 }: {
   city: WorkbenchCity;
   models: WorkbenchModel[];
+  initialInvestigations: InvestigationItem[];
   initialTasks: TaskListItem[];
+  unlinkedReports: UnlinkedReportItem[];
   jsapiKey: string;
   securityCode: string;
 }) {
   const [tasks, setTasks] = useState<TaskListItem[]>(initialTasks);
+  const [investigations, setInvestigations] = useState<InvestigationItem[]>(initialInvestigations);
+  const [investigationId, setInvestigationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Array<{ role: "user" | "assistant"; text: string }>>([
     {
       role: "assistant",
@@ -142,11 +182,21 @@ export function InvestmentWorkbench({
     const detail = await api.get<AgentTaskDetailDto>(`/api/agent/tasks/${id}`);
     setTask(detail);
     setRequirement(detail.requirement);
+    setInvestigationId(detail.investigationId ?? null);
     setMessages((m) => {
       if (m.some((x) => x.text.includes(`任务 ${detail.id.slice(0, 6)}`))) return m;
       return [...m, { role: "assistant", text: `已加载历史任务 ${detail.id.slice(0, 6)}（${STATUS_LABEL[detail.status] ?? detail.status}）。` }];
     });
     if (detail.candidates.length > 0) setSelectedRank(detail.candidates[0]!.rank);
+  }, []);
+
+  const refreshInvestigations = useCallback(async () => {
+    try {
+      const rows = await api.get<InvestigationItem[]>("/api/agent/investigations?limit=10");
+      setInvestigations(rows);
+    } catch {
+      // 调查列表刷新失败不阻断任务
+    }
   }, []);
 
   const pollTask = useCallback(
@@ -157,6 +207,7 @@ export function InvestmentWorkbench({
           try {
             const detail = await api.get<AgentTaskDetailDto>(`/api/agent/tasks/${id}`);
             setTask(detail);
+            setInvestigationId(detail.investigationId ?? null);
             if (["succeeded", "failed", "cancelled"].includes(detail.status)) {
               stopPolling();
               setStarting(false);
@@ -177,6 +228,7 @@ export function InvestmentWorkbench({
                 ];
               });
               if (detail.candidates.length > 0) setSelectedRank(detail.candidates[0]!.rank);
+              void refreshInvestigations();
               setMessages((m) => [
                 ...m,
                 {
@@ -196,7 +248,7 @@ export function InvestmentWorkbench({
         })();
       }, 1200);
     },
-    [stopPolling],
+    [refreshInvestigations, stopPolling],
   );
 
   const parse = useCallback(async () => {
@@ -245,7 +297,7 @@ export function InvestmentWorkbench({
       { role: "user", text: `确认分析：预算 ${requirement.budgetWan} 万，候选 ${requirement.targetCount} 个，半径 ${requirement.radiusM}m。` },
     ]);
     try {
-      const res = await api.post<{ taskId: string; conversationId: string }>("/api/agent/investigate", {
+      const res = await api.post<{ taskId: string; conversationId: string; investigationId?: string; revision?: number }>("/api/agent/investigate", {
         message: input.trim() || "用户确认的选址需求",
         confirmed: true,
         requirement,
@@ -256,7 +308,8 @@ export function InvestmentWorkbench({
         setError("任务创建失败");
         return;
       }
-      setMessages((m) => [...m, { role: "assistant", text: `已创建分析任务 ${res.taskId.slice(0, 8)}，正在按步骤调用真实工具…` }]);
+      if (res.investigationId) setInvestigationId(res.investigationId);
+      setMessages((m) => [...m, { role: "assistant", text: `已创建调查版本 ${res.revision ? `V${res.revision}` : ""}（任务 ${res.taskId.slice(0, 8)}），正在按步骤调用真实工具…` }]);
       pollTask(res.taskId);
     } catch (e) {
       const msg = e instanceof ApiClientError ? e.message : "任务创建失败";
@@ -326,38 +379,83 @@ export function InvestmentWorkbench({
 
   return (
     <div className="grid min-h-[calc(100vh-64px)] grid-cols-1 gap-3 p-3 xl:grid-cols-[240px_minmax(0,1fr)_360px]">
-      {/* 左：历史任务与报告 */}
+      {/* 左：调查/历史任务与报告 */}
       <aside className="space-y-3">
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">分析历史</CardTitle>
-            <CardDescription className="text-xs">当前城市 {city.name}</CardDescription>
+            <CardTitle className="text-sm">投资调查</CardTitle>
+            <CardDescription className="text-xs">当前城市 {city.name} · 按版本追溯</CardDescription>
           </CardHeader>
-          <CardContent className="max-h-[70vh] space-y-2 overflow-auto pt-0">
-            {tasks.length === 0 ? (
-              <p className="text-xs text-ink-muted">暂无历史任务</p>
+          <CardContent className="max-h-[62vh] space-y-2 overflow-auto pt-0">
+            {investigations.length === 0 ? (
+              <p className="text-xs text-ink-muted">暂无投资调查</p>
             ) : (
-              tasks.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => void loadTask(t.id)}
-                  className={cn(
-                    "w-full rounded-md border border-border-soft bg-white p-2 text-left text-xs hover:border-brand-blue/60",
-                    task?.id === t.id && "border-brand-blue bg-blue-50/40",
-                  )}
-                >
+              investigations.map((inv) => (
+                <div key={inv.id} className="rounded-md border border-border-soft bg-white p-2 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-ink">{t.requirement?.cityName ?? city.name} · {t.requirement?.targetCount ?? "-"} 个候选</span>
-                    <Badge tone={statusTone(t.status)}>{STATUS_LABEL[t.status] ?? t.status}</Badge>
+                    <span className="line-clamp-2 font-medium text-ink">{inv.title}</span>
+                    <Badge tone="blue">V{inv.currentRevision}</Badge>
                   </div>
-                  <div className="mt-1 line-clamp-2 text-ink-muted">{t.summary ?? t.requirement?.notes ?? "—"}</div>
-                  <div className="mt-1 text-[11px] text-ink-muted">{new Date(t.createdAt).toLocaleString("zh-CN")}</div>
-                </button>
+                  <div className="mt-1 text-[11px] text-ink-muted">
+                    {inv.versions.length} 个版本 · {inv.taskCount} 个任务 · 更新 {new Date(inv.updatedAt).toLocaleString("zh-CN")}
+                  </div>
+                  <div className="mt-1 space-y-1">
+                    {inv.versions.map((v) => (
+                      <button
+                        key={v.taskId}
+                        type="button"
+                        onClick={() => void loadTask(v.taskId)}
+                        className={cn(
+                          "flex w-full items-center justify-between gap-2 rounded border px-1.5 py-1 text-left text-[11px]",
+                          task?.id === v.taskId ? "border-brand-blue bg-blue-50/40" : "border-slate-100 hover:border-brand-blue/50",
+                        )}
+                      >
+                        <span className="truncate">
+                          V{v.revision} · {v.rawInput?.slice(0, 28) || "（原始输入未保存）"}
+                        </span>
+                        <Badge tone={statusTone(v.status)}>{STATUS_LABEL[v.status] ?? v.status}</Badge>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               ))
+            )}
+            {tasks.length > 0 && (
+              <div className="space-y-1 border-t border-slate-100 pt-2">
+                <div className="text-[11px] font-medium text-ink-muted">未归档任务（V2.6 历史）</div>
+                {tasks.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => void loadTask(t.id)}
+                    className={cn(
+                      "flex w-full items-center justify-between gap-2 rounded border px-1.5 py-1 text-left text-[11px]",
+                      task?.id === t.id ? "border-brand-blue bg-blue-50/40" : "border-slate-100 hover:border-brand-blue/50",
+                    )}
+                  >
+                    <span className="truncate">{t.requirement?.cityName ?? city.name} · {t.requirement?.targetCount ?? "-"} 个候选 · {new Date(t.createdAt).toLocaleDateString("zh-CN")}</span>
+                    <Badge tone={statusTone(t.status)}>{STATUS_LABEL[t.status] ?? t.status}</Badge>
+                  </button>
+                ))}
+              </div>
             )}
           </CardContent>
         </Card>
+        {unlinkedReports.length > 0 && (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">历史报告（未关联任务）</CardTitle>
+              <CardDescription className="text-xs">legacy/unlinked，保留访问</CardDescription>
+            </CardHeader>
+            <CardContent className="max-h-40 space-y-1 overflow-auto text-[11px]">
+              {unlinkedReports.map((r) => (
+                <a key={r.id} href={`/api/reports/${r.id}/export`} target="_blank" rel="noreferrer" className="block truncate text-brand-blue hover:underline">
+                  {r.title} · v{r.version}
+                </a>
+              ))}
+            </CardContent>
+          </Card>
+        )}
         <Card>
           <CardContent className="space-y-2 p-3 text-xs">
             <div className="font-medium text-ink">模型</div>
@@ -445,7 +543,7 @@ export function InvestmentWorkbench({
                   {parsing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                   解析需求
                 </Button>
-                <Button variant="outline" onClick={() => { setRequirement(null); setTask(null); setMessages((m) => [...m, { role: "assistant", text: "已新建分析，请输入新的投资需求。" }]); }}>
+                <Button variant="outline" onClick={() => { setRequirement(null); setTask(null); setInvestigationId(null); setMessages((m) => [...m, { role: "assistant", text: "已新建调查，请输入新的投资需求。" }]); }}>
                   新任务
                 </Button>
               </div>
@@ -540,6 +638,37 @@ export function InvestmentWorkbench({
                   <div className="font-medium">需要确认</div>
                   <ul className="mt-1 list-disc pl-4">{questions.map((q) => <li key={q}>{q}</li>)}</ul>
                 </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {task && (
+          <Card>
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-sm">
+                  调查版本 {task.revision > 0 ? `V${task.revision}` : "legacy"}
+                </CardTitle>
+                <Badge tone={task.investigationId ? "blue" : "gray"}>{task.investigationId ? "已关联调查" : "未归档任务"}</Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-2 text-xs">
+              <details open={Boolean(task.rawInput)}>
+                <summary className="cursor-pointer text-ink-muted">用户原始需求</summary>
+                <p className="mt-1 whitespace-pre-wrap rounded bg-slate-50 p-2 text-ink">{task.rawInput ?? "（历史任务未保存原始输入）"}</p>
+              </details>
+              {task.change && (
+                <div className="rounded-md bg-blue-50/50 p-2">
+                  <div className="font-medium text-ink">本版本需求变更</div>
+                  <div className="text-ink-muted">{task.change.changeSummary}</div>
+                  {task.change.changedFields.length > 0 && (
+                    <div className="mt-1 text-[11px] text-ink-muted">变更字段：{task.change.changedFields.join("、")}</div>
+                  )}
+                </div>
+              )}
+              {task.investigationId && (
+                <div className="text-[11px] text-ink-muted">调查 ID：{task.investigationId}</div>
               )}
             </CardContent>
           </Card>
@@ -755,11 +884,23 @@ export function InvestmentWorkbench({
                 </div>
               )}
               {task.reportId && (
-                <div className="flex gap-2">
-                  <Button size="sm" onClick={() => void openReport()}><FileText className="h-3.5 w-3.5" /> 预览报告</Button>
-                  <a className="inline-flex items-center gap-1 rounded-md border border-border-soft px-2 text-xs text-brand-blue" href={`/api/reports/${task.reportId}/export`} target="_blank" rel="noreferrer">
-                    导出 HTML/PDF <ChevronRight className="h-3 w-3" />
-                  </a>
+                <div className="space-y-1">
+                  <div className="flex gap-2">
+                    <Button size="sm" onClick={() => void openReport()}><FileText className="h-3.5 w-3.5" /> 预览报告</Button>
+                    <a className="inline-flex items-center gap-1 rounded-md border border-border-soft px-2 text-xs text-brand-blue" href={`/api/reports/${task.reportId}/export`} target="_blank" rel="noreferrer">
+                      导出 HTML/PDF <ChevronRight className="h-3 w-3" />
+                    </a>
+                  </div>
+                  {task.reports.length > 1 && (
+                    <div className="space-y-1 border-t border-slate-100 pt-1">
+                      <div className="text-[11px] font-medium text-ink-muted">同一任务历史报告</div>
+                      {task.reports.map((r) => (
+                        <a key={r.id} href={`/api/reports/${r.id}/export`} target="_blank" rel="noreferrer" className="block truncate text-[11px] text-brand-blue hover:underline">
+                          v{r.version} · {new Date(r.createdAt).toLocaleString("zh-CN")}{r.id === task.reportId ? " · 当前" : ""}
+                        </a>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </CardContent>

@@ -11,6 +11,10 @@ export const dynamic = "force-dynamic";
 const schema = z.object({
   message: z.string().min(2).max(2000).default("请分析当前城市的充电站选址机会"),
   conversationId: z.string().min(1).optional().nullable(),
+  /** V2.7：已有调查 → 创建下一版本 */
+  investigationId: z.string().min(1).optional().nullable(),
+  /** V2.7：用户原始输入（服务端保存） */
+  rawInput: z.string().min(2).max(4000).optional().nullable(),
   /** 用户确认/编辑后的结构化需求（确认阶段必须携带） */
   requirement: z.record(z.string(), z.unknown()).optional().nullable(),
   /** 上一轮结构化需求：多轮补充时只覆盖新明确的条件 */
@@ -44,8 +48,10 @@ export async function POST(req: Request) {
         requirement: body.requirement as never,
         modelConfigId: body.modelConfigId ?? null,
         budget: body.budget ?? null,
+        investigationId: body.investigationId ?? null,
+        rawInput: body.rawInput ?? body.message,
       });
-      await audit("agent_task.start", { ip: meta.ip, userAgent: meta.userAgent, detail: { taskId: started.taskId ?? null, city: cityAdcode } });
+      await audit("agent_task.start", { ip: meta.ip, userAgent: meta.userAgent, detail: { taskId: started.taskId ?? null, investigationId: started.investigationId ?? null, revision: started.revision ?? null, city: cityAdcode } });
       return ok(started, { status: 201 });
     }
 

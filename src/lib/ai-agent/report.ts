@@ -41,15 +41,18 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
   sections.push({
     heading: "报告基本信息",
     body:
-      `任务 ${task.id}；城市 ${req.cityName}（${req.cityKey}）；生成时间 ${new Date().toLocaleString("zh-CN")}；` +
+      `任务 ${task.id}；调查 ${task.investigationId ?? "legacy"} / 版本 ${task.revision}；城市 ${req.cityName}（${req.cityKey}）；生成时间 ${new Date().toLocaleString("zh-CN")}；` +
       `算法 spatial_v1；本报告由 ${task.toolCallCount} 次真实工具调用产生。`,
     table: {
       headers: ["字段", "值"],
       rows: [
         ["任务状态", task.status],
+        ["调查 ID", task.investigationId ?? "未关联（legacy）"],
+        ["调查版本", task.revision > 0 ? `V${task.revision}` : "legacy"],
+        ["原始输入", (task.rawInput ?? "未保存").slice(0, 120)],
         ["候选区域数", String(task.candidates.length)],
         ["数据处理", "V2.4 空间引擎（并集覆盖 / 需求密度 / 竞争 / 盲区 / 机会评分）"],
-        ["报告版本", "V2.5"],
+        ["报告版本", "V2.7 Phase 1"],
       ],
     },
   });
@@ -288,9 +291,22 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
   };
 
   const title = `AI 选址决策报告 · ${req.cityName} · ${new Date().toISOString().slice(0, 10)}`;
-  const report = await prisma.report.create({
-    data: { title, cityKey: req.cityKey, content: content as unknown as object, status: "final" },
+  // V2.7：同一任务的报告保留历史版本，supersedesId 指向上一份；不覆盖/删除旧报告
+  const report = await prisma.$transaction(async (tx) => {
+    const previous = await tx.report.findFirst({ where: { taskId }, orderBy: { version: "desc" }, select: { id: true, version: true } });
+    const created = await tx.report.create({
+      data: {
+        title,
+        cityKey: req.cityKey,
+        taskId,
+        version: (previous?.version ?? 0) + 1,
+        supersedesId: task.reportId ?? previous?.id ?? null,
+        content: content as unknown as object,
+        status: "final",
+      },
+    });
+    await tx.agentTask.update({ where: { id: taskId }, data: { reportId: created.id } });
+    return created;
   });
-  await prisma.agentTask.update({ where: { id: taskId }, data: { reportId: report.id } });
   return { id: report.id, title };
 }

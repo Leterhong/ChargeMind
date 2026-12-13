@@ -127,6 +127,48 @@ export function mergeRequirement(previous: AgentRequirement, next: AgentRequirem
   return finalizeRequirement(merged);
 }
 
+/** 需求字段对比：用于调查版本记录（只描述变化，不触发重跑）。 */
+export interface RequirementDiff {
+  changedFields: string[];
+  changeSummary: string;
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  cityKey: "城市",
+  budgetWan: "预算（万元）",
+  targetCount: "候选数量",
+  categories: "偏好场景",
+  districts: "区县",
+  radiusM: "服务半径（m）",
+  gridM: "网格（m）",
+  constraints: "限制条件",
+  notes: "补充说明",
+};
+
+function displayValue(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "未提供";
+  if (Array.isArray(value)) return value.length > 0 ? value.join("/") : "未指定";
+  return String(value);
+}
+
+export function diffRequirements(previous: AgentRequirement | null, current: AgentRequirement): RequirementDiff {
+  if (!previous) return { changedFields: [], changeSummary: "初始需求" };
+  const fields = Object.keys(FIELD_LABELS);
+  const changed: string[] = [];
+  const parts: string[] = [];
+  for (const field of fields) {
+    const before = JSON.stringify((previous as unknown as Record<string, unknown>)[field] ?? null);
+    const after = JSON.stringify((current as unknown as Record<string, unknown>)[field] ?? null);
+    if (before === after) continue;
+    changed.push(field);
+    parts.push(`${FIELD_LABELS[field]} ${displayValue((previous as unknown as Record<string, unknown>)[field])} → ${displayValue((current as unknown as Record<string, unknown>)[field])}`);
+  }
+  return {
+    changedFields: changed,
+    changeSummary: changed.length > 0 ? parts.join("；") : "需求未变化",
+  };
+}
+
 /** 计算缺失条件与追问（预算/候选数量必须由用户明确给出，不擅自猜测）。 */
 export function finalizeRequirement(req: AgentRequirement): AgentRequirement {
   const missing: string[] = [];
