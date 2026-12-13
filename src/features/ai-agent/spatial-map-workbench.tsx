@@ -144,7 +144,7 @@ export function SpatialMapWorkbench({
   const [ctxError, setCtxError] = useState<string | null>(null);
   const [ctxRetry, setCtxRetry] = useState(0);
   const [visible, setVisible] = useState<Record<LayerId, boolean>>(DEFAULT_VISIBLE);
-  const [layersOpen, setLayersOpen] = useState(true);
+  const [layersOpen, setLayersOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [boundary, setBoundary] = useState<{ loading: boolean; rings: Array<Array<[number, number]>>; error: string | null; available: boolean }>({ loading: false, rings: [], error: null, available: false });
   const boundaryTriedRef = useRef(false);
@@ -230,7 +230,8 @@ export function SpatialMapWorkbench({
         mapRef.current = map;
         managerRef.current = new MapLayerManager(map);
         infoRef.current = new AMap.InfoWindow({ offset: [0, -8], isCustom: false });
-        map.on("click", () => infoRef.current?.close());
+        // 不在地图空白点击时强制关闭信息窗：MassMarks 点击可能同时触发 map click，
+        // 若在这里 close 会把刚打开的信息窗立即关闭。
         setReady(true);
       })
       .catch((e: Error) => {
