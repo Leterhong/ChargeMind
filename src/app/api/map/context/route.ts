@@ -79,18 +79,17 @@ export async function GET(req: Request) {
       maxLat: rawBox.maxLat + pad.dLat,
     };
     const whereBase = { cityKey: city, lng: { gte: bbox.minLng, lte: bbox.maxLng }, lat: { gte: bbox.minLat, lte: bbox.maxLat } };
-    const LIMIT = 5000;
+    // 地图展示限制：每类 800 个最近点，避免一次传输数千点；计数仍返回库内总数
+    const LIMIT = 800;
 
     const [charging, demand, chargingTotal, demandTotal] = await Promise.all([
       prisma.poi.findMany({
         where: { ...whereBase, category: "charging_station" },
         select: { id: true, name: true, lng: true, lat: true, source: true, category: true },
-        take: LIMIT,
       }),
       prisma.poi.findMany({
         where: { ...whereBase, category: { not: "charging_station" } },
         select: { id: true, name: true, lng: true, lat: true, source: true, category: true },
-        take: LIMIT,
       }),
       prisma.poi.count({ where: { ...whereBase, category: "charging_station" } }),
       prisma.poi.count({ where: { ...whereBase, category: { not: "charging_station" } } }),
@@ -100,6 +99,13 @@ export async function GET(req: Request) {
       rows
         .filter((p) => isValidLngLat({ lng: p.lng, lat: p.lat }))
         .map((p) => ({ id: p.id, name: p.name, lng: p.lng, lat: p.lat, source: p.source, category: p.category }));
+
+    // 以最近候选距离排序后截断，确保候选附近的点优先进入地图
+    const minDist = (p: { lng: number; lat: number }) =>
+      Math.min(...candidates.map((c) => (Math.abs(p.lng - c.lng) * 111320 * Math.cos((c.lat * Math.PI) / 180)) ** 2 + (Math.abs(p.lat - c.lat) * 111320) ** 2));
+    const byNear = <T extends { lng: number; lat: number }>(rows: T[]) => rows.map((r) => ({ r, d: minDist(r) })).sort((a, b) => a.d - b.d).slice(0, LIMIT).map((x) => x.r);
+    const chargingNear = byNear(sanitize(charging));
+    const demandNear = byNear(sanitize(demand));
 
     const q = (task.evidence[0]?.summary ?? null) as { level?: string; notes?: string[]; demandPoiCount?: number; occupancy500m?: number; topGridShare?: number } | null;
 
@@ -112,10 +118,10 @@ export async function GET(req: Request) {
       coordinateSystem: "GCJ02",
       radiusM,
       bbox,
-      charging: sanitize(charging),
-      demand: sanitize(demand),
-      counts: { charging: chargingTotal, demand: demandTotal, chargingLoaded: charging.length, demandLoaded: demand.length },
-      truncated: chargingTotal > charging.length || demandTotal > demand.length,
+      charging: chargingNear,
+      demand: demandNear,
+      counts: { charging: chargingTotal, demand: demandTotal, chargingLoaded: chargingNear.length, demandLoaded: demandNear.length },
+      truncated: chargingTotal > chargingNear.length || demandTotal > demandNear.length,
       quality: q ? { level: q.level ?? null, notes: q.notes ?? [], demandPoiCount: q.demandPoiCount ?? null, occupancy500m: q.occupancy500m ?? null } : null,
       note: "充电站/需求 POI 均来自库内高德数据（GCJ02）；需求 POI 是空间代理，不等于真实市场需求。",
     });
