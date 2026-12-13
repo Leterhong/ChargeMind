@@ -239,6 +239,12 @@ export async function runAgentTask(taskId: string): Promise<void> {
       try {
         if (step.key === "report") {
           const report = await withTimeout(createAgentReport(taskId), TOOL_TIMEOUT_MS, "生成报告");
+          // 报告生成期间被取消：删除刚生成的报告，不留下"成功结果"
+          if (await assertNotCancelled(taskId)) {
+            await prisma.report.deleteMany({ where: { id: report.id } });
+            await prisma.agentTask.update({ where: { id: taskId }, data: { reportId: null } });
+            return;
+          }
           step.status = "done";
           step.summary = `报告 ${report.title}`;
           step.finishedAt = new Date().toISOString();

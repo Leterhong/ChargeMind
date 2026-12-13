@@ -51,11 +51,15 @@ async function main() {
   const quality = (q.data as { quality: { demandPoiCount: number; level: string }; duplicates: { policy: string } }).quality;
   const dup = (q.data as { duplicates: { policy: string } }).duplicates;
   ck("质量工具量化需求代表性", quality.demandPoiCount >= 0 && ["high", "medium", "low"].includes(quality.level), `demand=${quality.demandPoiCount} level=${quality.level}`);
-  ck("重复识别只标记不删除", /只标记/.test(dup.policy), dup.policy.slice(0, 50));
+  ck("重复识别只标记不删除", /仅标记|只标记/.test(dup.policy), dup.policy.slice(0, 50));
 
   // 5) 空间工具真实调用并带 evidence sourceId
   const cov = await runTool("analyze_coverage", { gridM: 1000 }, ctx);
   ck("覆盖工具调用 V2.4 并带结果 ID", cov.evidence.source === "SpatialAnalysisResult" && Boolean(cov.evidence.sourceId), cov.summary.slice(0, 80));
+  const den = await runTool("analyze_density", { gridM: 1000 }, ctx);
+  ck("密度工具调用 V2.4 并带结果 ID", den.evidence.source === "SpatialAnalysisResult" && Boolean(den.evidence.sourceId), den.summary.slice(0, 80));
+  const blind = await runTool("analyze_blindspots", { gridM: 1000, radiusM: 1000 }, ctx);
+  ck("盲区工具调用 V2.4 并带结果 ID", blind.evidence.source === "SpatialAnalysisResult" && Boolean(blind.evidence.sourceId), blind.summary.slice(0, 80));
   const opp = await runTool("analyze_opportunities", { gridM: 1000 }, ctx);
   ck("机会工具调用 V2.4 并带结果 ID", opp.evidence.source === "SpatialAnalysisResult" && Boolean(opp.evidence.sourceId), opp.summary.slice(0, 80));
 

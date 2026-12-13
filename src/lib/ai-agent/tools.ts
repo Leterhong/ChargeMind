@@ -70,7 +70,7 @@ function compactCoverage(p: SpatialAnalysisPayload) {
 function compactDensity(p: SpatialAnalysisPayload) {
   const r = p.result as unknown as {
     categoryTotals: Record<string, number>;
-    hotspots: Array<{ centerLng: number; centerLat: number; demandIndex: number; totalCount: number; counts: Record<string, number> }>;
+    hotspots: Array<{ lng: number; lat: number; demandIndex: number; totalCount: number; counts: Record<string, number> }>;
     maxDemandProxy: number;
   };
   return {
@@ -82,8 +82,8 @@ function compactDensity(p: SpatialAnalysisPayload) {
     maxDemandProxy: Number(r.maxDemandProxy.toFixed(2)),
     categoryTotals: r.categoryTotals,
     hotspots: r.hotspots.slice(0, 20).map((h) => ({
-      lng: Number(h.centerLng.toFixed(6)),
-      lat: Number(h.centerLat.toFixed(6)),
+      lng: Number(h.lng.toFixed(6)),
+      lat: Number(h.lat.toFixed(6)),
       demandIndex: Math.round(h.demandIndex),
       totalCount: h.totalCount,
       counts: h.counts,
@@ -117,7 +117,7 @@ function compactBlindspots(p: SpatialAnalysisPayload) {
   const r = p.result as unknown as {
     summary: Record<string, number>;
     blindspots: Array<{
-      centerLng: number; centerLat: number; nearestFacilityM: number | null;
+      lng: number; lat: number; nearestFacilityM: number | null;
       grade: string; demandIndex: number; totalCount: number; reasons: string[];
     }>;
   };
@@ -133,8 +133,8 @@ function compactBlindspots(p: SpatialAnalysisPayload) {
       .concat(r.blindspots.filter((b) => b.grade === "insufficient").slice(0, 3))
       .slice(0, 10)
       .map((b) => ({
-        lng: Number(b.centerLng.toFixed(6)),
-        lat: Number(b.centerLat.toFixed(6)),
+        lng: Number(b.lng.toFixed(6)),
+        lat: Number(b.lat.toFixed(6)),
         grade: b.grade,
         nearestFacilityM: b.nearestFacilityM === null ? null : Math.round(b.nearestFacilityM),
         demandIndex: Math.round(b.demandIndex),
