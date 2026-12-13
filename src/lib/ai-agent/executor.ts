@@ -88,7 +88,7 @@ export async function startAgentTask(opts: {
   investigationId?: string | null;
   /** V2.7：用户本次原始自然语言输入（不丢失） */
   rawInput?: string | null;
-}): Promise<{ taskId?: string; conversationId: string; investigationId?: string; revision?: number; needsConfirmation?: boolean; requirement?: AgentRequirement; questions?: string[]; parse?: RequirementParseResult }> {
+}): Promise<{ taskId?: string; conversationId: string; investigationId?: string; revision?: number; parentTaskId?: string | null; needsConfirmation?: boolean; requirement?: AgentRequirement; questions?: string[]; parse?: RequirementParseResult }> {
   const currentCity = await getCurrentCityKey();
   const city = await requireCity(currentCity);
 
@@ -130,7 +130,7 @@ export async function startAgentTask(opts: {
   });
   const hash = hashRequirement(req);
   const dup = active.find((t) => hashRequirement(t.requirement as unknown as AgentRequirement) === hash);
-  if (dup) return { taskId: dup.id, conversationId, investigationId: dup.investigationId ?? undefined, revision: dup.revision };
+  if (dup) return { taskId: dup.id, conversationId, investigationId: dup.investigationId ?? undefined, revision: dup.revision, parentTaskId: dup.parentTaskId };
 
   if (opts.modelConfigId) {
     const cfg = await prisma.modelConfig.findUnique({ where: { id: opts.modelConfigId }, select: { id: true } });
@@ -161,7 +161,7 @@ export async function startAgentTask(opts: {
     void runAgentTask(created.taskId).catch((e: unknown) => logger.error("agent_task_crash", { taskId: created.taskId, err: e }));
   }, 30);
 
-  return { taskId: created.taskId, conversationId, investigationId: created.investigationId, revision: created.revision };
+  return { taskId: created.taskId, conversationId, investigationId: created.investigationId, revision: created.revision, parentTaskId: created.parentTaskId };
 }
 
 /** 执行任务：逐步调用真实工具、落库证据、失败即失败。 */
