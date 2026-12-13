@@ -567,7 +567,7 @@ export function InvestmentWorkbench({
       </aside>
 
       {/* 中：对话 + 需求确认 + 执行过程 + 候选 */}
-      <main className="min-w-0 space-y-3">
+      <section className="min-w-0 space-y-3" aria-label="需求理解与调查执行">
         <Card>
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between gap-2">
@@ -911,7 +911,7 @@ export function InvestmentWorkbench({
             </CardContent>
           </Card>
         )}
-      </main>
+      </section>
 
       {/* 右：条件、数据质量、地图与风险 */}
       <aside className="space-y-3">
