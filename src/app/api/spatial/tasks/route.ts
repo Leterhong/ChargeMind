@@ -15,7 +15,7 @@ const bodySchema = z.object({
     .object({
       radii: z.array(z.number()).max(8).optional(),
       gridM: z.number().optional(),
-      radiusM: z.number().optional(),
+      radiusM: z.number().int().min(200).max(3000).optional(),
       target: z.object({ lng: z.number(), lat: z.number() }).optional(),
       categories: z.array(z.string().max(40)).max(20).optional(),
       weights: z

@@ -11,7 +11,7 @@ const querySchema = z.object({
   kind: z.enum(SPATIAL_KINDS as [SpatialKind, ...SpatialKind[]]),
   cityAdcode: z.string().regex(/^\d{6}$/).optional(),
   gridM: z.coerce.number().int().optional(),
-  radiusM: z.coerce.number().int().optional(),
+  radiusM: z.coerce.number().int().min(200).max(3000).optional(),
   radii: z.string().max(80).optional(),
   lng: z.coerce.number().optional(),
   lat: z.coerce.number().optional(),

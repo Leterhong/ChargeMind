@@ -83,7 +83,7 @@ export interface NormalizedParams {
 export function normalizeParams(raw: SpatialParams | null | undefined): NormalizedParams {
   const radii = normalizeRadii(raw?.radii);
   const gridM = normalizeGridM(raw?.gridM);
-  const radiusM = Math.min(5000, Math.max(200, Math.round(Number(raw?.radiusM ?? 1000) || 1000)));
+  const radiusM = Math.min(3000, Math.max(200, Math.round(Number(raw?.radiusM ?? 1000) || 1000)));
   const target =
     raw?.target && Number.isFinite(raw.target.lng) && Number.isFinite(raw.target.lat)
       ? { lng: Number(raw.target.lng), lat: Number(raw.target.lat) }

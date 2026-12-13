@@ -29,7 +29,8 @@ export function analyzeOpportunity(input: OpportunityInput): OpportunityResult {
   const weights = normalizeWeights(input.weights);
   const { grid, densityCells, facilities, radiusM } = input;
   const index = new PointIndex(facilities, Math.max(500, grid.cellM), (grid.bbox.minLat + grid.bbox.maxLat) / 2);
-  const maxSearch = Math.max(radiusM * 5, 5000);
+  // 只需判断是否在服务半径内：搜索到 2R 足以给出同样结论，避免全城扫描阻塞事件循环
+  const maxSearch = Math.min(Math.max(radiusM * 2, 2000), 10000);
 
   let maxProxy = 0;
   for (const c of densityCells) if (c.demandProxy > maxProxy) maxProxy = c.demandProxy;

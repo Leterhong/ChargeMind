@@ -24,7 +24,8 @@ export function analyzeBlindspots(input: BlindspotInput): BlindspotResult {
   const cfg = { ...BLINDSPOT_CONFIG, ...(input.config ?? {}) };
   const { grid, densityCells, facilities, radiusM } = input;
   const index = new PointIndex(facilities, Math.max(500, grid.cellM), (grid.bbox.minLat + grid.bbox.maxLat) / 2);
-  const maxSearch = Math.max(radiusM * 6, 5000);
+  // 搜索上限只需覆盖「半径外一点」即可判定盲区；过大搜索会退化成全城扫描（实测 5km×7772 格阻塞 11s）
+  const maxSearch = Math.min(Math.max(radiusM * 2, 2000), 10000);
 
   type Raw = { cell: DensityCell; nearest: number | null };
   const raw: Raw[] = densityCells.map((cell) => {
