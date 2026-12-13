@@ -356,9 +356,9 @@ export async function listTasks(cityAdcode?: string) {
  */
 export async function retryTask(taskId: string) {
   const task = await prisma.collectionTask.findUnique({ where: { id: taskId } });
-  if (!task) throw new Error(`任务 ${taskId} 不存在`);
-  if (task.status === "running") throw new Error("任务正在运行，无需重试");
-  if (task.status === "succeeded") throw new Error("任务已成功完成");
+  if (!task) throw Errors.notFound("采集任务");
+  if (task.status === "running") throw Errors.invalid("任务正在运行，无需重试");
+  if (task.status === "succeeded") throw Errors.invalid("任务已成功完成，无需重试");
 
   const resume = task.status === "interrupted";
   await prisma.collectionTask.update({

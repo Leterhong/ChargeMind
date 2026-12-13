@@ -7,7 +7,7 @@
 
 技术栈：Next.js 15 App Router · React 19 · TypeScript Strict · Tailwind CSS · Radix UI · Zustand · Prisma · PostgreSQL 16 · ECharts · 高德 JSAPI 2.0 + Web 服务 API。
 
-- 城市体系：**3638 条真实行政区划**（国 1 / 省 34 / 市 390 / 区县 3213），6 位 adcode 为唯一标识；可选城市 **389**（385 地级市 + 4 直辖市）
+- 城市体系：**3638 条真实行政区划**（国 1 / 省 34 / 市 390 / 区县 3213），6 位 adcode 为唯一标识；**可分析城市 369**（385 地级市 + 4 直辖市，排除台湾 20 市与 5 个直辖市拆分单元；港澳台仅可浏览、不参与分析）
 - 评分模型：`six_dim_v2`（确定性六维，权重强制归一，缺失不默认满分；**权重/数据完整度/可评估比例/可信度四者分离**）
 - Agent：11 步真实工具链，需求锚点与候选位置分离，可达性用驾车实测；**分析城市锁定当前城市**，跨城任务直接拒绝
 - 数据来源：`amap_webservice` / `amap_cache` / `db_sample` / `user_input`，与查询状态（success/empty/failed/not_queried/cached）**分开表示**
@@ -89,11 +89,12 @@ npm run dev                       # http://localhost:3000
 npm run typecheck                                    # TS 严格检查（0 错误）
 curl -o /dev/null -w '%{http_code}\n' localhost:3000/api/health   # 200
 npm run test:unit                                    # 单元测试（26/26）
-npm run verify:regions                               # 行政区划（24/24，含真实边界）
+npm run verify:regions                               # 行政区划（26/26，含真实边界与港澳台受限）
+npm run verify:region-update                         # 区划增量更新与失效标记（12/12，真实导入 2 次）
 npm run verify:datasets                              # 城市数据集（10/10）
 npm run verify:migration                             # 迁移统计与异常清单
 npm run verify:collect                               # 真实采集（消耗高德配额）
-ADMIN_PASSWORD=*** AMAP_BASE=http://127.0.0.1:3000 npm run test:e2e   # 端到端（37/37）
+ADMIN_PASSWORD=*** AMAP_BASE=http://127.0.0.1:3000 npm run test:e2e   # 端到端（40/40）
 ```
 
 端到端覆盖城市隔离、无效城市回退、多页面城市上下文、跨城 Agent 拒绝、SSRF、限流抗伪造、登出后 SSR 拦截等；
@@ -124,7 +125,7 @@ ADMIN_PASSWORD=*** AMAP_BASE=http://127.0.0.1:3000 npm run test:e2e   # 端到�
 | 城市上下文 | Cookie `cm_city` = 6 位市级 adcode | 页面/接口/地图同一来源；非法或已失效的码回退到默认城市并**明示原因**，不静默换城 |
 | 全国地图 | `RegionMap` + `/api/regions/boundary` | 只绘制省/市/区县真实边界（不画国界）；按层级懒加载，避免一次加载全国区县 |
 | 城市数据集 | `CityDataset` + `computeDatasetStats` | 每城独立统计 POI/候选/分类/来源/完整度/缺失类别；完整度只按注册表 10 类计算 |
-| 城市采集 | `CollectionTask` + 进程内 runner | 2500m 网格 × 类别分片、断点续跑、心跳恢复、失败明细、重试/取消、幂等 upsert |
+| 城市采集 | 采集管理界面 + `CollectionTask` + 进程内 runner | 选城市/区县/类别创建任务、进度轮询、成功/失败/缓存/入库计数、失败原因、重试、取消；2500m 网格 × 类别分片、断点续跑、心跳恢复、幂等 upsert |
 | 空间分析留痕 | `AnalysisRun` | 记录 cityAdcode + datasetVersion + 参数 + 摘要，回答"这次分析用的哪城哪版数据" |
 
 状态机：`not_started → collecting → partial | completed | failed`；采集任务

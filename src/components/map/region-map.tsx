@@ -64,7 +64,7 @@ export function RegionMap({ center, zoom, markers, boundary, onMarkerClick, jsap
   const mapRef = useRef<AMapMap | null>(null);
   const amapRef = useRef<AMapNS | null>(null);
   const markerLayerRef = useRef<AMapOverlay[]>([]);
-  const polygonRef = useRef<AMapOverlay | null>(null);
+  const polygonRef = useRef<AMapOverlay[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "error" | "unconfigured">(jsapiKey && securityCode ? "loading" : "unconfigured");
   const [errMsg, setErrMsg] = useState("");
   const [retryTick, setRetryTick] = useState(0);
@@ -99,7 +99,7 @@ export function RegionMap({ center, zoom, markers, boundary, onMarkerClick, jsap
     return () => {
       cancelled = true;
       markerLayerRef.current = [];
-      polygonRef.current = null;
+      polygonRef.current = [];
       mapRef.current?.destroy();
       mapRef.current = null;
     };
@@ -137,29 +137,33 @@ export function RegionMap({ center, zoom, markers, boundary, onMarkerClick, jsap
     const AMap = amapRef.current;
     const map = mapRef.current;
     if (state !== "ready" || !AMap || !map) return;
-    if (polygonRef.current) {
-      map.remove(polygonRef.current);
-      polygonRef.current = null;
+    if (polygonRef.current.length > 0) {
+      for (const p of polygonRef.current) map.remove(p);
+      polygonRef.current = [];
     }
     if (boundary && boundary.available && boundary.polyline) {
       const rings = parsePolyline(boundary.polyline);
       if (rings.length > 0) {
-        const poly = new AMap.Polygon({
-          path: rings,
-          strokeColor: "#0b3d6e",
-          strokeWeight: 1.5,
-          strokeOpacity: 0.85,
-          fillColor: "#1668dc",
-          fillOpacity: 0.06,
-          bubble: true,
-        });
-        map.add(poly);
-        polygonRef.current = poly;
-        // 城市/区县视图：自动缩放到完整边界。
-        // 验收实测：仅用中心 + zoom=11 时，深圳这种东西跨度约 60km 的城市，
-        // 边界会落在视口外，看起来"没有边界"。
+        // 高德返回的 polyline 可能包含多段（主体 + 岛屿）：必须**每段一个 Polygon**。
+        // 验收实测：把多段塞进一个 Polygon 的 path，只会画出其中一个小岛（丫仔山），
+        // 主体边界会丢失，fitView 也会缩到小岛上。
+        const polys = rings.map(
+          (ring) =>
+            new AMap.Polygon({
+              path: ring,
+              strokeColor: "#0b3d6e",
+              strokeWeight: 1.5,
+              strokeOpacity: 0.85,
+              fillColor: "#1668dc",
+              fillOpacity: 0.06,
+              bubble: true,
+            }),
+        );
+        for (const p of polys) map.add(p);
+        polygonRef.current = polys;
+        // 城市/区县视图：自动缩放到完整边界（含主体与岛屿）
         try {
-          map.setFitView([poly], false, [24, 24, 24, 24]);
+          map.setFitView(polys, false, [24, 24, 24, 24]);
         } catch {
           // 低版本 JSAPI 不支持 setFitView 时忽略，仍可正常显示地图
         }

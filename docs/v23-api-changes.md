@@ -52,7 +52,8 @@
 ### 1.3 `POST /api/city/switch` / `GET /api/city/switch` —— 切换与查询当前城市
 
 请求：`{ "cityKey": "440300" }`（兼容旧业务键 `shenzhen|chengdu|hangzhou`）。
-校验：必须能在行政区划表中解析为「地级市或直辖市」，否则 422。
+校验：必须能在行政区划表中解析为「地级市或直辖市」，否则 422；港澳台（前缀 71/81/82）
+返回 422「数据受限，仅可浏览行政区划，不能作为分析城市」。
 副作用：写 Cookie `cm_city=<6位市级 adcode>`；调用方随后 `router.refresh()`。
 
 响应：
@@ -68,8 +69,9 @@
 ### 1.4 `GET /api/city/datasets` —— 城市数据集
 
 - 无参数：全国概览 `{ items: CityDatasetRow[], totals: { totalCities, totalPoi, byStatus } }`；
-  城市集合 = 385 个地级市 + 4 个直辖市 = **389**（每个城市都返回一行，未建立数据集时
-  `status=not_started / recordCount=0`，不会用其他城市数据填充）。
+  城市集合 = **369**（385 个地级市 − 台湾 20 市 + 4 个直辖市；排除 5 个直辖市拆分单元与港澳台），
+  未建立数据集时 `status=not_started / recordCount=0`，不会用其他城市数据填充。
+  港澳台（adcode 前缀 71/81/82）只可浏览区划/边界，不进入可分析城市清单。
 - `?cityAdcode=440300`：单城市数据集（无快照时即时按库内真实数据统计并返回）。
 
 `POST /api/city/datasets`：`{ "cityAdcode": "440300" }` 重算并落库。
@@ -96,7 +98,7 @@
 | `DELETE /api/collect/tasks/{id}` | 取消（排队/运行中）；runner 在下一单元前停止并把状态保持为 `cancelled` |
 
 创建时校验：城市必须存在；`districtAdcode` **必须属于该城市**（禁止跨城采集污染）；
-港澳台（`dataConfidence != full`）拒绝创建。
+港澳台（`dataConfidence != full`）拒绝创建 —— 上述违规统一返回 **422 INVALID_INPUT**（不是 500）。
 
 任务字段：
 
@@ -116,7 +118,7 @@
 | 路由 | 说明 |
 |---|---|
 | `/cities` | 全国城市数据中心：全国概览（覆盖城市/已建数据集/采集中/失败/POI 总量）+ 城市列表（省份筛选、名称与 adcode 搜索、状态筛选、排序）+ 行政区划地图 |
-| `/cities/[adcode]` | 城市详情：面包屑、真实边界地图、数据集状态与完整度、POI 分类统计、来源分布、遗留类别、采集任务列表、数据受限提示 |
+| `/cities/[adcode]` | 城市详情：面包屑、真实边界地图、数据集状态与完整度、POI 分类统计、来源分布、遗留类别、**采集管理（创建/进度/失败原因/重试/取消）**、数据受限提示 |
 
 ---
 
