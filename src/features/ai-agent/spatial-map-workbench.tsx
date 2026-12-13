@@ -363,8 +363,9 @@ export function SpatialMapWorkbench({
       strokeOpacity: 0.9,
       fillColor: "#1668dc",
       fillOpacity: 0.055,
-      bubble: true,
-      zIndex: 40,
+      bubble: false,
+      clickable: false,
+      zIndex: 20,
     });
     polygon.on("click", () => showInfo("调查范围 AOI（推导）", ["由该版本候选点凸包/缓冲区推导", "不是原始报批红线，不可用于合规结论"], [path[0]![0], path[0]![1]]));
     manager.set("aoi", polygon, 1, visible.aoi);
@@ -475,8 +476,9 @@ export function SpatialMapWorkbench({
         strokeStyle: c.id === "ringActual" ? "solid" : "dashed",
         fillColor: c.color,
         fillOpacity: c.id === "ringActual" ? 0.03 : 0.015,
-        bubble: true,
-        zIndex: 30,
+        bubble: false,
+        clickable: false,
+        zIndex: 10,
       });
       circle.on("click", () => showInfo(`${c.radius}m 分析范围`, ["以当前选中候选为圆心", "距离环用于空间阅读，不等同评分结果"], selectedPoint));
       manager.set(c.id, circle, 1, true);
@@ -518,7 +520,8 @@ export function SpatialMapWorkbench({
         fillColor: "#7b5cd6",
         fillOpacity: 0.10,
         bubble: false,
-        zIndex: 20,
+        clickable: false,
+        zIndex: 5,
       }));
     }
     manager.set("coverage", group, coverageCells.length, true);
