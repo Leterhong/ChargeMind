@@ -24,13 +24,30 @@ export default async function CompetitorAnalysisPage() {
     prisma.poi.count({ where: { cityKey, category: "charging_station" } }),
   ]);
 
+  // 矩阵只展示一个可读样本：城市充电站可能上万条，全量渲染会产生数万单元格，
+  // 浏览器 DOM/AX 树过大导致页面卡顿（验收实测）。完整数据在空间分析工作台里按格网聚合。
+  const MATRIX_LIMIT = 40;
+  const matrixCompetitors = competitors.slice(0, MATRIX_LIMIT);
+
   const matrix = candidates.map((c) => ({
     candidate: c,
-    dists: competitors.map((p) => ({
+    dists: matrixCompetitors.map((p) => ({
       poi: p,
       distanceM: Math.round(haversineM(c.lng, c.lat, p.lng, p.lat)),
     })),
   }));
+
+  // 最近竞品统计用**全量**站点（不是矩阵样本）
+  const nearestRows = candidates.map((c) => {
+    let nearest = Infinity;
+    let within500 = 0;
+    for (const p of competitors) {
+      const d = haversineM(c.lng, c.lat, p.lng, p.lat);
+      if (d < nearest) nearest = d;
+      if (d <= 500) within500 += 1;
+    }
+    return { name: c.name, nearest: Number.isFinite(nearest) ? Math.round(nearest) : 0, within500 };
+  });
 
   const center: [number, number] = ctx.city.center ?? [113.9535, 22.5355];
 
@@ -41,7 +58,8 @@ export default async function CompetitorAnalysisPage() {
         <CardHeader>
           <CardTitle>候选 × 竞品距离矩阵（球面直线距离）</CardTitle>
           <CardDescription>
-            竞品为阶段0核对过的 {competitors.length} 站样本，非 1km 围栏全量；驾车绕行距离需配置 Web 服务 Key 后调用路径接口。
+            全城共 {competitors.length} 个充电站；下表仅展示前 {matrixCompetitors.length} 个（按名称排序）与 {candidates.length} 个候选的距离，
+            避免上方单元格导致页面卡顿。全量空间关系请用下方「空间分析工作台」。距离为球面直线距离。
           </CardDescription>
         </CardHeader>
         <CardContent className="overflow-x-auto">
@@ -55,7 +73,7 @@ export default async function CompetitorAnalysisPage() {
               </tr>
             </thead>
             <tbody>
-              {competitors.map((p, pi) => (
+              {matrixCompetitors.map((p, pi) => (
                 <tr key={p.id}>
                   <td>{p.name}</td>
                   {matrix.map((row) => {
@@ -80,13 +98,7 @@ export default async function CompetitorAnalysisPage() {
           <CardDescription>各候选到最近竞品样本的直线距离</CardDescription>
         </CardHeader>
         <CardContent>
-          <DistanceChart
-            rows={matrix.map((row) => ({
-              name: row.candidate.name,
-              nearest: row.dists.length ? Math.min(...row.dists.map((d) => d.distanceM)) : 0,
-              within500: row.dists.filter((d) => d.distanceM <= 500).length,
-            }))}
-          />
+          <DistanceChart rows={nearestRows} />
         </CardContent>
       </Card>
 

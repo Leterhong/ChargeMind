@@ -2,11 +2,13 @@
 
 全国城市级新能源基础设施智能选址与空间决策平台。
 
-**V2.3 定位**：在 V2.2（真实取数 + 城市隔离 + 可信评分）基础上，建成**全国城市基础设施**——
-全国行政区划体系、全局城市选择器、全国城市地图与真实边界、城市独立数据集、城市数据采集与全国城市数据中心。
+**V2.4 定位**：在 V2.3 全国城市体系之上，建成**统一空间智能分析引擎**——
+坐标/距离/覆盖/密度/竞争/盲区/投资机会一套算法与口径，支持缓存、异步任务、导出，
+并在竞品分析页形成空间分析工作台。
 
 技术栈：Next.js 15 App Router · React 19 · TypeScript Strict · Tailwind CSS · Radix UI · Zustand · Prisma · PostgreSQL 16 · ECharts · 高德 JSAPI 2.0 + Web 服务 API。
 
+- 空间引擎：`src/lib/spatial-engine/`（纯函数）——GCJ02/WGS84/BD09、haversine、格网、覆盖并集/重叠、需求密度、竞争、盲区分级、机会评分
 - 城市体系：**3638 条真实行政区划**（国 1 / 省 34 / 市 390 / 区县 3213），6 位 adcode 为唯一标识；**可分析城市 369**（385 地级市 + 4 直辖市，排除台湾 20 市与 5 个直辖市拆分单元；港澳台仅可浏览、不参与分析）
 - 评分模型：`six_dim_v2`（确定性六维，权重强制归一，缺失不默认满分；**权重/数据完整度/可评估比例/可信度四者分离**）
 - Agent：11 步真实工具链，需求锚点与候选位置分离，可达性用驾车实测；**分析城市锁定当前城市**，跨城任务直接拒绝
@@ -14,7 +16,8 @@
 - 城市隔离：POI / 候选 / 覆盖 / 盲区 / 情景 / 报告 / 采集全部按城市 adcode 过滤，跨城计算直接拒绝
 - 城市数据集：每城独立 `CityDataset`（`@@unique(cityAdcode, businessType)`），状态机 + 完整度 + 分类/来源统计
 - 采集：DB 任务表 + 网格×类别分片 + 断点续跑 + 失败明细 + 重试/取消（不引入队列中间件）
-- 安全：HMAC 会话 + 双防线鉴权 + SSRF 四关卡 + 密钥加密 + 审计留痕
+- 空间分析：5 类同步分析 + 异步任务 + 缓存（城市×数据指纹×参数×算法版本）+ CSV/GeoJSON 导出；**缺失数据不按 0 计，数据不足不产出机会排名**
+- 安全：HMAC 会话 + 双防线鉴权 + SSRF 四关卡 + 密钥加密 + 审计留痕；设置页**不回显**高德 Key/安全密钥（仅脱敏 hint）
 
 ## 快速开始
 
@@ -94,6 +97,9 @@ npm run verify:region-update                         # 区划增量更新与失�
 npm run verify:datasets                              # 城市数据集（10/10）
 npm run verify:migration                             # 迁移统计与异常清单
 npm run verify:collect                               # 真实采集（消耗高德配额）
+npm run test:spatial                                 # 空间引擎算法（19/19，纯函数）
+npm run verify:spatial-engine                        # 空间引擎服务层（11/11，真实查库）
+ADMIN_PASSWORD=*** AMAP_BASE=http://127.0.0.1:3000 npm run verify:spatial-api  # 空间分析 API（17/17）
 ADMIN_PASSWORD=*** AMAP_BASE=http://127.0.0.1:3000 npm run test:e2e   # 端到端（40/40）
 ```
 
@@ -110,7 +116,7 @@ ADMIN_PASSWORD=*** AMAP_BASE=http://127.0.0.1:3000 npm run test:e2e   # 端到�
 | `/cities/[adcode]` | **城市详情** | 面包屑、真实边界、数据集状态与完整度、分类与来源统计、遗留类别、采集任务、数据受限提示 |
 | `/site-selection` | 智能选址 | 地图工作台：搜索地址与定位、**真实路线绘制**、三档盲区、候选去重与评估状态 |
 | `/business-analysis` | 商圈分析 | 需求锚点结构与 1km 供给快照 |
-| `/competitor-analysis` | 竞争分析 | 候选×竞品距离矩阵（**仅本城**）+ 多半径覆盖盲区识别 |
+| `/competitor-analysis` | 竞争分析 | 候选×竞品距离矩阵（**仅本城**）+ **空间分析工作台**（覆盖/密度/盲区/机会/竞争、地图色阶格网、任务与导出） |
 | `/scenario-simulation` | 情景模拟 | 方案A/B/C/D 四套权重策略 × 候选矩阵、假设调整、**敏感性分析** |
 | `/ai-agent` | AI 助手 | 11 步真实工具链 + 可选 AI 解读（用户配置模型） |
 | `/decision-reports` | 决策报告 | 证据链驱动的结构化报告，可导出 HTML / 打印 PDF |
@@ -168,7 +174,8 @@ src/
   components/     # ui / layout（含全局 city-selector）/ map（amap-view + region-map）/ charts
   features/       # 业务模块客户端组件（cities / regions / coverage / scenario 等）
   lib/            # env / logger / errors / crypto / prisma / auth / auth-token
-                  # city（adcode 权威解析）/ city-context（Cookie 当前城市）
+                  # city / city-context / spatial-api-helpers
+                  # spatial-engine/（geo / grid / coverage / density / competition / blindspots / opportunity）
                   # ssrf-guard / rate-limit / http-client（出站 IPv4 钉住）/ api-client
   services/       # region（区划查询/边界）/ amap-district / city-dataset / collection
                   # amap-poi（取数缓存）/ spatial-analysis（含 AnalysisRun 留痕）
@@ -186,7 +193,10 @@ docs/             # 交付文档（见下）
 
 | 文档 | 内容 |
 |---|---|
-| [docs/v23-acceptance-report.md](docs/v23-acceptance-report.md) | **V2.3 验收报告**（10 项验收逐条证据 + 已开发/未验证/未开发/受第三方限制 四分类） |
+| [docs/v24-acceptance-report.md](docs/v24-acceptance-report.md) | **V2.4 验收报告**（功能/文件/数据库/API/算法/公式/测试/未完成/限制/风险/V2.5 建议） |
+| [docs/v24-audit.md](docs/v24-audit.md) | **V2.4 开发审计**（已有能力、重复算法、数据与性能约束、修改清单） |
+| [docs/v24-spatial-engine.md](docs/v24-spatial-engine.md) | **空间引擎算法与接口**（坐标/覆盖/密度/竞争/盲区/机会公式、缓存与任务、API） |
+| [docs/v23-acceptance-report.md](docs/v23-acceptance-report.md) | V2.3 验收报告（10 项验收逐条证据） |
 | [docs/v23-audit.md](docs/v23-audit.md) | **V2.3 审计报告**（现状、区划接口实测、5 张新表设计、修改清单、风险清单） |
 | [docs/v23-step2-regions.md](docs/v23-step2-regions.md) | **全国行政区划**（数据源、模型、导入机制、数据怪癖、24 项验证） |
 | [docs/v23-api-changes.md](docs/v23-api-changes.md) | **V2.3 API 说明**（区划/边界/城市数据集/采集任务/页面路由 + 行为变更） |
