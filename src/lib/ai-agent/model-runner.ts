@@ -449,7 +449,7 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
     }
 
     const recommended = best ? rows.find((r) => r.rank === best!.draft.rank) ?? null : null;
-    const counterQuestions = finalJudge.candidates.flatMap((c) => c.counterQuestions).slice(0, 12);
+    const counterQuestions = [...new Set(finalJudge.candidates.flatMap((c) => c.counterQuestions))].slice(0, 12);
     const confidenceOrder = { high: 3, medium: 2, low: 1 } as const;
     const confidence = confidenceOrder[finalJudge.confidence] <= confidenceOrder[trust.investment.level] ? finalJudge.confidence : trust.investment.level;
 
@@ -481,7 +481,10 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
     plan[2]!.summary = `模型给出 ${finalJudge.candidates.length} 个候选研判`;
     plan[2]!.finishedAt = new Date().toISOString();
     plan[3]!.status = "running";
-    await prisma.agentTask.update({ where: { id: taskId }, data: { plan: plan as unknown as object, toolCallCount: toolCalls } });
+    await prisma.agentTask.update({
+      where: { id: taskId },
+      data: { plan: plan as unknown as object, toolCallCount: toolCalls, trust: trust as unknown as object },
+    });
 
     const report = await createAgentReport(taskId);
     plan[3]!.status = "done";

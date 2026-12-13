@@ -243,7 +243,6 @@ export async function runAgentTask(taskId: string): Promise<void> {
               evidenceIds: evidenceIds as unknown as object,
             },
           });
-          const report = await createAgentReport(taskId);
           const trust = computeTrust({
             quality: ctx.artifacts.quality ?? null,
             datasetCompleteness: ctx.artifacts.dataset?.completeness ?? 0,
@@ -254,6 +253,8 @@ export async function runAgentTask(taskId: string): Promise<void> {
             modelJudgementComplete: false,
             mode: task.modelConfigId ? "fallback" : "deterministic",
           });
+          await prisma.agentTask.update({ where: { id: taskId }, data: { trust: trust as unknown as object } });
+          const report = await createAgentReport(taskId);
           const summary = `数据不足，未生成推荐。${decision.rationale} 报告已生成：${report.title}`;
           await prisma.agentTask.update({
             where: { id: taskId },
@@ -293,6 +294,17 @@ export async function runAgentTask(taskId: string): Promise<void> {
       toolCalls += 1;
       try {
         if (step.key === "report") {
+          const preTrust = computeTrust({
+            quality: ctx.artifacts.quality ?? null,
+            datasetCompleteness: ctx.artifacts.dataset?.completeness ?? 0,
+            datasetUpdatedAt: ctx.artifacts.dataset?.lastCollectedAt ?? null,
+            evidenceCount: evidenceIds.length,
+            spatialEvidenceCount: Math.max(0, evidenceIds.length - 2),
+            candidateCount: (ctx.artifacts.candidates ?? []).length,
+            modelJudgementComplete: false,
+            mode: task.modelConfigId ? "fallback" : "deterministic",
+          });
+          await prisma.agentTask.update({ where: { id: taskId }, data: { trust: preTrust as unknown as object } });
           const report = await withTimeout(createAgentReport(taskId), TOOL_TIMEOUT_MS, "生成报告");
           // 报告生成期间被取消：删除刚生成的报告，不留下"成功结果"
           if (await isRunSuperseded(taskId, runStartedAt)) {
