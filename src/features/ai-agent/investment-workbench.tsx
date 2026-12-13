@@ -161,6 +161,8 @@ export function InvestmentWorkbench({
   const [aiResult, setAiResult] = useState<AiRequirementUnderstanding | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const aiTokenRef = useRef<object | null>(null);
+  const aiInFlightRef = useRef(false);
+  const startingRef = useRef(false);
   const [starting, setStarting] = useState(false);
   const [task, setTask] = useState<AgentTaskDetailDto | null>(null);
   const [selectedRank, setSelectedRank] = useState<number | null>(null);
@@ -238,6 +240,7 @@ export function InvestmentWorkbench({
             setInvestigationId(detail.investigationId ?? null);
             if (["succeeded", "failed", "cancelled"].includes(detail.status)) {
               stopPolling();
+              startingRef.current = false;
               setStarting(false);
               setTasks((prev) => {
                 const rest = prev.filter((t) => t.id !== detail.id);
@@ -301,13 +304,14 @@ export function InvestmentWorkbench({
 
   const understandAI = useCallback(async () => {
     const text = input.trim();
-    if (text.length < 2 || aiLoading) return;
+    if (text.length < 2 || aiLoading || aiInFlightRef.current) return;
     if (!modelId) {
       setAiError("请先在左侧选择已配置的 AI 模型；也可以使用“规则解析”继续。");
       return;
     }
     const token = {};
     aiTokenRef.current = token;
+    aiInFlightRef.current = true;
     setAiLoading(true);
     setAiError(null);
     setMessages((m) => [...m, { role: "user", text }]);
@@ -328,6 +332,7 @@ export function InvestmentWorkbench({
     } finally {
       if (aiTokenRef.current === token) {
         aiTokenRef.current = null;
+        aiInFlightRef.current = false;
         setAiLoading(false);
       }
     }
@@ -335,6 +340,7 @@ export function InvestmentWorkbench({
 
   const cancelAI = useCallback(() => {
     aiTokenRef.current = null;
+    aiInFlightRef.current = false;
     setAiLoading(false);
     setAiError(null);
     setMessages((m) => [...m, { role: "assistant", text: "已取消等待 AI 理解结果；原始输入保留，不会创建调查版本。" }]);
@@ -363,12 +369,13 @@ export function InvestmentWorkbench({
   }, [applyUnderstanding, input, investigationId, parsing]);
 
   const confirm = useCallback(async () => {
-    if (!requirement || starting) return;
+    if (!requirement || startingRef.current) return;
     if (!requirement.budgetWan || !requirement.targetCount) {
       setError("请先填写预算与候选数量");
       return;
     }
     setError(null);
+    startingRef.current = true;
     setStarting(true);
     setMessages((m) => [
       ...m,
@@ -384,6 +391,7 @@ export function InvestmentWorkbench({
         rawInput: input.trim() || "用户确认的选址需求",
       });
       if (!res.taskId) {
+        startingRef.current = false;
         setStarting(false);
         setError("任务创建失败");
         return;
@@ -394,9 +402,10 @@ export function InvestmentWorkbench({
     } catch (e) {
       const msg = e instanceof ApiClientError ? e.message : "任务创建失败";
       setError(msg);
+      startingRef.current = false;
       setStarting(false);
     }
-  }, [input, investigationId, modelId, pollTask, requirement, starting]);
+  }, [input, investigationId, modelId, pollTask, requirement]);
 
   const cancel = useCallback(async () => {
     if (!task) return;
@@ -405,6 +414,7 @@ export function InvestmentWorkbench({
       const detail = await api.get<AgentTaskDetailDto>(`/api/agent/tasks/${task.id}`);
       setTask(detail);
       stopPolling();
+      startingRef.current = false;
       setStarting(false);
     } catch (e) {
       setError(e instanceof ApiClientError ? e.message : "取消失败");
@@ -416,6 +426,7 @@ export function InvestmentWorkbench({
     try {
       await api.post(`/api/agent/tasks/${task.id}`, {});
       setError(null);
+      startingRef.current = true;
       setStarting(true);
       pollTask(task.id);
     } catch (e) {
@@ -598,7 +609,7 @@ export function InvestmentWorkbench({
                 <CardTitle className="text-base">AI 城市新能源投资决策工作台</CardTitle>
                 <CardDescription>需求理解 → 数据质量 → V2.4 空间分析 → 候选比较 → 可追溯报告</CardDescription>
               </div>
-              <Badge tone="blue">V2.5 智能体</Badge>
+              <Badge tone="blue">V2.7 投资调查</Badge>
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
