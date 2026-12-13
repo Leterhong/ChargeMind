@@ -73,11 +73,14 @@ function compactDensity(p: SpatialAnalysisPayload) {
     hotspots: Array<{ lng: number; lat: number; demandIndex: number; totalCount: number; counts: Record<string, number> }>;
     maxDemandProxy: number;
   };
+  const demandPoiTotal = Object.values(r.categoryTotals).reduce((a, b) => a + b, 0);
   return {
     id: p.id ?? null,
     algorithmVersion: p.algorithmVersion,
     dataCompleteness: p.dataCompleteness,
-    poiTotal: p.poiTotal,
+    /** 参与本次密度计算的需求 POI 数（不是城市全部 POI） */
+    demandPoiTotal,
+    cityPoiTotal: p.poiTotal,
     grid: p.grid,
     maxDemandProxy: Number(r.maxDemandProxy.toFixed(2)),
     categoryTotals: r.categoryTotals,
@@ -352,7 +355,7 @@ export const TOOL_DEFS = {
       ctx.artifacts.density = p;
       const d = compactDensity(p);
       return {
-        summary: `密度分析：${p.poiTotal} 条需求 POI，${d.hotspots.length} 个热点（Top1 指数 ${d.hotspots[0]?.demandIndex ?? 0}）`,
+        summary: `密度分析：${d.demandPoiTotal} 条需求 POI（城市 POI 总数 ${p.poiTotal}），${d.hotspots.length} 个热点（Top1 指数 ${d.hotspots[0]?.demandIndex ?? 0}）`,
         data: d,
         evidence: {
           kind: "spatial_density",
@@ -361,7 +364,7 @@ export const TOOL_DEFS = {
           sourceId: p.id ?? null,
           algorithmVersion: p.algorithmVersion,
           params: p.params,
-          summary: { poiTotal: p.poiTotal, hotspots: d.hotspots.length },
+          summary: { demandPoiTotal: d.demandPoiTotal, hotspots: d.hotspots.length },
         },
         citations: p.id ? [`SpatialAnalysisResult:${p.id}`] : [],
       };
