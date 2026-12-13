@@ -136,6 +136,7 @@ export function SpatialMapWorkbench({
   const amapRef = useRef<AMapNS | null>(null);
   const managerRef = useRef<MapLayerManager | null>(null);
   const infoRef = useRef<{ open(m: AMapMap, pos: [number, number]): void; close(): void; setContent(html: string): void } | null>(null);
+  const dataRef = useRef<{ ctx: MapContext | null; selected: { centerLng: number; centerLat: number; name: string; rank: number } | null; visible: Record<LayerId, boolean> }>({ ctx: null, selected: null, visible: DEFAULT_VISIBLE });
   const [ready, setReady] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
   const [retryTick, setRetryTick] = useState(0);
@@ -156,6 +157,7 @@ export function SpatialMapWorkbench({
   );
   const selected = candidates.find((c) => c.rank === selectedRank) ?? null;
   const selectedPoint = selected ? ([selected.centerLng, selected.centerLat] as [number, number]) : null;
+  dataRef.current = { ctx, selected, visible };
 
   const showInfo = useCallback((title: string, lines: string[], pos: [number, number]) => {
     const info = infoRef.current;
@@ -230,8 +232,31 @@ export function SpatialMapWorkbench({
         mapRef.current = map;
         managerRef.current = new MapLayerManager(map);
         infoRef.current = new AMap.InfoWindow({ offset: [0, -8], isCustom: false });
-        // 不在地图空白点击时强制关闭信息窗：MassMarks 点击可能同时触发 map click，
-        // 若在这里 close 会把刚打开的信息窗立即关闭。
+        map.on("click", (e?: unknown) => {
+          const ll = (e as { lnglat?: { getLng(): number; getLat(): number } })?.lnglat;
+          if (!ll) return;
+          const lng = ll.getLng();
+          const lat = ll.getLat();
+          const d = dataRef.current;
+          const candidates: Array<{ p: MapPoint; ds: number; kind: string }> = [];
+          if (d.visible.charging) for (const p of d.ctx?.charging ?? []) candidates.push({ p, ds: haversineM({ lng, lat }, { lng: p.lng, lat: p.lat }), kind: "充电站" });
+          if (d.visible.demand) for (const p of d.ctx?.demand ?? []) candidates.push({ p, ds: haversineM({ lng, lat }, { lng: p.lng, lat: p.lat }), kind: "需求 POI" });
+          candidates.sort((a, b) => a.ds - b.ds);
+          const hit = candidates[0];
+          if (hit && hit.ds <= 60) {
+            showInfo(hit.p.name, [`类别：${hit.p.category}`, `来源：${hit.p.source}`, hit.kind === "需求 POI" ? "需求 POI 为空间代理，不代表真实市场需求" : "POI 记录口径，非枪数"], [hit.p.lng, hit.p.lat]);
+            return;
+          }
+          if (d.selected) {
+            const ds = haversineM({ lng, lat }, { lng: d.selected.centerLng, lat: d.selected.centerLat });
+            for (const r of [100, 500, 1000, 3000, d.ctx?.radiusM ?? 1000]) {
+              if (Math.abs(ds - r) <= 45) {
+                showInfo(`${r}m 分析范围`, ["以当前选中候选为圆心", "距离环用于空间阅读，不等同评分结果"], [d.selected.centerLng, d.selected.centerLat]);
+                break;
+              }
+            }
+          }
+        });
         setReady(true);
       })
       .catch((e: Error) => {
@@ -279,11 +304,17 @@ export function SpatialMapWorkbench({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, focusToken]);
 
-  // 全屏/布局变化后 resize
+  // 全屏/布局变化后 resize + 容器尺寸监听
   useEffect(() => {
     if (!ready) return;
     const t = setTimeout(() => mapRef.current?.resize?.(), 80);
-    return () => clearTimeout(t);
+    const el = containerRef.current;
+    const ro = el && typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => mapRef.current?.resize?.()) : null;
+    if (el && ro) ro.observe(el);
+    return () => {
+      clearTimeout(t);
+      ro?.disconnect();
+    };
   }, [ready, fullscreen]);
 
   useEffect(() => {
@@ -363,8 +394,7 @@ export function SpatialMapWorkbench({
       strokeOpacity: 0.9,
       fillColor: "#1668dc",
       fillOpacity: 0.055,
-      bubble: false,
-      clickable: false,
+      bubble: true,
       zIndex: 20,
     });
     polygon.on("click", () => showInfo("调查范围 AOI（推导）", ["由该版本候选点凸包/缓冲区推导", "不是原始报批红线，不可用于合规结论"], [path[0]![0], path[0]![1]]));
@@ -476,8 +506,7 @@ export function SpatialMapWorkbench({
         strokeStyle: c.id === "ringActual" ? "solid" : "dashed",
         fillColor: c.color,
         fillOpacity: c.id === "ringActual" ? 0.03 : 0.015,
-        bubble: false,
-        clickable: false,
+        bubble: true,
         zIndex: 10,
       });
       circle.on("click", () => showInfo(`${c.radius}m 分析范围`, ["以当前选中候选为圆心", "距离环用于空间阅读，不等同评分结果"], selectedPoint));
@@ -519,8 +548,7 @@ export function SpatialMapWorkbench({
         strokeOpacity: 0.25,
         fillColor: "#7b5cd6",
         fillOpacity: 0.10,
-        bubble: false,
-        clickable: false,
+        bubble: true,
         zIndex: 5,
       }));
     }
