@@ -668,7 +668,7 @@ export function SpatialMapWorkbench({
           需求 POI 是空间代理，不代表真实市场需求；灰色未覆盖不等于无需求。
           {ctx?.quality?.occupancy500m != null && <> 500m 格网占用 {(ctx.quality.occupancy500m * 100).toFixed(1)}%（{ctx.quality.level ?? "-"}）。</>}
         </div>
-        {ctx?.truncated && <div className="mt-1 text-amber-700">点位已截断显示（每类最多 5000），计数为库内总数。</div>}
+        {ctx?.truncated && <div className="mt-1 text-amber-700">点位已截断显示（每类最多 800 个最近点），计数为库内总数。</div>}
       </div>
 
       {/* 选中候选快捷信息 */}

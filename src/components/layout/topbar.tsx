@@ -36,7 +36,7 @@ export function Topbar({ city }: { city: ShellCity }) {
       </Button>
       <div className="leading-tight">
         <div className="text-[14.5px] font-semibold text-ink">{current?.label ?? "ChargeMind"}</div>
-        <div className="text-[11px] text-ink-muted">{current?.desc ?? ""}</div>
+        <div className="hidden text-[11px] text-ink-muted sm:block">{current?.desc ?? ""}</div>
       </div>
       <div className="ml-auto flex items-center gap-2">
         {/* 全局城市选择器：全站唯一入口，切换后服务端按新城市重新取数 */}
@@ -52,7 +52,7 @@ export function Topbar({ city }: { city: ShellCity }) {
             <AlertTriangle size={12} /> 城市已回退
           </span>
         )}
-        <Badge tone="teal">V2.7 · 投资调查</Badge>
+        <Badge tone="teal" className="hidden sm:inline-flex">V2.7 · 投资调查</Badge>
         <Button variant="ghost" size="sm" onClick={logout} disabled={busy} aria-label="退出登录">
           <LogOut size={14} />
           <span className="hidden sm:inline">退出</span>

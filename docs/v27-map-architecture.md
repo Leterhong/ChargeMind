@@ -36,7 +36,7 @@ SpatialMapWorkbench
 
 - `requireAdmin` + 当前城市校验；task.cityAdcode 必须等于当前城市；
 - 读取该 task 候选与 `data_quality` 证据；
-- 候选外扩 5km bbox，查询该城市充电站/需求 POI；每类最多 5000；返回总数/截断；
+- 候选外扩 5km bbox，查询该城市充电站/需求 POI；按最近候选排序后每类最多 800 个点（计数返回库内总数/截断）；
 - 坐标只做合法性过滤（有限数值、经纬度值域），**不修改原始库值**；
 - 返回 `coordinateSystem: "GCJ02"`、`investigationId`、`revision`、`radiusM`、`quality`。
 - 无候选的历史版本返回 `hasSpatialData:false`，前端显示“该版本无空间结果”，不使用当前版本冒充。
@@ -87,20 +87,21 @@ SpatialMapWorkbench
 
 - 候选列表点击：`selectCandidate(rank)` → `focusToken++` → 地图 `setZoomAndCenter`，右栏候选详情同步；
 - 地图候选 marker 点击：`onSelectRank` → 右栏详情/高亮；
-- 充电站/竞争/需求 MassMarks 点击：InfoWindow（名称、类别、来源/距离、代理口径）；
-- 图层开关：12 个 checkbox + 实时数量；数量为库内/当前加载数（截断有提示）；
+- 充电站/竞争/需求点击：InfoWindow（名称、类别、来源/距离、代理口径）；MassMarks + 地图容器 DOM 像素兜底，避免 AOI/分析圆遮挡导致点不中；
+- 图层开关：12 个 checkbox + 实时数量；数量为库内总数（截断提示）；总线框/几何层不拦截设施点击（DOM 像素兜底点击设施/需求）；
 - 全屏：fixed 覆盖 App Shell，Esc 退出；`resize()`；
 - 适配调查数据：`setFitView`；恢复默认视角；图层按钮默认收起，避免遮挡地图；
 - 行政区边界按需加载，失败显示原因，不伪装“无边界”。
 
 ## 7. 性能设计
 
-- 充电站/需求点用 **MassMarks**，不创建 1562/2039 个 Marker；
+- 充电站/需求点用 **MassMarks**，不创建 1562/2039 个 Marker；接口按最近候选截断到每类 800 点；
 - 候选仅 3 个 DOM Marker；
 - 服务端 bbox 外扩 5km + 每类 5000 上限 + 截断标记；
 - 图层独立替换（`MapLayerManager`），选中候选只重建候选/圆/竞争层，不销毁全部；
 - 请求 `AbortController`，组件卸载销毁地图/manager/InfoWindow；
-- 全屏/布局变化 `resize`；后续可加 ResizeObserver（当前窗口主要由 AppShell 固定，页面内全屏已处理）；
+- 全屏/布局变化 `resize`，并注册 `ResizeObserver` 监听容器尺寸；
+- 窄屏（<768px）侧边栏自动收为图标栏，避免地图被 224px 侧栏挤压；
 - 覆盖格网默认关闭，开启时仅绘制 500m 有站格网。
 
 ## 8. 数据质量表达

@@ -14,7 +14,7 @@ export function Sidebar() {
     <aside
       className={cn(
         "flex shrink-0 flex-col border-r border-surface-border bg-surface transition-[width] duration-200",
-        open ? "w-56" : "w-14",
+        open ? "w-56 max-md:w-14" : "w-14",
       )}
     >
       <Link href="/dashboard" className="flex h-14 items-center gap-2 border-b border-surface-border px-4">
@@ -43,7 +43,7 @@ export function Sidebar() {
               )}
             >
               <Icon size={17} className={cn("shrink-0", active ? "text-primary" : "text-ink-muted")} />
-              {open && <span className="truncate">{item.label}</span>}
+              {open && <span className="hidden truncate md:inline">{item.label}</span>}
             </Link>
           );
         })}
