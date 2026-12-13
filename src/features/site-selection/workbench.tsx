@@ -512,6 +512,8 @@ export function SelectionWorkbench({
           }}
           jsapiKey={jsapiKey}
           securityCode={securityCode}
+          mapStyle="amap://styles/normal"
+          styleToggle
           className="h-full"
         />
       </div>

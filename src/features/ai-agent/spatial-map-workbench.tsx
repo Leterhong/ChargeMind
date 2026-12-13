@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Crosshair, Expand, Layers, Loader2, MapPin, Minimize2, RotateCcw, X } from "lucide-react";
+import { Crosshair, Expand, Layers, Loader2, MapPin, Minimize2, Palette, RotateCcw, X } from "lucide-react";
 import { loadAmap, type AMapMap, type AMapNS } from "@/lib/amap-loader";
 import { MapLayerManager } from "@/lib/map/layer-manager";
 import { haversineM, isValidLngLat, parseAmapPolyline } from "@/lib/spatial-engine/geo";
@@ -147,6 +147,7 @@ export function SpatialMapWorkbench({
   const [visible, setVisible] = useState<Record<LayerId, boolean>>(DEFAULT_VISIBLE);
   const [layersOpen, setLayersOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [mapStyle, setMapStyle] = useState("amap://styles/whitesmoke");
   const [boundary, setBoundary] = useState<{ loading: boolean; rings: Array<Array<[number, number]>>; error: string | null; available: boolean }>({ loading: false, rings: [], error: null, available: false });
   const boundaryTriedRef = useRef(false);
   const [coverageCells, setCoverageCells] = useState<Array<{ lng: number; lat: number; count: number }>>([]);
@@ -227,7 +228,7 @@ export function SpatialMapWorkbench({
           viewMode: "2D",
           zoom: 12,
           center,
-          mapStyle: "amap://styles/whitesmoke",
+          mapStyle,
         });
         mapRef.current = map;
         managerRef.current = new MapLayerManager(map);
@@ -626,6 +627,9 @@ export function SpatialMapWorkbench({
           </Button>
           <Button size="icon" variant="outline" className="h-7 w-7 bg-white/95" onClick={reset} title="恢复默认视角">
             <RotateCcw className="h-3.5 w-3.5" />
+          </Button>
+          <Button size="icon" variant="outline" className="h-7 w-7 bg-white/95" onClick={() => { const next = mapStyle === "amap://styles/normal" ? "amap://styles/whitesmoke" : "amap://styles/normal"; setMapStyle(next); mapRef.current?.setMapStyle?.(next); }} title={mapStyle === "amap://styles/normal" ? "切换浅色底图" : "切换彩色底图"}>
+            <Palette className="h-3.5 w-3.5" />
           </Button>
           <Button size="icon" variant="outline" className="h-7 w-7 bg-white/95" onClick={() => setFullscreen((v) => !v)} title={fullscreen ? "退出全屏" : "全屏"}>
             {fullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Expand className="h-3.5 w-3.5" />}

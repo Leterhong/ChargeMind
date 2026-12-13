@@ -39,6 +39,7 @@ export interface AMapMap {
   setZoomAndCenter(z: number, center: [number, number]): void;
   getCenter(): { getLng(): number; getLat(): number };
   getZoom?(): number;
+  setMapStyle?(style: string): void;
   containerToLngLat?(pixel: [number, number]): { getLng(): number; getLat(): number };
   on(event: string, fn: (e?: unknown) => void): void;
   destroy(): void;

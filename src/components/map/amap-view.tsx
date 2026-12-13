@@ -55,6 +55,10 @@ interface Props {
   onMapClick?: (e: MapClickEvent) => void;
   jsapiKey: string;
   securityCode: string;
+  /** 底图样式：默认专业浅色；可切到 amap://styles/normal 查看彩色底图 */
+  mapStyle?: string;
+  /** 是否在右上角显示底图切换按钮 */
+  styleToggle?: boolean;
   className?: string;
 }
 
@@ -64,7 +68,7 @@ interface Props {
  */
 export function AmapView({
   layers, center, zoom, selectedId, analysisCircle, coverageCells, spatialCells, onSpatialCellClick, routeLine, focusPoint,
-  onSelect, onMapClick, jsapiKey, securityCode, className,
+  onSelect, onMapClick, jsapiKey, securityCode, mapStyle = "amap://styles/whitesmoke", styleToggle = false, className,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<AMapMap | null>(null);
@@ -75,6 +79,9 @@ export function AmapView({
   const [state, setState] = useState<"loading" | "ready" | "error" | "unconfigured">(jsapiKey && securityCode ? "loading" : "unconfigured");
   const [errMsg, setErrMsg] = useState("");
   const [retryTick, setRetryTick] = useState(0);
+  const [currentStyle, setCurrentStyle] = useState(mapStyle);
+  const styleRef = useRef(currentStyle);
+  styleRef.current = currentStyle;
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
   const onMapClickRef = useRef(onMapClick);
@@ -97,7 +104,7 @@ export function AmapView({
           viewMode: "2D",
           zoom,
           center,
-          mapStyle: "amap://styles/whitesmoke",
+          mapStyle: styleRef.current,
         });
         mapRef.current = map;
         infoRef.current = new AMap.InfoWindow({ offset: [0, -8], isCustom: false });
@@ -129,6 +136,11 @@ export function AmapView({
       mapRef.current = null;
     };
   }, []);
+
+  // 底图样式切换（不重建地图）
+  useEffect(() => {
+    if (state === "ready") mapRef.current?.setMapStyle?.(currentStyle);
+  }, [state, currentStyle]);
 
   // 城市/视野切换
   useEffect(() => {
@@ -408,6 +420,16 @@ export function AmapView({
   return (
     <div className={`relative ${className ?? ""}`}>
       <div ref={containerRef} className="h-full w-full rounded-card" />
+      {styleToggle && state === "ready" && (
+        <button
+          type="button"
+          onClick={() => setCurrentStyle((s) => (s === "amap://styles/normal" ? "amap://styles/whitesmoke" : "amap://styles/normal"))}
+          className="absolute right-2 top-2 z-10 rounded-md border border-surface-border bg-white/95 px-2 py-1 text-[11px] text-ink shadow-sm hover:bg-surface-muted"
+          title="切换底图样式"
+        >
+          {currentStyle === "amap://styles/normal" ? "彩色底图" : "浅色底图"}
+        </button>
+      )}
       {state === "loading" && (
         <div className="absolute inset-0 flex items-center justify-center rounded-card bg-surface">
           <Loading label="地图加载中" />
