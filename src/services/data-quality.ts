@@ -90,8 +90,11 @@ export async function assessDataQuality(cityAdcode: string): Promise<DataQuality
         : "low";
 
   const facilityCount = facilityRows.length;
+  // 数据是否"足以做分析"与"代表性是否高"分开判断：
+  // 深圳有 4972 站/2037 需求 POI，但需求 POI 空间偏置（代表性 low），仍可分析，只是结论必须降级；
+  // 成都 0 站/0 POI，才是真正的"数据不足，拒绝推荐"。
   const sufficient =
-    facilityCount >= 30 && demandPoiCount >= 100 && (dataset?.completeness ?? 0) >= 0.5 && level !== "low";
+    facilityCount >= 30 && demandPoiCount >= 100 && (dataset?.completeness ?? 0) >= 0.5;
 
   const notes: string[] = [];
   notes.push(

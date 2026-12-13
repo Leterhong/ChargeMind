@@ -497,6 +497,13 @@ export const TOOL_DEFS = {
       }
 
       const quality = ctx.artifacts.quality;
+      // 数据代表性不足时强制降低候选置信度（不允许用高置信度包装偏置数据）
+      const downgradeConfidence = (c: "high" | "medium" | "low"): "high" | "medium" | "low" => {
+        if (!quality) return c;
+        if (quality.level === "low") return "low";
+        if (quality.level === "medium" && c === "high") return "medium";
+        return c;
+      };
       const candidates: CandidateDraft[] = picked.map(({ area, district }, i) => {
         const strengths: string[] = [];
         const risks: string[] = [];
@@ -526,7 +533,7 @@ export const TOOL_DEFS = {
           cellM: area.cellM,
           score: Number(area.score.toFixed(1)),
           grade: area.grade,
-          confidence: area.confidence,
+          confidence: downgradeConfidence(area.confidence as "high" | "medium" | "low"),
           metrics: {
             demandScore: Math.round(area.metrics.demandScore),
             supplyGapScore: Math.round(area.metrics.supplyGapScore),
