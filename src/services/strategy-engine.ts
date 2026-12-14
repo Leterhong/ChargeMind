@@ -9,6 +9,15 @@ import { finalizeCandidateLifecycle } from "@/services/candidate-lifecycle";
 import { getDataset } from "@/services/city-dataset";
 import { computeTrust, type AgentTrust } from "@/lib/ai-agent/trust";
 import { validateEvidenceIds } from "@/services/strategy-evidence";
+import {
+  deriveEvidenceRelations,
+  isRuleHypothesis,
+  markEvidenceUnattributable,
+  ruleHypothesisCodes,
+  type HypothesisEvaluationSnapshot,
+  writeEvidenceAttribution,
+} from "@/services/evidence-attribution";
+import { replaceDecisionHypotheses } from "@/services/decision-attribution";
 import { upsertDecisionGuarded, updateDecisionGuarded } from "@/services/decision-history";
 import { adviseAdjustment, adviseHypotheses, adviseStrategy, challengeDecision, type AdvisorRuntime } from "@/services/strategy-advisor";
 import type {
@@ -36,6 +45,15 @@ export type StrategyTaskStatus = "pending" | "running" | "completed" | "failed" 
 export type HypothesisStatus = "pending" | "supported" | "rejected" | "inconclusive";
 export type DecisionType = "recommended" | "conditional" | "further_investigation" | "not_recommended" | "insufficient_data";
 
+/** V2.10 Phase 0.1：策略任务的显式类型，综合任务不因没有工具证据判失败。 */
+export type StrategyTaskType = "investigation" | "synthesis" | "validation" | "review";
+
+export interface DecisionHypothesisUsage {
+  code: string;
+  usageType: "supports_decision" | "opposes_decision" | "risk_constraint" | "not_adopted" | "inconclusive";
+  rationale: string;
+}
+
 export interface EngineBudget {
   maxRounds: number;
   maxToolCalls: number;
@@ -44,6 +62,7 @@ export interface EngineBudget {
 
 interface PlanSeed {
   strategyId: string;
+  taskType?: StrategyTaskType;
   title: string;
   objective: string;
   hypothesisCode: string | null;
@@ -108,6 +127,8 @@ export interface StrategyDecisionResult {
   nextActions: string[];
   confidence: "high" | "medium" | "low";
   evidenceIds: string[];
+  /** 服务端实际使用/未采用的假设；由 decideFromEvidence 的分支显式产生，不从证据交集推断 */
+  hypothesisUsage?: DecisionHypothesisUsage[];
 }
 
 class BudgetExhaustedError extends AppError {
@@ -341,6 +362,7 @@ function buildSeeds(req: AgentRequirement): { seeds: PlanSeed[]; hypotheses: Hyp
     },
     {
       strategyId: "S9",
+      taskType: "synthesis",
       title: "风险研判与反向质疑",
       objective: "逐候选检查数据充分性、代表性、竞争、边界与未验证假设",
       hypothesisCode: null,
@@ -352,6 +374,7 @@ function buildSeeds(req: AgentRequirement): { seeds: PlanSeed[]; hypotheses: Hyp
     },
     {
       strategyId: "S10",
+      taskType: "synthesis",
       title: "证据驱动决策",
       objective: "基于真实证据与可信度给出推荐/有条件/待补充调查/不推荐/数据不足",
       hypothesisCode: null,
@@ -474,6 +497,7 @@ async function addDynamicTask(opts: {
       planId: opts.plan.id,
       taskId: opts.plan.taskId,
       strategyId: opts.seed.strategyId,
+      taskType: opts.seed.taskType ?? "investigation",
       title: opts.seed.title,
       objective: opts.seed.objective,
       hypothesisCode: opts.seed.hypothesisCode,
@@ -748,6 +772,94 @@ export function evaluateHypothesis(
   }
 }
 
+/**
+ * V2.10 Phase 0.1：把新证据的归因写成显式关系。
+ *
+ * 只使用服务端 evaluateHypothesis 的结果判定 supporting/opposing；任务声明的模型假设如果
+ * 没有可执行规则，只能记录 not_used，绝不因为“任务声明了它”就把工具输出归入该假设。
+ */
+async function attributeTaskEvidence(opts: {
+  taskId: string;
+  strategyTaskId: string;
+  strategyPlanId: string;
+  cityAdcode: string;
+  ctx: ToolContext;
+  toolEvidence: Map<string, string[]>;
+  evidenceIds: string[];
+  declaredHypothesisCode?: string | null;
+}): Promise<void> {
+  if (opts.evidenceIds.length === 0) return;
+  const hypotheses = await prisma.investigationHypothesis.findMany({
+    where: { taskId: opts.taskId, planId: opts.strategyPlanId },
+    select: { id: true, code: true },
+    orderBy: { code: "asc" },
+  });
+  const byCode = new Map(hypotheses.map((h) => [h.code, h]));
+  const evaluations: HypothesisEvaluationSnapshot[] = [];
+  for (const code of ruleHypothesisCodes()) {
+    const hypothesis = byCode.get(code);
+    if (!hypothesis) continue;
+    const evaluation = evaluateHypothesis(code, opts.ctx, opts.toolEvidence);
+    evaluations.push({
+      hypothesisId: hypothesis.id,
+      code,
+      status: evaluation.status,
+      conclusion: evaluation.conclusion,
+      supportingEvidenceIds: evaluation.supportingEvidenceIds,
+      opposingEvidenceIds: evaluation.opposingEvidenceIds,
+      hasRule: true,
+    });
+  }
+  const declared = opts.declaredHypothesisCode?.trim() || null;
+  if (declared && !evaluations.some((e) => e.code === declared)) {
+    const hypothesis = byCode.get(declared);
+    if (hypothesis) {
+      evaluations.push({
+        hypothesisId: hypothesis.id,
+        code: declared,
+        status: "inconclusive",
+        conclusion: `模型声明假设 ${declared} 没有服务端可执行判定规则。`,
+        supportingEvidenceIds: [],
+        opposingEvidenceIds: [],
+        hasRule: false,
+      });
+    }
+  }
+
+  for (const evidenceId of [...new Set(opts.evidenceIds)]) {
+    const relations = deriveEvidenceRelations({
+      evidenceId,
+      evaluations,
+      declaredHypothesisCode: declared,
+    });
+    try {
+      await writeEvidenceAttribution({
+        evidenceId,
+        taskId: opts.taskId,
+        strategyPlanId: opts.strategyPlanId,
+        strategyTaskId: opts.strategyTaskId,
+        cityAdcode: opts.cityAdcode,
+        relations,
+        fallbackReason: declared
+          ? `证据与声明假设 ${declared} 的关系无法由服务端规则确认`
+          : "证据没有匹配到任何服务端可验证假设",
+      });
+    } catch (error) {
+      // 归因失败不能静默留下 pending；保留可审计状态，任务仍继续但完整性检查会报 partial/unattributable。
+      logger.warn("strategy_evidence_attribution_failed", {
+        taskId: opts.taskId,
+        evidenceId,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      await markEvidenceUnattributable(
+        evidenceId,
+        `证据归因写入失败：${error instanceof Error ? error.message : String(error)}`,
+      ).catch((e) => logger.warn("strategy_evidence_attribution_mark_failed", { evidenceId, err: e }));
+    }
+  }
+}
+
+
 /** 逐候选反向质疑：只使用真实指标，不补造运营数据。 */
 export function assessCandidateRisks(
   ctx: ToolContext,
@@ -930,6 +1042,14 @@ export function decideFromEvidence(opts: {
   const { candidates, trust, quality } = opts;
   const h1 = opts.hypotheses.find((h) => h.code === "H1");
   const baseEvidenceNote = "机会评分为空间代理指标，不代表收益或回本周期";
+  const usageFor = (
+    code: string,
+    usageType: DecisionHypothesisUsage["usageType"],
+    rationale: string,
+  ): DecisionHypothesisUsage[] => {
+    const h = opts.hypotheses.find((x) => x.code === code);
+    return h ? [{ code, usageType, rationale }] : [];
+  };
 
   if (opts.dataInsufficient || (h1 && h1.status === "rejected")) {
     return {
@@ -942,6 +1062,15 @@ export function decideFromEvidence(opts: {
       nextActions: ["在城市数据中心完成该城市数据采集", "补充后重新发起调查", "如已有线下数据，可导入后再评估"],
       confidence: "high",
       evidenceIds: [],
+      hypothesisUsage: [
+        ...usageFor(
+          "H1",
+          h1?.status === "rejected" ? "opposes_decision" : "not_adopted",
+          h1?.status === "rejected"
+            ? "H1 被否定，直接触发数据不足结论"
+            : "数据不足标记直接触发决策，H1 未被服务端作为采用依据",
+        ),
+      ],
     };
   }
 
@@ -956,6 +1085,15 @@ export function decideFromEvidence(opts: {
       nextActions: ["放宽预算/数量/区县约束后重试", "复核需求类别是否过窄", "补充数据后重新评估"],
       confidence: "medium",
       evidenceIds: [],
+      hypothesisUsage: [
+        ...usageFor(
+          "H1",
+          h1?.status === "supported" ? "supports_decision" : "inconclusive",
+          h1?.status === "supported"
+            ? "H1 成立，确认数据可分析但约束下无候选"
+            : "H1 状态不足以支撑推荐，决策仅能给出不推荐",
+        ),
+      ],
     };
   }
 
@@ -994,6 +1132,35 @@ export function decideFromEvidence(opts: {
       ],
       confidence: "medium",
       evidenceIds: [],
+      hypothesisUsage: [
+        ...usageFor(
+          "H1",
+          h1?.status === "supported" ? "supports_decision" : "inconclusive",
+          "H1 决定数据是否可分析",
+        ),
+        ...usageFor(
+          "H2",
+          h2?.status === "rejected"
+            ? "opposes_decision"
+            : lowRepresentativeness
+              ? "risk_constraint"
+              : "not_adopted",
+          h2?.status === "rejected"
+            ? "H2 被否定（需求空间偏置），触发进一步调查而不是推荐"
+            : lowRepresentativeness
+              ? "需求代表性为 low，作为风险约束降低决策强度"
+              : "H2 未进入本次进一步调查的触发条件",
+        ),
+        ...usageFor(
+          "H6",
+          h6?.status === "rejected" && invLevel === "high" && topRow.score >= 60
+            ? "opposes_decision"
+            : "not_adopted",
+          h6?.status === "rejected" && invLevel === "high" && topRow.score >= 60
+            ? "H6 被否定，阻断高可信度推荐分支"
+            : "H6 未进入进一步调查的触发条件",
+        ),
+      ],
     };
   }
 
@@ -1010,6 +1177,11 @@ export function decideFromEvidence(opts: {
       nextActions,
       confidence: "medium",
       evidenceIds: [],
+      hypothesisUsage: [
+        ...usageFor("H1", "supports_decision", "H1 成立，数据足以支撑推荐"),
+        ...usageFor("H2", "supports_decision", "H2 未否定，需求代表性满足推荐分支"),
+        ...usageFor("H6", "supports_decision", "H6 成立且投资可信度为 high，进入推荐分支"),
+      ],
     };
   }
 
@@ -1024,6 +1196,21 @@ export function decideFromEvidence(opts: {
     nextActions,
     confidence: "medium",
     evidenceIds: [],
+    hypothesisUsage: [
+      ...usageFor("H1", "supports_decision", "H1 成立，数据足以进入候选比较"),
+      ...usageFor(
+        "H2",
+        h2?.status === "rejected" ? "opposes_decision" : "supports_decision",
+        h2?.status === "rejected" ? "H2 被否定，仅保留为条件式方案" : "H2 未否定，需求代表性可接受",
+      ),
+      ...usageFor(
+        "H6",
+        h6?.status === "rejected" ? "opposes_decision" : "not_adopted",
+        h6?.status === "rejected"
+          ? "H6 被否定，阻断推荐分支，降级为条件式"
+          : "H6 未达到高可信度推荐分支，保留为条件式",
+      ),
+    ],
   };
 }
 
@@ -1162,6 +1349,7 @@ export async function runStrategyTask(taskId: string, deps: { advisorChat?: Advi
         planId: plan.id,
         taskId,
         strategyId: s.strategyId,
+        taskType: s.taskType ?? "investigation",
         title: s.title,
         objective: s.objective,
         hypothesisCode: s.hypothesisCode,
@@ -1489,7 +1677,7 @@ export async function runStrategyTask(taskId: string, deps: { advisorChat?: Advi
         const finalRisk = riskNow;
 
         await prisma.$transaction(async (tx) => {
-          await upsertDecisionGuarded(
+          const decisionRow = await upsertDecisionGuarded(
             tx,
             taskId,
             {
@@ -1522,6 +1710,16 @@ export async function runStrategyTask(taskId: string, deps: { advisorChat?: Advi
               challengeReview: (challengeReview ?? Prisma.JsonNull) as unknown as object,
             },
             "decision_updated",
+          );
+          await replaceDecisionHypotheses(
+            {
+              decisionId: decisionRow.id,
+              taskId,
+              strategyPlanId: plan.id,
+              cityAdcode: task.cityAdcode,
+              usageHints: finalDecision.hypothesisUsage ?? [],
+            },
+            tx,
           );
         });
 
@@ -1599,6 +1797,16 @@ export async function runStrategyTask(taskId: string, deps: { advisorChat?: Advi
           const key = tool === "analyze_competition" && current.strategyId === "S4b" ? "analyze_competition@candidate" : tool;
           toolEvidence.set(key, [...(toolEvidence.get(key) ?? []), evidence.id]);
           evidenceByKind.set(result.evidence.kind, [...(evidenceByKind.get(result.evidence.kind) ?? []), evidence.id]);
+          await attributeTaskEvidence({
+            taskId,
+            strategyTaskId: current.id,
+            strategyPlanId: plan.id,
+            cityAdcode: task.cityAdcode,
+            ctx,
+            toolEvidence,
+            evidenceIds: [evidence.id],
+            declaredHypothesisCode: current.hypothesisCode,
+          });
           advisorEvidence.push({
             id: evidence.id,
             kind: result.evidence.kind,
@@ -1647,6 +1855,16 @@ export async function runStrategyTask(taskId: string, deps: { advisorChat?: Advi
           },
         });
       }
+      await attributeTaskEvidence({
+        taskId,
+        strategyTaskId: current.id,
+        strategyPlanId: plan.id,
+        cityAdcode: task.cityAdcode,
+        ctx,
+        toolEvidence,
+        evidenceIds: evIds,
+        declaredHypothesisCode: current.hypothesisCode,
+      });
 
       const status: StrategyTaskStatus = failed === tools.length && tools.length > 0 ? "failed" : "completed";
       await prisma.strategyTask.update({
@@ -1832,8 +2050,9 @@ export async function runStrategyTask(taskId: string, deps: { advisorChat?: Advi
       const finalDecision = decision;
       const finalRisk = risk;
       const valid = (await validateEvidenceIds(taskId, task.cityAdcode, [...(evidenceByKind.get("data_quality") ?? []), ...(evidenceByKind.get("candidates") ?? [])])).valid;
+      const h1Now = hypothesesNow.find((h) => h.code === "H1");
       await prisma.$transaction(async (tx) => {
-        await upsertDecisionGuarded(
+        const decisionRow = await upsertDecisionGuarded(
           tx,
           taskId,
           {
@@ -1852,6 +2071,19 @@ export async function runStrategyTask(taskId: string, deps: { advisorChat?: Advi
           },
           {},
           "decision_updated",
+        );
+        await replaceDecisionHypotheses(
+          {
+            decisionId: decisionRow.id,
+            taskId,
+            strategyPlanId: plan.id,
+            cityAdcode: task.cityAdcode,
+            usageHints:
+              h1Now?.status === "rejected"
+                ? [{ code: "H1", usageType: "opposes_decision", rationale: "H1 被否定，触发数据不足结论" }]
+                : [],
+          },
+          tx,
         );
       });
       decision = { ...finalDecision, decisionType: "insufficient_data", recommendedCandidateId: null, confidence: "low" };

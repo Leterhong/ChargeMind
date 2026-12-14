@@ -296,31 +296,31 @@ model ChatMessage {
 }
 
 model AgentToolCall {
-  id            String       @id @default(cuid())
-  sessionId     String?
-  session       ChatSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  id             String        @id @default(cuid())
+  sessionId      String?
+  session        ChatSession?  @relation(fields: [sessionId], references: [id], onDelete: SetNull)
   /// V2.5：归属智能体任务与步骤
-  taskId        String?
-  task          AgentTask?   @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  stepIndex     Int?
+  taskId         String?
+  task           AgentTask?    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  stepIndex      Int?
   /// V2.6：deterministic | model（模型自主调用）
-  source        String       @default("deterministic")
-  round         Int?
+  source         String        @default("deterministic")
+  round          Int?
   /// V2.10：所属策略任务（历史记录保持 NULL，不猜测回填）
   strategyTaskId String?
   strategyTask   StrategyTask? @relation(fields: [strategyTaskId], references: [id], onDelete: SetNull)
-  tool          String
-  args          Json
+  tool           String
+  args           Json
   /// 执行时的分析城市（V2.3：6 位市级 adcode）
-  cityKey       String?
-  status        String // ok / error
-  resultSummary String
-  errorMessage  String?
-  evidence      Json
-  sources       Json
-  isSimulated   Boolean      @default(false)
-  durationMs    Int
-  createdAt     DateTime     @default(now())
+  cityKey        String?
+  status         String // ok / error
+  resultSummary  String
+  errorMessage   String?
+  evidence       Json
+  sources        Json
+  isSimulated    Boolean       @default(false)
+  durationMs     Int
+  createdAt      DateTime      @default(now())
 
   @@index([sessionId])
   @@index([taskId])
@@ -432,31 +432,39 @@ model AgentRequirementRevision {
 }
 
 model AgentEvidence {
-  id               String    @id @default(cuid())
-  taskId           String
-  task             AgentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  toolCallId       String?
+  id                String        @id @default(cuid())
+  taskId            String
+  task              AgentTask     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  toolCallId        String?
   /// V2.10：策略计划/策略任务关联（历史记录保持 NULL，不猜测回填）
-  strategyPlanId   String?
-  strategyPlan     StrategyPlan? @relation(fields: [strategyPlanId], references: [id], onDelete: SetNull)
-  strategyTaskId   String?
-  strategyTask     StrategyTask? @relation(fields: [strategyTaskId], references: [id], onDelete: SetNull)
+  strategyPlanId    String?
+  strategyPlan      StrategyPlan? @relation(fields: [strategyPlanId], references: [id], onDelete: SetNull)
+  strategyTaskId    String?
+  strategyTask      StrategyTask? @relation(fields: [strategyTaskId], references: [id], onDelete: SetNull)
   /// V2.10：证据产生时的数据版本快照（历史记录可为空）
-  datasetVersion   String?
-  dataFingerprint  String?
-  kind             String
-  label            String
-  source           String
-  sourceId         String?
-  cityAdcode       String
-  algorithmVersion String?
-  params           Json?
-  summary          Json?
-  createdAt        DateTime  @default(now())
+  datasetVersion    String?
+  dataFingerprint   String?
+  /// V2.10 Phase 0.1：证据归因状态（attributed / not_used / inconclusive / unattributable / pending / legacy_unknown）
+  attributionStatus String        @default("pending")
+  /// 归因状态原因；not_used / inconclusive / unattributable 必填
+  attributionReason String?
+  attributedAt      DateTime?
+  kind              String
+  label             String
+  source            String
+  sourceId          String?
+  cityAdcode        String
+  algorithmVersion  String?
+  params            Json?
+  summary           Json?
+  createdAt         DateTime      @default(now())
+
+  evidenceHypothesisRelations EvidenceHypothesisRelation[]
 
   @@index([taskId])
   @@index([strategyPlanId])
   @@index([strategyTaskId])
+  @@index([attributionStatus])
 }
 
 model AgentCandidate {
@@ -521,6 +529,8 @@ model AgentDecision {
   /// V2.9 Phase 2：AI 反向策略复核（challenge/证据/严重度/建议）
   challengeReview        Json?
   createdAt              DateTime  @default(now())
+
+  hypothesisRelations DecisionHypothesis[]
 }
 
 // ===== V2.7 Phase3：候选身份/匹配/变化 =====
@@ -654,6 +664,8 @@ model StrategyTask {
   taskId          String
   /// 计划内稳定编号（S1 / S4b）
   strategyId      String
+  /// investigation | synthesis | validation | review（历史迁移按 strategyId 确定性分类）
+  taskType        String       @default("investigation")
   title           String
   objective       String
   /// 关联假设编号（H1…）
@@ -681,12 +693,12 @@ model StrategyTask {
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
 
+  toolCalls AgentToolCall[]
+  evidence  AgentEvidence[]
+
   @@unique([planId, strategyId])
   @@index([planId, status])
   @@index([taskId])
-
-  toolCalls AgentToolCall[]
-  evidence  AgentEvidence[]
 }
 
 /// 调查假设（提出 → 验证 → 成立/否定/证据不足）
@@ -719,8 +731,52 @@ model InvestigationHypothesis {
   createdAt             DateTime     @default(now())
   updatedAt             DateTime     @updatedAt
 
+  evidenceRelations EvidenceHypothesisRelation[]
+  decisionRelations DecisionHypothesis[]
+
   @@unique([taskId, code])
   @@index([planId, status])
+}
+
+/// V2.10 Phase 0.1：证据—假设显式关系（服务端规则/模型建议经校验后写入）
+model EvidenceHypothesisRelation {
+  id           String                  @id @default(cuid())
+  evidenceId   String
+  evidence     AgentEvidence           @relation(fields: [evidenceId], references: [id], onDelete: Cascade)
+  hypothesisId String
+  hypothesis   InvestigationHypothesis @relation(fields: [hypothesisId], references: [id], onDelete: Cascade)
+  /// supporting | opposing | not_used | inconclusive | legacy_unknown
+  relationType String
+  reason       String
+  /// rule | model | human | legacy
+  source       String                  @default("rule")
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+
+  @@unique([evidenceId, hypothesisId])
+  @@index([hypothesisId, relationType])
+  @@index([relationType])
+}
+
+/// V2.10 Phase 0.1：决策实际使用的假设（不是由证据交集推断）
+model DecisionHypothesis {
+  id           String                  @id @default(cuid())
+  decisionId   String
+  decision     AgentDecision           @relation(fields: [decisionId], references: [id], onDelete: Cascade)
+  hypothesisId String
+  hypothesis   InvestigationHypothesis @relation(fields: [hypothesisId], references: [id], onDelete: Cascade)
+  /// supports_decision | opposes_decision | risk_constraint | not_adopted | inconclusive
+  usageType    String
+  rationale    String
+  /// 该决策假设关系所依据的真实证据 ID
+  evidenceIds  Json
+  /// rule | model | human
+  source       String                  @default("rule")
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+
+  @@unique([decisionId, hypothesisId])
+  @@index([hypothesisId, usageType])
 }
 
 /// 策略调整记录（调整前后、触发证据、原因）
@@ -788,15 +844,15 @@ model StrategyModelCall {
 
 /// V2.10 Phase 0：决策历史追加快照（旧决策在更新/删除/重试/取消前归档）
 model DecisionRevision {
-  id                     String            @id @default(cuid())
+  id                     String             @id @default(cuid())
   taskId                 String
-  task                   AgentTask         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  task                   AgentTask          @relation(fields: [taskId], references: [id], onDelete: Cascade)
   investigationId        String?
-  investigation          Investigation?    @relation(fields: [investigationId], references: [id], onDelete: SetNull)
+  investigation          Investigation?     @relation(fields: [investigationId], references: [id], onDelete: SetNull)
   /// 服务端生成的追加版本号，从 1 开始
   revision               Int
   previousDecisionId     String?
-  previousDecision       DecisionRevision? @relation("DecisionRevisionChain", fields: [previousDecisionId], references: [id], onDelete: SetNull)
+  previousDecision       DecisionRevision?  @relation("DecisionRevisionChain", fields: [previousDecisionId], references: [id], onDelete: SetNull)
   nextDecision           DecisionRevision[] @relation("DecisionRevisionChain")
   decisionType           String
   recommendedCandidateId String?
@@ -806,6 +862,8 @@ model DecisionRevision {
   evidenceIds            Json
   /// 当前假设状态快照；用于计算 changedHypothesisCodes 和后续复盘
   hypothesisStates       Json
+  /// V2.10 Phase 0.1：当前决策实际采用的假设关系快照（随决策版本保留）
+  decisionHypotheses     Json?
   changedHypothesisCodes Json
   newEvidenceIds         Json
   triggerAdjustmentIds   Json
@@ -815,7 +873,7 @@ model DecisionRevision {
   sourceOperation        String
   /// 稳定内容哈希；同一决策重复归档时幂等
   snapshotHash           String
-  createdAt              DateTime          @default(now())
+  createdAt              DateTime           @default(now())
 
   @@unique([taskId, revision])
   @@unique([taskId, snapshotHash])
@@ -825,35 +883,35 @@ model DecisionRevision {
 
 /// V2.10 Phase 0：确定性复盘记录（版本化保存，不覆盖历史）
 model StrategyReflection {
-  id              String            @id @default(cuid())
-  investigationId String?
-  investigation   Investigation?    @relation(fields: [investigationId], references: [id], onDelete: SetNull)
-  taskId          String?
-  task            AgentTask?        @relation(fields: [taskId], references: [id], onDelete: SetNull)
-  cityAdcode      String
+  id                String               @id @default(cuid())
+  investigationId   String?
+  investigation     Investigation?       @relation(fields: [investigationId], references: [id], onDelete: SetNull)
+  taskId            String?
+  task              AgentTask?           @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  cityAdcode        String
   /// 服务端生成的复盘范围键：task:{taskId} 或 investigation:{investigationId}
-  scopeKey        String
+  scopeKey          String
   /// task_complete | investigation_complete | manual
-  kind            String
+  kind              String
   /// 服务端生成的复盘版本号，从 1 开始
-  version         Int
-  supersedesId    String?
-  supersedes      StrategyReflection? @relation("ReflectionVersions", fields: [supersedesId], references: [id], onDelete: SetNull)
-  supersededBy    StrategyReflection[] @relation("ReflectionVersions")
+  version           Int
+  supersedesId      String?
+  supersedes        StrategyReflection?  @relation("ReflectionVersions", fields: [supersedesId], references: [id], onDelete: SetNull)
+  supersededBy      StrategyReflection[] @relation("ReflectionVersions")
   /// draft | ai_pending | ai_failed | confirmed | superseded（Phase 0 只写 draft）
-  status          String            @default("draft")
-  metrics         Json
+  status            String               @default("draft")
+  metrics           Json
   assumptionSummary Json
   /// Phase 0 保持 NULL，后续 AI 复盘阶段写入
-  aiAnalysis      Json?
-  aiModelCallId   String?
-  validation      Json
-  evidenceSnapshot Json?
-  confirmedById   String?
+  aiAnalysis        Json?
+  aiModelCallId     String?
+  validation        Json
+  evidenceSnapshot  Json?
+  confirmedById     String?
   /// 输入事实稳定哈希；同输入幂等返回同版本
-  inputHash       String
-  createdAt       DateTime          @default(now())
-  updatedAt       DateTime          @updatedAt
+  inputHash         String
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
 
   findings ReflectionFinding[]
 
@@ -866,7 +924,7 @@ model StrategyReflection {
 
 /// V2.10 Phase 0：确定性复盘发现（仅 rule；AI 发现留待后续阶段）
 model ReflectionFinding {
-  id           String            @id @default(cuid())
+  id           String             @id @default(cuid())
   reflectionId String
   reflection   StrategyReflection @relation(fields: [reflectionId], references: [id], onDelete: Cascade)
   /// assumption | bias | scope_deviation | evidence_conflict | ineffective_task | data_gap
@@ -878,11 +936,11 @@ model ReflectionFinding {
   impact       String
   suggestion   String
   /// rule | model | human
-  source       String            @default("rule")
+  source       String             @default("rule")
   /// proposed | confirmed | dismissed
-  status       String            @default("proposed")
+  status       String             @default("proposed")
   modelCallId  String?
-  createdAt    DateTime          @default(now())
+  createdAt    DateTime           @default(now())
 
   @@unique([reflectionId, code])
   @@index([reflectionId, kind, severity])

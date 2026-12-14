@@ -12,6 +12,14 @@ import { finalizeCandidateLifecycle } from "@/services/candidate-lifecycle";
 import { computeTrust, capRecommendation } from "@/lib/ai-agent/trust";
 import { assessCandidateRisks, buildStrategySeeds, decideFromEvidence, evaluateHypothesis } from "@/services/strategy-engine";
 import { validateEvidenceIds } from "@/services/strategy-evidence";
+import {
+  deriveEvidenceRelations,
+  markEvidenceUnattributable,
+  ruleHypothesisCodes,
+  type HypothesisEvaluationSnapshot,
+  writeEvidenceAttribution,
+} from "@/services/evidence-attribution";
+import { replaceDecisionHypotheses } from "@/services/decision-attribution";
 import { createDecisionGuarded, deleteDecisionGuarded } from "@/services/decision-history";
 import { challengeDecision, type AdvisorRuntime } from "@/services/strategy-advisor";
 import type { AgentPlanStep, AgentRequirement, CandidateDraft } from "@/lib/ai-agent/types";
@@ -307,6 +315,74 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
     }
   };
 
+  /** 模型工具证据归因：只用服务端 H1–H7 判定结果写显式关系，不按模型声明强行归入。 */
+  const attributeModelEvidence = async (opts: {
+    strategyTaskId: string;
+    evidenceIds: string[];
+    declaredHypothesisCode?: string | null;
+  }) => {
+    if (opts.evidenceIds.length === 0) return;
+    const hypotheses = await prisma.investigationHypothesis.findMany({
+      where: { taskId, planId: strategyPlan.id },
+      select: { id: true, code: true },
+    });
+    const evaluations: HypothesisEvaluationSnapshot[] = [];
+    for (const code of ruleHypothesisCodes()) {
+      const h = hypotheses.find((x) => x.code === code);
+      if (!h) continue;
+      const evaluation = evaluateHypothesis(code, ctx, toolEvidence);
+      evaluations.push({
+        hypothesisId: h.id,
+        code,
+        status: evaluation.status,
+        conclusion: evaluation.conclusion,
+        supportingEvidenceIds: evaluation.supportingEvidenceIds,
+        opposingEvidenceIds: evaluation.opposingEvidenceIds,
+        hasRule: true,
+      });
+    }
+    const declared = opts.declaredHypothesisCode?.trim() || null;
+    if (declared) {
+      const h = hypotheses.find((x) => x.code === declared);
+      if (h && !evaluations.some((e) => e.code === declared)) {
+        evaluations.push({
+          hypothesisId: h.id,
+          code: declared,
+          status: "inconclusive",
+          conclusion: `模型声明假设 ${declared} 没有服务端可执行判定规则。`,
+          supportingEvidenceIds: [],
+          opposingEvidenceIds: [],
+          hasRule: false,
+        });
+      }
+    }
+    for (const evidenceId of [...new Set(opts.evidenceIds)]) {
+      try {
+        await writeEvidenceAttribution({
+          evidenceId,
+          taskId,
+          strategyPlanId: strategyPlan.id,
+          strategyTaskId: opts.strategyTaskId,
+          cityAdcode: task.cityAdcode,
+          relations: deriveEvidenceRelations({ evidenceId, evaluations, declaredHypothesisCode: declared }),
+          fallbackReason: declared
+            ? `证据与模型声明假设 ${declared} 的关系无法由服务端规则确认`
+            : "证据没有匹配到任何服务端可验证假设",
+        });
+      } catch (error) {
+        logger.warn("model_evidence_attribution_failed", {
+          taskId,
+          evidenceId,
+          message: errorMessage(error),
+        });
+        await markEvidenceUnattributable(
+          evidenceId,
+          `证据归因写入失败：${errorMessage(error)}`,
+        ).catch((e) => logger.warn("model_evidence_attribution_mark_failed", { evidenceId, err: e }));
+      }
+    }
+  };
+
   const messages = buildMessages(requirement, city.name);
   const setPlan = async (key: string, patch: Partial<AgentPlanStep>, index: number) => {
     Object.assign(plan[index]!, patch);
@@ -452,6 +528,7 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
               planId: strategyPlan.id,
               taskId,
               strategyId,
+              taskType: "investigation",
               title: `模型选择：${call.name}`,
               objective: `模型在第 ${round + 1} 轮自主选择 ${registryName} 获取调查证据`,
               hypothesisCode: mappedHypotheses[0] ?? null,
@@ -533,6 +610,11 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
             evidenceIds.push(evidence.id);
             toolEvidence.set(registryName, [...(toolEvidence.get(registryName) ?? []), evidence.id]);
             evidenceByKind.set(result.evidence.kind, [...(evidenceByKind.get(result.evidence.kind) ?? []), evidence.id]);
+            await attributeModelEvidence({
+              strategyTaskId: strategyTaskRow.id,
+              evidenceIds: [evidence.id],
+              declaredHypothesisCode: mappedHypotheses[0] ?? null,
+            });
             advisorEvidence.push({ id: evidence.id, kind: result.evidence.kind, label: result.evidence.label, summary: result.summary.slice(0, 600) });
             const dataText = JSON.stringify({ summary: result.summary, data: result.data }).slice(0, 12000);
             toolMessage = dataText;
@@ -670,6 +752,7 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
         planId: strategyPlan.id,
         taskId,
         strategyId: "S9",
+        taskType: "synthesis",
         title: "风险研判与 AI 反向复核",
         objective: "由服务端计算结构化风险，并允许模型站在反方质疑结论",
         requiredTools: [] as unknown as object,
@@ -736,6 +819,7 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
         planId: strategyPlan.id,
         taskId,
         strategyId: "S10",
+        taskType: "synthesis",
         title: "证据驱动决策",
         objective: "由服务端根据真实证据、假设状态与可信度计算决策类型",
         requiredTools: [] as unknown as object,
@@ -773,7 +857,7 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
     const finalJudgement = finalJudge;
 
     await prisma.$transaction(async (tx) => {
-      await createDecisionGuarded(
+      const decisionRow = await createDecisionGuarded(
         tx,
         {
           taskId,
@@ -792,6 +876,16 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
           strategyPlanId: strategyPlan.id,
         },
         "decision_created",
+      );
+      await replaceDecisionHypotheses(
+        {
+          decisionId: decisionRow.id,
+          taskId,
+          strategyPlanId: strategyPlan.id,
+          cityAdcode: task.cityAdcode,
+          usageHints: decision.hypothesisUsage ?? [],
+        },
+        tx,
       );
     });
     await prisma.strategyTask.update({

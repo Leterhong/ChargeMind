@@ -10,6 +10,8 @@ import type { RiskAssessment } from "@/services/strategy-engine";
 export interface StrategyTaskDto {
   id: string;
   strategyId: string;
+  /// investigation | synthesis | validation | review
+  taskType: string;
   title: string;
   objective: string;
   hypothesisCode: string | null;
@@ -206,6 +208,8 @@ async function loadPlan(taskId: string, cityAdcode?: string) {
 function toTaskDto(t: {
   id: string;
   strategyId: string;
+  /// investigation | synthesis | validation | review
+  taskType: string;
   title: string;
   objective: string;
   hypothesisCode: string | null;
@@ -231,6 +235,7 @@ function toTaskDto(t: {
   return {
     id: t.id,
     strategyId: t.strategyId,
+    taskType: t.taskType,
     title: t.title,
     objective: t.objective,
     hypothesisCode: t.hypothesisCode,

@@ -62,6 +62,22 @@ function hypothesisStates(value: unknown): Array<{ code: string; status: string;
     .sort((a, b) => a.code.localeCompare(b.code));
 }
 
+function decisionHypotheses(value: unknown): DecisionRevisionDto["decisionHypotheses"] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((v): v is Record<string, unknown> => typeof v === "object" && v !== null)
+    .map((v) => ({
+      hypothesisId: typeof v.hypothesisId === "string" ? v.hypothesisId : "",
+      code: typeof v.code === "string" ? v.code : "",
+      usageType: typeof v.usageType === "string" ? v.usageType : "",
+      rationale: typeof v.rationale === "string" ? v.rationale : "",
+      evidenceIds: uniqueSorted(stringArray(v.evidenceIds)),
+      source: typeof v.source === "string" ? v.source : "rule",
+    }))
+    .filter((v) => v.hypothesisId.length > 0 && v.code.length > 0)
+    .sort((a, b) => a.code.localeCompare(b.code));
+}
+
 async function nextRevision(tx: Tx, taskId: string) {
   const latest = await tx.decisionRevision.findFirst({
     where: { taskId },
@@ -112,6 +128,26 @@ export async function archiveDecisionSnapshot(
     orderBy: { code: "asc" },
   });
   const currentHypothesisStates = hypothesisStates(hypotheses);
+  const decisionHypothesisRows = await tx.decisionHypothesis.findMany({
+    where: { decisionId: decision.id },
+    select: {
+      hypothesisId: true,
+      usageType: true,
+      rationale: true,
+      evidenceIds: true,
+      source: true,
+      hypothesis: { select: { code: true } },
+    },
+    orderBy: { hypothesis: { code: "asc" } },
+  });
+  const currentDecisionHypotheses = decisionHypothesisRows.map((r) => ({
+    hypothesisId: r.hypothesisId,
+    code: r.hypothesis.code,
+    usageType: r.usageType,
+    rationale: r.rationale,
+    evidenceIds: uniqueSorted(stringArray(r.evidenceIds)),
+    source: r.source,
+  }));
   const adjustments = await tx.strategyAdjustment.findMany({
     where: {
       taskId,
@@ -153,6 +189,7 @@ export async function archiveDecisionSnapshot(
     strategyPlanId: decision.strategyPlanId,
     modelNarrative: decision.modelNarrative,
     challengeReview: decision.challengeReview,
+    ...(currentDecisionHypotheses.length > 0 ? { decisionHypotheses: currentDecisionHypotheses } : {}),
   };
   const snapshot = {
     taskId,
@@ -163,6 +200,7 @@ export async function archiveDecisionSnapshot(
     decisionSnapshot,
     evidenceIds: validEvidenceIds,
     hypothesisStates: currentHypothesisStates,
+    ...(currentDecisionHypotheses.length > 0 ? { decisionHypotheses: currentDecisionHypotheses } : {}),
     triggerAdjustmentIds: uniqueSorted(adjustments.map((a) => a.id)),
     triggerModelCallIds: uniqueSorted(modelCalls.map((m) => m.id)),
     ruleIds: [`decision_rule:${decision.decisionType}`],
@@ -187,6 +225,9 @@ export async function archiveDecisionSnapshot(
       decisionSnapshot: decisionSnapshot as unknown as Prisma.InputJsonValue,
       evidenceIds: validEvidenceIds as unknown as Prisma.InputJsonValue,
       hypothesisStates: currentHypothesisStates as unknown as Prisma.InputJsonValue,
+      ...(currentDecisionHypotheses.length > 0
+        ? { decisionHypotheses: currentDecisionHypotheses as unknown as Prisma.InputJsonValue }
+        : {}),
       changedHypothesisCodes: changedHypothesisCodes as unknown as Prisma.InputJsonValue,
       newEvidenceIds: newEvidenceIds as unknown as Prisma.InputJsonValue,
       triggerAdjustmentIds: uniqueSorted(adjustments.map((a) => a.id)) as unknown as Prisma.InputJsonValue,
@@ -254,6 +295,14 @@ export interface DecisionRevisionDto {
   decisionSnapshot: unknown;
   evidenceIds: string[];
   hypothesisStates: Array<{ code: string; status: string; conclusion: string | null }>;
+  decisionHypotheses: Array<{
+    hypothesisId: string;
+    code: string;
+    usageType: string;
+    rationale: string;
+    evidenceIds: string[];
+    source: string;
+  }>;
   changedHypothesisCodes: string[];
   newEvidenceIds: string[];
   triggerAdjustmentIds: string[];
@@ -287,6 +336,7 @@ export async function listDecisionRevisions(taskId: string, cityAdcode: string) 
     decisionSnapshot: r.decisionSnapshot,
     evidenceIds: stringArray(r.evidenceIds),
     hypothesisStates: hypothesisStates(r.hypothesisStates),
+    decisionHypotheses: decisionHypotheses(r.decisionHypotheses),
     changedHypothesisCodes: stringArray(r.changedHypothesisCodes),
     newEvidenceIds: stringArray(r.newEvidenceIds),
     triggerAdjustmentIds: stringArray(r.triggerAdjustmentIds),
