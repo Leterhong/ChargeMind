@@ -9,6 +9,7 @@ import { finalizeCandidateLifecycle } from "@/services/candidate-lifecycle";
 import { getDataset } from "@/services/city-dataset";
 import { computeTrust, type AgentTrust } from "@/lib/ai-agent/trust";
 import { validateEvidenceIds } from "@/services/strategy-evidence";
+import { upsertDecisionGuarded, updateDecisionGuarded } from "@/services/decision-history";
 import { adviseAdjustment, adviseHypotheses, adviseStrategy, challengeDecision, type AdvisorRuntime } from "@/services/strategy-advisor";
 import type {
   AgentPlanStep,
@@ -1483,38 +1484,45 @@ export async function runStrategyTask(taskId: string, deps: { advisorChat?: Advi
           ? await prisma.agentCandidate.findFirst({ where: { taskId, id: decision.recommendedCandidateId }, select: { id: true } })
           : null;
         const recommendedCandidateId = recommendedRow?.id ?? null;
+        if (!decision) throw Errors.invalid("策略决策为空，无法写入决策记录");
+        const finalDecision = decision;
+        const finalRisk = riskNow;
 
-        await prisma.agentDecision.upsert({
-          where: { taskId },
-          create: {
+        await prisma.$transaction(async (tx) => {
+          await upsertDecisionGuarded(
+            tx,
             taskId,
-            recommendedCandidateId,
-            rationale: decision.rationale,
-            uncertainty: [...riskNow.unverified, ...riskNow.overallRisks.map((r) => `${r.label}：${r.detail}`)] as unknown as object,
-            evidenceIds: valid as unknown as object,
-            counterQuestions: riskNow.counterQuestions as unknown as object,
-            confidence: decision.confidence,
-            decisionType: decision.decisionType,
-            conditions: decision.conditions as unknown as object,
-            riskAssessment: riskNow as unknown as object,
-            nextActions: decision.nextActions as unknown as object,
-            strategyPlanId: plan.id,
-            challengeReview: (challengeReview ?? Prisma.JsonNull) as unknown as object,
-          },
-          update: {
-            recommendedCandidateId,
-            rationale: decision.rationale,
-            uncertainty: [...riskNow.unverified, ...riskNow.overallRisks.map((r) => `${r.label}：${r.detail}`)] as unknown as object,
-            evidenceIds: valid as unknown as object,
-            counterQuestions: riskNow.counterQuestions as unknown as object,
-            confidence: decision.confidence,
-            decisionType: decision.decisionType,
-            conditions: decision.conditions as unknown as object,
-            riskAssessment: riskNow as unknown as object,
-            nextActions: decision.nextActions as unknown as object,
-            strategyPlanId: plan.id,
-            challengeReview: (challengeReview ?? Prisma.JsonNull) as unknown as object,
-          },
+            {
+              taskId,
+              recommendedCandidateId,
+              rationale: finalDecision.rationale,
+              uncertainty: [...finalRisk.unverified, ...finalRisk.overallRisks.map((r) => `${r.label}：${r.detail}`)] as unknown as object,
+              evidenceIds: valid as unknown as object,
+              counterQuestions: finalRisk.counterQuestions as unknown as object,
+              confidence: finalDecision.confidence,
+              decisionType: finalDecision.decisionType,
+              conditions: finalDecision.conditions as unknown as object,
+              riskAssessment: finalRisk as unknown as object,
+              nextActions: finalDecision.nextActions as unknown as object,
+              strategyPlanId: plan.id,
+              challengeReview: (challengeReview ?? Prisma.JsonNull) as unknown as object,
+            },
+            {
+              recommendedCandidateId,
+              rationale: finalDecision.rationale,
+              uncertainty: [...finalRisk.unverified, ...finalRisk.overallRisks.map((r) => `${r.label}：${r.detail}`)] as unknown as object,
+              evidenceIds: valid as unknown as object,
+              counterQuestions: finalRisk.counterQuestions as unknown as object,
+              confidence: finalDecision.confidence,
+              decisionType: finalDecision.decisionType,
+              conditions: finalDecision.conditions as unknown as object,
+              riskAssessment: finalRisk as unknown as object,
+              nextActions: finalDecision.nextActions as unknown as object,
+              strategyPlanId: plan.id,
+              challengeReview: (challengeReview ?? Prisma.JsonNull) as unknown as object,
+            },
+            "decision_updated",
+          );
         });
 
         const summary = `决策类型：${decision.decisionType}；可信度 ${decision.confidence}；证据 ${valid.length} 条`;
@@ -1551,6 +1559,7 @@ export async function runStrategyTask(taskId: string, deps: { advisorChat?: Advi
         const callRow = await prisma.agentToolCall.create({
           data: {
             taskId,
+            strategyTaskId: current.id,
             stepIndex: current.orderIndex,
             source: "strategy",
             round: planCtx.round,
@@ -1572,6 +1581,10 @@ export async function runStrategyTask(taskId: string, deps: { advisorChat?: Advi
             data: {
               taskId,
               toolCallId: callRow.id,
+              strategyPlanId: plan.id,
+              strategyTaskId: current.id,
+              datasetVersion: task.datasetVersion ?? null,
+              dataFingerprint: task.dataFingerprint ?? null,
               kind: result.evidence.kind,
               label: result.evidence.label,
               source: result.evidence.source,
@@ -1815,26 +1828,33 @@ export async function runStrategyTask(taskId: string, deps: { advisorChat?: Advi
         haltedReason,
       });
       risk = risk ?? assessCandidateRisks(ctx, evidenceByKind);
+      if (!decision || !risk) throw Errors.invalid("数据不足决策生成失败：决策或风险为空");
+      const finalDecision = decision;
+      const finalRisk = risk;
       const valid = (await validateEvidenceIds(taskId, task.cityAdcode, [...(evidenceByKind.get("data_quality") ?? []), ...(evidenceByKind.get("candidates") ?? [])])).valid;
-      await prisma.agentDecision.upsert({
-        where: { taskId },
-        create: {
+      await prisma.$transaction(async (tx) => {
+        await upsertDecisionGuarded(
+          tx,
           taskId,
-          recommendedCandidateId: null,
-          rationale: `${decision.rationale}${haltedReason ? `（调查提前结束：${haltedReason}）` : ""}`,
-          uncertainty: risk.unverified as unknown as object,
-          evidenceIds: valid as unknown as object,
-          counterQuestions: risk.counterQuestions as unknown as object,
-          confidence: "low",
-          decisionType: "insufficient_data",
-          conditions: [] as unknown as object,
-          riskAssessment: risk as unknown as object,
-          nextActions: decision.nextActions as unknown as object,
-          strategyPlanId: plan.id,
-        },
-        update: {},
+          {
+            taskId,
+            recommendedCandidateId: null,
+            rationale: `${finalDecision.rationale}${haltedReason ? `（调查提前结束：${haltedReason}）` : ""}`,
+            uncertainty: finalRisk.unverified as unknown as object,
+            evidenceIds: valid as unknown as object,
+            counterQuestions: finalRisk.counterQuestions as unknown as object,
+            confidence: "low",
+            decisionType: "insufficient_data",
+            conditions: [] as unknown as object,
+            riskAssessment: finalRisk as unknown as object,
+            nextActions: finalDecision.nextActions as unknown as object,
+            strategyPlanId: plan.id,
+          },
+          {},
+          "decision_updated",
+        );
       });
-      decision = { ...decision, decisionType: "insufficient_data", recommendedCandidateId: null, confidence: "low" };
+      decision = { ...finalDecision, decisionType: "insufficient_data", recommendedCandidateId: null, confidence: "low" };
     }
 
     // 候选落库（与 V2.5 一致：仅在数据充分且筛选成功时）
@@ -1896,9 +1916,9 @@ export async function runStrategyTask(taskId: string, deps: { advisorChat?: Advi
       : null;
 
     if (decision) {
-      await prisma.agentDecision.update({
-        where: { taskId },
-        data: { modelNarrative, confidence: decision.confidence },
+      const finalConfidence = decision.confidence;
+      await prisma.$transaction(async (tx) => {
+        await updateDecisionGuarded(tx, taskId, { modelNarrative, confidence: finalConfidence }, "decision_updated");
       });
     }
 

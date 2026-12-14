@@ -11,6 +11,7 @@ import { capabilitiesAllowTools } from "@/lib/ai-agent/capabilities";
 import { runModelDrivenTask, ModelFallbackError } from "@/lib/ai-agent/model-runner";
 import { createTaskVersion } from "@/services/investigation";
 import { runStrategyTask } from "@/services/strategy-engine";
+import { deleteDecisionGuarded } from "@/services/decision-history";
 
 function hashRequirement(req: AgentRequirement): string {
   const clone = { ...req } as Partial<AgentRequirement>;
@@ -178,16 +179,17 @@ export async function cancelAgentTask(taskId: string): Promise<{ status: string 
   const task = await prisma.agentTask.findUnique({ where: { id: taskId }, select: { status: true, reportId: true } });
   if (!task) throw Errors.notFound("智能体任务");
   if (!["queued", "running"].includes(task.status)) throw Errors.invalid(`任务状态 ${task.status} 不可取消`);
-  const updated = await prisma.agentTask.update({
-    where: { id: taskId },
-    data: { status: "cancelled", finishedAt: new Date(), summary: "用户已取消任务；未写入候选/报告结果。", reportId: null },
+  const updated = await prisma.$transaction(async (tx) => {
+    const row = await tx.agentTask.update({
+      where: { id: taskId },
+      data: { status: "cancelled", finishedAt: new Date(), summary: "用户已取消任务；未写入候选/报告结果。", reportId: null },
+    });
+    if (task.reportId) await tx.report.deleteMany({ where: { id: task.reportId } });
+    // 归档与删除必须同一事务：归档失败则取消事务整体回滚，旧决策不会被删除。
+    await deleteDecisionGuarded(tx, taskId, "cancel");
+    await tx.agentCandidate.deleteMany({ where: { taskId } });
+    return row;
   });
-  // 取消后不得留下“成功结果”（候选/决策/报告）；证据与工具调用保留用于审计
-  if (task.reportId) await prisma.report.deleteMany({ where: { id: task.reportId } });
-  await prisma.$transaction([
-    prisma.agentCandidate.deleteMany({ where: { taskId } }),
-    prisma.agentDecision.deleteMany({ where: { taskId } }),
-  ]);
   await clearCandidateLifecycleForTask(taskId).catch(() => undefined);
   return { status: updated.status };
 }
@@ -199,14 +201,15 @@ export async function retryAgentTask(taskId: string): Promise<{ status: string }
   // 策略引擎重试优先保留已物化候选；模型路径（driver=model_tools）仍按旧逻辑重建。
   const plan = await prisma.strategyPlan.findUnique({ where: { taskId }, select: { driver: true } });
   const preserveCandidates = plan?.driver === "deterministic";
-  await prisma.$transaction([
-    ...(preserveCandidates ? [] : [prisma.agentCandidate.deleteMany({ where: { taskId } })]),
-    prisma.agentDecision.deleteMany({ where: { taskId } }),
-    prisma.agentTask.update({
+  await prisma.$transaction(async (tx) => {
+    // 归档旧决策与删除必须同一事务；归档失败则整个重试准备回滚。
+    await deleteDecisionGuarded(tx, taskId, "retry");
+    if (!preserveCandidates) await tx.agentCandidate.deleteMany({ where: { taskId } });
+    await tx.agentTask.update({
       where: { id: taskId },
       data: { status: "queued", progress: 0, error: null, summary: null, finishedAt: null, reportId: null, plan: buildPlan() as unknown as object },
-    }),
-  ]);
+    });
+  });
   if (!preserveCandidates) await clearCandidateLifecycleForTask(taskId).catch(() => undefined);
   setTimeout(() => {
     void runAgentTask(taskId).catch((e: unknown) => logger.error("agent_task_retry_crash", { taskId, err: e }));

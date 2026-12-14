@@ -12,6 +12,7 @@ import { finalizeCandidateLifecycle } from "@/services/candidate-lifecycle";
 import { computeTrust, capRecommendation } from "@/lib/ai-agent/trust";
 import { assessCandidateRisks, buildStrategySeeds, decideFromEvidence, evaluateHypothesis } from "@/services/strategy-engine";
 import { validateEvidenceIds } from "@/services/strategy-evidence";
+import { createDecisionGuarded, deleteDecisionGuarded } from "@/services/decision-history";
 import { challengeDecision, type AdvisorRuntime } from "@/services/strategy-advisor";
 import type { AgentPlanStep, AgentRequirement, CandidateDraft } from "@/lib/ai-agent/types";
 
@@ -224,8 +225,11 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
 
   // ===== V2.9 Phase 2：模型驱动路径也进入统一策略结构（Plan → Task → Hypothesis → Evidence → Decision）=====
   const oldPlan = await prisma.strategyPlan.findUnique({ where: { taskId } });
+  // 先归档决策（读取 plan 下的调整/模型调用），再删除旧计划；否则溯源信息会被级联删除。
+  await prisma.$transaction(async (tx) => {
+    await deleteDecisionGuarded(tx, taskId, "regenerated");
+  });
   if (oldPlan) await prisma.strategyPlan.delete({ where: { id: oldPlan.id } });
-  await prisma.agentDecision.deleteMany({ where: { taskId } });
   const seeds = buildStrategySeeds(requirement);
   const strategyPlan = await prisma.strategyPlan.create({
     data: {
@@ -486,6 +490,7 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
           const callRow = await prisma.agentToolCall.create({
             data: {
               taskId,
+              strategyTaskId: strategyTaskRow.id,
               stepIndex: strategyTaskSeq,
               source: "model",
               round,
@@ -511,6 +516,10 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
               data: {
                 taskId,
                 toolCallId: callRow.id,
+                strategyPlanId: strategyPlan.id,
+                strategyTaskId: strategyTaskRow.id,
+                datasetVersion: task.datasetVersion ?? null,
+                dataFingerprint: task.dataFingerprint ?? null,
                 kind: result.evidence.kind,
                 label: result.evidence.label,
                 source: result.evidence.source,
@@ -760,24 +769,30 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
 
     const decisionEvidence = await validateEvidenceIds(taskId, task.cityAdcode, [...(evidenceByKind.get("data_quality") ?? []), ...(evidenceByKind.get("candidates") ?? [])]);
     const counterQuestions = [...new Set([...risk.counterQuestions, ...finalJudge.candidates.flatMap((c) => c.counterQuestions)])].slice(0, 12);
+    if (!finalJudge) throw Errors.invalid("模型研判为空，无法写入决策");
+    const finalJudgement = finalJudge;
 
-    await prisma.agentDecision.create({
-      data: {
-        taskId,
-        recommendedCandidateId: decision.recommendedCandidateId ?? null,
-        rationale: decision.rationale,
-        uncertainty: [...risk.unverified, ...risk.overallRisks.map((r) => `${r.label}：${r.detail}`), ...finalJudge.overallRisks].slice(0, 12) as unknown as object,
-        evidenceIds: decisionEvidence.valid as unknown as object,
-        modelNarrative: finalJudge.summary,
-        counterQuestions: counterQuestions as unknown as object,
-        confidence: decision.confidence,
-        decisionType: decision.decisionType,
-        conditions: decision.conditions as unknown as object,
-        nextActions: decision.nextActions as unknown as object,
-        riskAssessment: risk as unknown as object,
-        challengeReview: challengeReview ? (challengeReview as unknown as object) : undefined,
-        strategyPlanId: strategyPlan.id,
-      },
+    await prisma.$transaction(async (tx) => {
+      await createDecisionGuarded(
+        tx,
+        {
+          taskId,
+          recommendedCandidateId: decision.recommendedCandidateId ?? null,
+          rationale: decision.rationale,
+          uncertainty: [...risk.unverified, ...risk.overallRisks.map((r) => `${r.label}：${r.detail}`), ...finalJudgement.overallRisks].slice(0, 12) as unknown as object,
+          evidenceIds: decisionEvidence.valid as unknown as object,
+          modelNarrative: finalJudgement.summary,
+          counterQuestions: counterQuestions as unknown as object,
+          confidence: decision.confidence,
+          decisionType: decision.decisionType,
+          conditions: decision.conditions as unknown as object,
+          nextActions: decision.nextActions as unknown as object,
+          riskAssessment: risk as unknown as object,
+          challengeReview: challengeReview ? (challengeReview as unknown as object) : undefined,
+          strategyPlanId: strategyPlan.id,
+        },
+        "decision_created",
+      );
     });
     await prisma.strategyTask.update({
       where: { id: decisionTask.id },

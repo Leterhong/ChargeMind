@@ -306,6 +306,9 @@ model AgentToolCall {
   /// V2.6：deterministic | model（模型自主调用）
   source        String       @default("deterministic")
   round         Int?
+  /// V2.10：所属策略任务（历史记录保持 NULL，不猜测回填）
+  strategyTaskId String?
+  strategyTask   StrategyTask? @relation(fields: [strategyTaskId], references: [id], onDelete: SetNull)
   tool          String
   args          Json
   /// 执行时的分析城市（V2.3：6 位市级 adcode）
@@ -378,6 +381,8 @@ model AgentTask {
   reports             Report[]
   requirementRevision AgentRequirementRevision?
   strategyPlan        StrategyPlan?
+  decisionRevisions   DecisionRevision[]
+  reflections         StrategyReflection[]
 
   @@unique([investigationId, revision])
   @@index([cityAdcode, createdAt])
@@ -403,6 +408,8 @@ model Investigation {
   tasks               AgentTask[]
   revisions           AgentRequirementRevision[]
   candidateIdentities CandidateIdentity[]
+  decisionRevisions   DecisionRevision[]
+  reflections         StrategyReflection[]
 
   @@index([cityAdcode, updatedAt])
 }
@@ -429,6 +436,14 @@ model AgentEvidence {
   taskId           String
   task             AgentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
   toolCallId       String?
+  /// V2.10：策略计划/策略任务关联（历史记录保持 NULL，不猜测回填）
+  strategyPlanId   String?
+  strategyPlan     StrategyPlan? @relation(fields: [strategyPlanId], references: [id], onDelete: SetNull)
+  strategyTaskId   String?
+  strategyTask     StrategyTask? @relation(fields: [strategyTaskId], references: [id], onDelete: SetNull)
+  /// V2.10：证据产生时的数据版本快照（历史记录可为空）
+  datasetVersion   String?
+  dataFingerprint  String?
   kind             String
   label            String
   source           String
@@ -440,6 +455,8 @@ model AgentEvidence {
   createdAt        DateTime  @default(now())
 
   @@index([taskId])
+  @@index([strategyPlanId])
+  @@index([strategyTaskId])
 }
 
 model AgentCandidate {
@@ -623,6 +640,7 @@ model StrategyPlan {
   hypotheses  InvestigationHypothesis[]
   adjustments StrategyAdjustment[]
   modelCalls  StrategyModelCall[]
+  evidence    AgentEvidence[]
 
   @@index([investigationId])
   @@index([cityAdcode, createdAt])
@@ -666,6 +684,9 @@ model StrategyTask {
   @@unique([planId, strategyId])
   @@index([planId, status])
   @@index([taskId])
+
+  toolCalls AgentToolCall[]
+  evidence  AgentEvidence[]
 }
 
 /// 调查假设（提出 → 验证 → 成立/否定/证据不足）
@@ -763,6 +784,108 @@ model StrategyModelCall {
 
   @@index([planId, createdAt])
   @@index([taskId, purpose])
+}
+
+/// V2.10 Phase 0：决策历史追加快照（旧决策在更新/删除/重试/取消前归档）
+model DecisionRevision {
+  id                     String            @id @default(cuid())
+  taskId                 String
+  task                   AgentTask         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  investigationId        String?
+  investigation          Investigation?    @relation(fields: [investigationId], references: [id], onDelete: SetNull)
+  /// 服务端生成的追加版本号，从 1 开始
+  revision               Int
+  previousDecisionId     String?
+  previousDecision       DecisionRevision? @relation("DecisionRevisionChain", fields: [previousDecisionId], references: [id], onDelete: SetNull)
+  nextDecision           DecisionRevision[] @relation("DecisionRevisionChain")
+  decisionType           String
+  recommendedCandidateId String?
+  rationale              String
+  /// 完整决策快照（含可信度/风险/条件/模型叙事），用于还原被覆盖前的决策内容
+  decisionSnapshot       Json?
+  evidenceIds            Json
+  /// 当前假设状态快照；用于计算 changedHypothesisCodes 和后续复盘
+  hypothesisStates       Json
+  changedHypothesisCodes Json
+  newEvidenceIds         Json
+  triggerAdjustmentIds   Json
+  triggerModelCallIds    Json
+  ruleIds                Json
+  changeSummary          String
+  sourceOperation        String
+  /// 稳定内容哈希；同一决策重复归档时幂等
+  snapshotHash           String
+  createdAt              DateTime          @default(now())
+
+  @@unique([taskId, revision])
+  @@unique([taskId, snapshotHash])
+  @@index([investigationId, createdAt])
+  @@index([taskId, createdAt])
+}
+
+/// V2.10 Phase 0：确定性复盘记录（版本化保存，不覆盖历史）
+model StrategyReflection {
+  id              String            @id @default(cuid())
+  investigationId String?
+  investigation   Investigation?    @relation(fields: [investigationId], references: [id], onDelete: SetNull)
+  taskId          String?
+  task            AgentTask?        @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  cityAdcode      String
+  /// 服务端生成的复盘范围键：task:{taskId} 或 investigation:{investigationId}
+  scopeKey        String
+  /// task_complete | investigation_complete | manual
+  kind            String
+  /// 服务端生成的复盘版本号，从 1 开始
+  version         Int
+  supersedesId    String?
+  supersedes      StrategyReflection? @relation("ReflectionVersions", fields: [supersedesId], references: [id], onDelete: SetNull)
+  supersededBy    StrategyReflection[] @relation("ReflectionVersions")
+  /// draft | ai_pending | ai_failed | confirmed | superseded（Phase 0 只写 draft）
+  status          String            @default("draft")
+  metrics         Json
+  assumptionSummary Json
+  /// Phase 0 保持 NULL，后续 AI 复盘阶段写入
+  aiAnalysis      Json?
+  aiModelCallId   String?
+  validation      Json
+  evidenceSnapshot Json?
+  confirmedById   String?
+  /// 输入事实稳定哈希；同输入幂等返回同版本
+  inputHash       String
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  findings ReflectionFinding[]
+
+  @@unique([scopeKey, kind, version])
+  @@unique([scopeKey, kind, inputHash])
+  @@index([cityAdcode, createdAt])
+  @@index([taskId, createdAt])
+  @@index([investigationId, createdAt])
+}
+
+/// V2.10 Phase 0：确定性复盘发现（仅 rule；AI 发现留待后续阶段）
+model ReflectionFinding {
+  id           String            @id @default(cuid())
+  reflectionId String
+  reflection   StrategyReflection @relation(fields: [reflectionId], references: [id], onDelete: Cascade)
+  /// assumption | bias | scope_deviation | evidence_conflict | ineffective_task | data_gap
+  kind         String
+  code         String
+  severity     String
+  statement    String
+  evidenceIds  Json
+  impact       String
+  suggestion   String
+  /// rule | model | human
+  source       String            @default("rule")
+  /// proposed | confirmed | dismissed
+  status       String            @default("proposed")
+  modelCallId  String?
+  createdAt    DateTime          @default(now())
+
+  @@unique([reflectionId, code])
+  @@index([reflectionId, kind, severity])
 }
 
 /// 全国行政区划（国家标准 adcode 为唯一权威标识；名称不作唯一键）
