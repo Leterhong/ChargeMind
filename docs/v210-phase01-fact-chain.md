@@ -410,6 +410,8 @@ M1 的声明假设 H8 没有被强行归入；H8 在最终决策中为 `not_adop
 
 | 套件 | 结果 | 类型 |
 |---|---:|---|
+| `npm run test:unit` | 26 / 0 | 单元测试（含真实服务层空间计算） |
+| `node --env-file=.env scripts/e2e-tests.mjs` | 40 / 0 | 真实 HTTP + 真实高德/数据库 |
 | `verify-v25-agent.mjs` | 25 / 0 | 真实 HTTP + 真实工具/数据 |
 | `verify-v25-cancel.mjs` | 6 / 0 | 真实 HTTP 取消/重试 |
 | `verify-v26-protocol.ts` | 11 / 0 | 注入模型协议 |
