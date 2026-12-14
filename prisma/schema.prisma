@@ -501,6 +501,8 @@ model AgentDecision {
   /// 后续行动建议
   nextActions            Json?
   strategyPlanId         String?
+  /// V2.9 Phase 2：AI 反向策略复核（challenge/证据/严重度/建议）
+  challengeReview        Json?
   createdAt              DateTime  @default(now())
 }
 
@@ -570,41 +572,57 @@ model CandidateChange {
 
 /// 一次调查的策略计划（每个 AgentTask 唯一；由服务端生成，模型只能提出调整建议）
 model StrategyPlan {
-  id              String    @id @default(cuid())
-  taskId          String    @unique
-  task            AgentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  investigationId String?
-  cityAdcode      String
+  id                 String    @id @default(cuid())
+  taskId             String    @unique
+  task               AgentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  investigationId    String?
+  cityAdcode         String
   /// 本次调查要回答的决策问题
-  goal            String
+  goal               String
   /// 调查范围（区域/半径/类别/密度口径）
-  scope           Json
+  scope              Json
   /// 核心约束（预算/数量/区县/数据边界）
-  constraints     Json
+  constraints        Json
   /// 调查重点（排序后的关注项）
-  focus           Json
+  focus              Json
   /// 停止条件（数据不足/预算/关键假设被否定）
-  stopConditions  Json
+  stopConditions     Json
   /// 预期决策产物
-  expectedOutputs Json
+  expectedOutputs    Json
   /// draft | active | blocked | completed | failed
-  status          String    @default("draft")
-  round           Int       @default(0)
-  maxRounds       Int       @default(3)
-  maxToolCalls    Int       @default(18)
-  timeBudgetMs    Int       @default(180000)
+  status             String    @default("draft")
+  round              Int       @default(0)
+  maxRounds          Int       @default(3)
+  maxToolCalls       Int       @default(18)
+  timeBudgetMs       Int       @default(180000)
   /// deterministic | model_assisted
-  source          String    @default("deterministic")
-  summary         String?
-  blockedReason   String?
-  startedAt       DateTime?
-  finishedAt      DateTime?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  source             String    @default("deterministic")
+  /// deterministic | model_tools（模型自主工具调用）
+  driver             String    @default("deterministic")
+  modelConfigId      String?
+  /// 分项模型预算与计数（V2.9 Phase 2）
+  maxStrategyCalls   Int       @default(1)
+  maxHypothesisCalls Int       @default(1)
+  maxAdjustmentCalls Int       @default(2)
+  maxChallengeCalls  Int       @default(1)
+  strategyCalls      Int       @default(0)
+  hypothesisCalls    Int       @default(0)
+  adjustmentCalls    Int       @default(0)
+  challengeCalls     Int       @default(0)
+  modelInputTokens   Int       @default(0)
+  modelOutputTokens  Int       @default(0)
+  modelTimeoutMs     Int       @default(45000)
+  summary            String?
+  blockedReason      String?
+  startedAt          DateTime?
+  finishedAt         DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   tasks       StrategyTask[]
   hypotheses  InvestigationHypothesis[]
   adjustments StrategyAdjustment[]
+  modelCalls  StrategyModelCall[]
 
   @@index([investigationId])
   @@index([cityAdcode, createdAt])
@@ -630,6 +648,11 @@ model StrategyTask {
   status          String       @default("pending")
   successCriteria Json
   stopConditions  Json
+  /// rule | model（V2.9 Phase 2）
+  proposedBy      String       @default("rule")
+  rationale       String?
+  modelCallId     String?
+  adjustmentId    String?
   evidenceIds     Json?
   round           Int          @default(0)
   orderIndex      Int
@@ -655,6 +678,11 @@ model InvestigationHypothesis {
   statement             String
   /// requirement | rule | model
   source                String       @default("rule")
+  rationale             String?
+  /// 关联假设（模型提出的依赖关系）
+  relatedHypothesisIds  Json?
+  priority              Int          @default(50)
+  modelCallId           String?
   verificationCriteria  Json
   toolsPlanned          Json
   toolsExecuted         Json?
@@ -683,9 +711,16 @@ model StrategyAdjustment {
   round              Int
   /// hypothesis_rejected | data_insufficient | tool_failure | metric_threshold | model_suggestion
   trigger            String
+  /// model | rule | human（V2.9 Phase 2）
+  source             String       @default("rule")
   reason             String
   beforePlan         Json
   afterPlan          Json
+  /// approved | rejected | executed | failed
+  status             String       @default("approved")
+  validationResult   Json?
+  executionResult    Json?
+  modelCallId        String?
   triggerEvidenceIds Json?
   toolCallId         String?
   modelCall          Boolean      @default(false)
@@ -695,7 +730,37 @@ model StrategyAdjustment {
   @@index([taskId])
 }
 
-// ===== V2.3：全国城市体系 =====
+/// 每一次 AI 策略推理调用的原始输出、校验结果与采纳情况（V2.9 Phase 2）
+model StrategyModelCall {
+  id               String       @id @default(cuid())
+  planId           String
+  plan             StrategyPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  taskId           String
+  /// strategy | hypothesis | adjustment | challenge | risk_review | model_tool_step
+  purpose          String
+  round            Int          @default(0)
+  modelConfigId    String
+  /// 请求摘要（不含 API Key；用于审计，不存完整提示词）
+  inputSummary     Json
+  /// 模型原始输出（截断）
+  rawOutput        String
+  /// 解析后的 JSON（非法 JSON 时为空）
+  parsedOutput     Json?
+  /// { ok, errors[], warnings[] }
+  validationResult Json
+  /// ok | invalid | error
+  status           String       @default("ok")
+  accepted         Boolean      @default(false)
+  errorMessage     String?
+  inputTokens      Int          @default(0)
+  outputTokens     Int          @default(0)
+  latencyMs        Int          @default(0)
+  timeoutMs        Int          @default(0)
+  createdAt        DateTime     @default(now())
+
+  @@index([planId, createdAt])
+  @@index([taskId, purpose])
+}
 
 /// 全国行政区划（国家标准 adcode 为唯一权威标识；名称不作唯一键）
 model AdministrativeRegion {

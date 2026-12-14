@@ -35,11 +35,27 @@ const DECISION_LABEL: Record<string, string> = {
 
 const TABS = [
   { key: "plan", label: "策略面板" },
+  { key: "ai", label: "AI 协作" },
   { key: "trace", label: "调查过程" },
   { key: "hypothesis", label: "假设验证" },
   { key: "risk", label: "风险研判" },
   { key: "decision", label: "最终决策" },
 ] as const;
+
+const AI_PURPOSE: Record<string, string> = {
+  strategy: "策略建议",
+  hypothesis: "假设建议",
+  adjustment: "调整建议",
+  challenge: "反向复核",
+  model_tool_step: "工具选择",
+};
+
+const ADJ_STATUS: Record<string, { text: string; tone: "teal" | "red" | "amber" | "blue" | "gray" }> = {
+  approved: { text: "已批准", tone: "blue" },
+  executed: { text: "已执行", tone: "teal" },
+  rejected: { text: "已拒绝", tone: "red" },
+  failed: { text: "执行失败", tone: "amber" },
+};
 
 type TabKey = (typeof TABS)[number]["key"];
 
@@ -129,7 +145,7 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
     );
   }
 
-  const { plan, progress, tasks, hypotheses, adjustments, decision } = detail;
+  const { plan, progress, tasks, hypotheses, adjustments, modelCalls, decision } = detail;
   const risk = decision?.riskAssessment ?? null;
 
   return (
@@ -211,9 +227,11 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
                         <div className="flex items-center gap-1.5">
                           <span className="font-mono text-[10px] text-ink-muted">{t.strategyId}</span>
                           <span className="truncate font-medium text-ink">{t.title}</span>
+                          {t.proposedBy === "model" && <Badge tone="blue">AI 建议</Badge>}
                           {t.hypothesisCode && <span className="text-[10px] text-primary">{t.hypothesisCode}</span>}
                         </div>
                         <div className="mt-0.5 text-[11px] text-ink-muted">{t.objective}</div>
+                        {t.rationale && <div className="mt-0.5 text-[10px] text-ink-muted">提出依据：{t.rationale}</div>}
                         {(t.summary || t.error) && <div className="mt-0.5 text-[11px] text-ink-muted">{t.summary ?? t.error}</div>}
                         {t.requiredTools.length > 0 && (
                           <div className="mt-0.5 flex flex-wrap gap-1">
@@ -258,6 +276,10 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
               <div>
                 <div className="font-medium text-ink">预算使用</div>
                 <div className="mt-0.5">轮次 {plan.round}/{plan.maxRounds} · 工具上限 {plan.maxToolCalls} 次 · 时长上限 {Math.round(plan.timeBudgetMs / 1000)}s</div>
+                <div className="mt-0.5">
+                  AI 调用 {plan.modelCalls.total} 次（策略 {plan.modelCalls.strategy}/{plan.modelBudgets.strategy} · 假设 {plan.modelCalls.hypothesis}/{plan.modelBudgets.hypothesis} · 调整 {plan.modelCalls.adjustment}/{plan.modelBudgets.adjustment} · 复核 {plan.modelCalls.challenge}/{plan.modelBudgets.challenge}）
+                  · Token {plan.modelTokens.input}/{plan.modelTokens.output}
+                </div>
               </div>
               {plan.blockedReason && (
                 <div className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-amber-800">终止原因：{plan.blockedReason}</div>
@@ -268,12 +290,96 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
                   <ul className="mt-0.5 space-y-1">
                     {adjustments.map((a) => (
                       <li key={a.id} className="rounded border border-border-soft px-2 py-1">
-                        <span className="font-mono text-[10px] text-primary">{a.trigger}</span> · 第 {a.round} 轮
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="font-mono text-[10px] text-primary">{a.trigger}</span>
+                          <span>· 第 {a.round} 轮</span>
+                          <Badge tone={a.source === "model" ? "blue" : "gray"}>{a.source === "model" ? "AI 建议" : a.source === "human" ? "人工" : "规则"}</Badge>
+                          <Badge tone={ADJ_STATUS[a.status]?.tone ?? "gray"}>{ADJ_STATUS[a.status]?.text ?? a.status}</Badge>
+                        </div>
                         <div>{a.reason}</div>
                       </li>
                     ))}
                   </ul>
                 </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === "ai" && (
+          <div className="space-y-3 text-xs">
+            <div className="rounded-md border border-primary/20 bg-primary-soft/30 px-2.5 py-2 text-[11px] text-ink-muted">
+              模型只提出建议；工具、参数、预算、证据归属、假设状态与最终决策类型均由服务端校验。
+              {plan.driver === "model_tools" ? " 本任务由模型 Tool Calling 驱动，每次工具选择都记录为策略任务与调整。" : " 本任务由确定性策略驱动，AI 建议仅在被采纳时进入计划。"}
+            </div>
+
+            <div>
+              <div className="mb-1 font-medium text-ink">AI 建议与审核（{modelCalls.length}）</div>
+              {modelCalls.length === 0 ? (
+                <div className="text-[11px] text-ink-muted">没有模型调用记录（未配置模型或未触发 AI 建议）。</div>
+              ) : (
+                <ul className="space-y-1.5">
+                  {modelCalls.map((m) => {
+                    const errors = (m.validationResult as { errors?: string[] } | null)?.errors ?? [];
+                    return (
+                      <li key={m.id} className="rounded-md border border-border-soft px-2 py-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge tone={m.accepted ? "teal" : m.status === "ok" ? "amber" : "red"}>
+                            {m.accepted ? "已采纳" : m.status === "ok" ? "未采纳" : m.status === "timeout" ? "超时" : "失败"}
+                          </Badge>
+                          <span className="font-medium text-ink">{AI_PURPOSE[m.purpose] ?? m.purpose}</span>
+                          <span className="text-[10px] text-ink-muted">第 {m.round} 轮 · {m.inputTokens}+{m.outputTokens} tokens · {m.latencyMs}ms</span>
+                        </div>
+                        {m.errorMessage && <div className="mt-0.5 text-[11px] text-danger">{m.errorMessage}</div>}
+                        {errors.length > 0 && <div className="mt-0.5 text-[11px] text-amber-700">校验拒绝：{errors.slice(0, 4).join("；")}</div>}
+                        {m.rawOutput && (
+                          <details className="mt-1">
+                            <summary className="cursor-pointer text-[10px] text-ink-muted">查看模型原始输出</summary>
+                            <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-surface-muted p-1.5 text-[10px] text-ink-muted">{m.rawOutput}</pre>
+                          </details>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+
+            <div>
+              <div className="mb-1 font-medium text-ink">策略调整记录（{adjustments.length}）</div>
+              {adjustments.length === 0 ? (
+                <div className="text-[11px] text-ink-muted">暂无调整；规则与 AI 都未改变当前计划。</div>
+              ) : (
+                <ul className="space-y-1.5">
+                  {adjustments.map((a) => {
+                    const v = a.validationResult as { errors?: string[]; decision?: string } | null;
+                    return (
+                      <li key={a.id} className="rounded-md border border-border-soft px-2 py-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge tone={a.source === "model" ? "blue" : "gray"}>{a.source === "model" ? "AI 建议" : a.source === "human" ? "人工" : "规则"}</Badge>
+                          <Badge tone={ADJ_STATUS[a.status]?.tone ?? "gray"}>{ADJ_STATUS[a.status]?.text ?? a.status}</Badge>
+                          <span className="font-mono text-[10px] text-primary">{a.trigger}</span>
+                          <span className="text-[10px] text-ink-muted">第 {a.round} 轮 · {new Date(a.createdAt).toLocaleTimeString("zh-CN")}</span>
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-ink">{a.reason}</div>
+                        {v?.decision && <div className="mt-0.5 text-[10px] text-ink-muted">建议动作：{v.decision}</div>}
+                        {v?.errors && v.errors.length > 0 && <div className="mt-0.5 text-[11px] text-danger">服务端拒绝：{v.errors.slice(0, 3).join("；")}</div>}
+                        {a.triggerEvidenceIds.length > 0 && (
+                          <div className="mt-0.5 flex flex-wrap gap-1 text-[10px] text-ink-muted">
+                            触发证据：
+                            {a.triggerEvidenceIds.slice(0, 4).map((id) => <span key={id} className="rounded bg-surface-muted px-1 font-mono">{id.slice(0, 8)}…</span>)}
+                          </div>
+                        )}
+                        <details className="mt-1">
+                          <summary className="cursor-pointer text-[10px] text-ink-muted">调整前后与执行结果</summary>
+                          <pre className="mt-1 max-h-52 overflow-auto whitespace-pre-wrap rounded bg-surface-muted p-1.5 text-[10px] text-ink-muted">
+{JSON.stringify({ before: a.beforePlan, after: a.afterPlan, validation: a.validationResult, execution: a.executionResult }, null, 2)}
+                          </pre>
+                        </details>
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
             </div>
           </div>
@@ -307,6 +413,7 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
                       <span className="font-mono text-[10px] text-primary">{h.code}</span>
+                      {h.source === "model" && <Badge tone="blue">AI 提出</Badge>}
                       <span className="font-medium text-ink">{h.statement}</span>
                     </div>
                     <div className="flex items-center gap-1">
@@ -315,6 +422,7 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
                     </div>
                   </div>
                   <div className="mt-1 text-[11px] text-ink-muted">{h.conclusion ?? "尚未验证。"}</div>
+                  {h.rationale && <div className="mt-0.5 text-[10px] text-ink-muted">提出理由：{h.rationale}</div>}
                   <div className="mt-1 flex flex-wrap gap-2 text-[10px] text-ink-muted">
                     <span>验证条件：{h.verificationCriteria.join("；")}</span>
                     <span>支持证据 {h.supportingEvidenceIds.length} / 反对证据 {h.opposingEvidenceIds.length}</span>
@@ -424,8 +532,35 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
                 </div>
                 {decision.modelNarrative && (
                   <div className="rounded-md bg-primary-soft/40 px-2.5 py-2 text-[11px] text-ink">
-                    <div className="font-medium">模型风险复核（仅解释，不新增数据）</div>
+                    <div className="font-medium">模型研判摘要（仅解释，不新增数据）</div>
                     <div className="mt-0.5 whitespace-pre-wrap text-ink-muted">{decision.modelNarrative}</div>
+                  </div>
+                )}
+                {decision.challengeReview && (
+                  <div className="rounded-md border border-amber-200 bg-amber-50/60 px-2.5 py-2 text-[11px]">
+                    <div className="flex items-center gap-1 font-medium text-amber-800">
+                      <ShieldAlert className="h-3.5 w-3.5" /> AI 反向复核（{decision.challengeReview.items.length} 条，高风险 {decision.challengeReview.highSeverityCount}）
+                    </div>
+                    <div className="mt-0.5 text-amber-800">{decision.challengeReview.summary}</div>
+                    <ul className="mt-1 space-y-1">
+                      {decision.challengeReview.items.map((c, i) => (
+                        <li key={`${c.challenge}-${i}`} className="rounded border border-amber-200/70 bg-white/70 px-1.5 py-1">
+                          <div className="flex flex-wrap items-center gap-1">
+                            <Badge tone={severityTone(c.severity)}>{c.severity}</Badge>
+                            <span className="text-ink">{c.challenge}</span>
+                          </div>
+                          <div className="mt-0.5 text-[10px] text-amber-800">建议：{c.suggestedAction}</div>
+                          <div className="mt-0.5 flex flex-wrap gap-1 text-[10px] text-ink-muted">
+                            {c.relatedHypothesisCodes.map((code) => <span key={code} className="rounded bg-surface-muted px-1">{code}</span>)}
+                            证据 {c.validSupportingEvidenceIds.length + c.validOpposingEvidenceIds.length} 条
+                            {c.missingEvidence.length > 0 && <span>缺失：{c.missingEvidence.join("；")}</span>}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                    {decision.challengeReview.rejected.length > 0 && (
+                      <div className="mt-1 text-[10px] text-red-700">被拒绝的挑战（伪造/不属于本任务证据）：{decision.challengeReview.rejected.length} 条</div>
+                    )}
                   </div>
                 )}
               </>

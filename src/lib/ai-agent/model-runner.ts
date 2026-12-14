@@ -10,6 +10,9 @@ import { chatWithTools, type LlmMessage, type LlmUsage } from "@/lib/ai-agent/ll
 import { createAgentReport } from "@/lib/ai-agent/report";
 import { finalizeCandidateLifecycle } from "@/services/candidate-lifecycle";
 import { computeTrust, capRecommendation } from "@/lib/ai-agent/trust";
+import { assessCandidateRisks, buildStrategySeeds, decideFromEvidence, evaluateHypothesis } from "@/services/strategy-engine";
+import { validateEvidenceIds } from "@/services/strategy-evidence";
+import { challengeDecision, type AdvisorRuntime } from "@/services/strategy-advisor";
 import type { AgentPlanStep, AgentRequirement, CandidateDraft } from "@/lib/ai-agent/types";
 
 /** 模型不可用/未通过能力探测：允许执行器显式降级到确定性规划。 */
@@ -155,6 +158,24 @@ function usageAdd(total: LlmUsage, u: LlmUsage | null) {
   total.totalTokens = (total.totalTokens ?? 0) + (u.totalTokens ?? 0);
 }
 
+/** 工具 → 假设映射：与确定性路径共用同一套 H1–H7 判定函数。 */
+const TOOL_HYPOTHESES: Record<string, string[]> = {
+  get_city_dataset: ["H1"],
+  get_city_data_quality: ["H1", "H2"],
+  get_city_facilities: ["H1", "H3"],
+  get_city_pois: ["H1", "H2"],
+  get_city_statistics: ["H1"],
+  analyze_coverage: ["H3"],
+  analyze_density: ["H2"],
+  analyze_competition: ["H4"],
+  analyze_blindspots: ["H5"],
+  analyze_opportunities: ["H6"],
+  search_candidate_areas: ["H6"],
+  compare_candidate_areas: ["H6", "H7"],
+  get_candidate_details: ["H7"],
+  get_candidate_risks: ["H7"],
+};
+
 /**
  * 真实模型驱动的任务执行（OpenAI Tool Calling 协议）。
  * 模型自主选择工具；服务端校验参数/城市/预算/重复，执行真实 V2.4 工具并把结果回传模型。
@@ -178,6 +199,7 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
 
   const ctx: ToolContext = { taskId, cityAdcode: task.cityAdcode, cityName: city.name, requirement, artifacts: {} };
   const evidenceIds: string[] = [];
+  const evidenceByKind = new Map<string, string[]>();
   const toolCache = new Map<string, string>();
   const usage: LlmUsage = {};
   let modelCalls = 0;
@@ -199,6 +221,87 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
       modelCalls: 0,
     },
   });
+
+  // ===== V2.9 Phase 2：模型驱动路径也进入统一策略结构（Plan → Task → Hypothesis → Evidence → Decision）=====
+  const oldPlan = await prisma.strategyPlan.findUnique({ where: { taskId } });
+  if (oldPlan) await prisma.strategyPlan.delete({ where: { id: oldPlan.id } });
+  await prisma.agentDecision.deleteMany({ where: { taskId } });
+  const seeds = buildStrategySeeds(requirement);
+  const strategyPlan = await prisma.strategyPlan.create({
+    data: {
+      taskId,
+      investigationId: task.investigationId,
+      cityAdcode: task.cityAdcode,
+      goal: `在${city.name}评估${requirement.categories.length > 0 ? requirement.categories.join("/") : "充电设施"}投资机会；模型自主选择工具，服务端校验并给出决策`,
+      scope: {
+        cityAdcode: task.cityAdcode,
+        cityName: city.name,
+        districts: requirement.districts,
+        radiusM: requirement.radiusM,
+        gridM: requirement.gridM,
+        categories: requirement.categories,
+      } as unknown as object,
+      constraints: {
+        budgetWan: requirement.budgetWan,
+        targetCount: requirement.targetCount,
+        facilityType: requirement.facilityType,
+        notes: requirement.notes,
+      } as unknown as object,
+      focus: ["数据是否足以支撑推荐", "需求 POI 的空间代表性", "供给缺口是否真实", "竞争结构是否可进入", "模型工具选择是否覆盖关键假设"] as unknown as object,
+      stopConditions: [`模型调用超过 ${budget.maxModelCalls} 次`, `工具调用超过 ${budget.maxToolCalls} 次`, `总时长超过 ${budget.maxMinutes} 分钟`, "用户取消任务"] as unknown as object,
+      expectedOutputs: ["策略任务与模型工具调用轨迹", "假设验证结论", "结构化风险研判", "证据驱动的决策建议"] as unknown as object,
+      status: "active",
+      maxRounds: budget.maxModelCalls,
+      maxToolCalls: budget.maxToolCalls,
+      timeBudgetMs: budget.maxMinutes * 60 * 1000,
+      source: "model",
+      driver: "model_tools",
+      modelConfigId: cfg.id,
+      maxStrategyCalls: 0,
+      maxHypothesisCalls: 0,
+      maxAdjustmentCalls: 0,
+      maxChallengeCalls: 1,
+      modelTimeoutMs: Math.min(45000, Math.max(10000, budget.maxMinutes * 60 * 1000 - 30000)),
+      startedAt,
+    },
+  });
+  await prisma.investigationHypothesis.createMany({
+    data: seeds.hypotheses.map((h) => ({
+      planId: strategyPlan.id,
+      taskId,
+      code: h.code,
+      statement: h.statement,
+      source: h.source,
+      verificationCriteria: h.criteria as unknown as object,
+      toolsPlanned: h.tools as unknown as object,
+      priority: 50,
+    })),
+  });
+  const toolEvidence = new Map<string, string[]>();
+  const advisorEvidence: Array<{ id: string; kind: string; label: string; summary: string }> = [];
+  const failedTools: Array<{ tool: string; error: string }> = [];
+  let strategyTaskSeq = 0;
+
+  const runHypothesisChecks = async (codes: string[]) => {
+    for (const code of [...new Set(codes)]) {
+      const evaluation = evaluateHypothesis(code, ctx, toolEvidence);
+      const support = await validateEvidenceIds(taskId, task.cityAdcode, evaluation.supportingEvidenceIds);
+      const oppose = await validateEvidenceIds(taskId, task.cityAdcode, evaluation.opposingEvidenceIds);
+      await prisma.investigationHypothesis.update({
+        where: { taskId_code: { taskId, code } },
+        data: {
+          status: evaluation.status,
+          conclusion: evaluation.conclusion,
+          confidence: evaluation.confidence,
+          supportingEvidenceIds: support.valid as unknown as object,
+          opposingEvidenceIds: oppose.valid as unknown as object,
+          unresolved: evaluation.unresolved as unknown as object,
+          toolsExecuted: [...new Set(toolEvidence.keys())] as unknown as object,
+          verifiedAt: new Date(),
+        },
+      });
+    }
+  };
 
   const messages = buildMessages(requirement, city.name);
   const setPlan = async (key: string, patch: Partial<AgentPlanStep>, index: number) => {
@@ -230,6 +333,25 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
       modelCalls += 1;
       usageAdd(usage, resp.usage);
       await prisma.agentTask.update({ where: { id: taskId }, data: { modelCalls } });
+      await prisma.strategyModelCall.create({
+        data: {
+          planId: strategyPlan.id,
+          taskId,
+          purpose: "model_tool_step",
+          round,
+          modelConfigId: cfg.id,
+          inputSummary: { turn: modelCalls, messageCount: messages.length } as unknown as object,
+          rawOutput: (resp.content ?? "").slice(0, 20000),
+          parsedOutput: { toolCalls: resp.toolCalls } as unknown as object,
+          validationResult: { ok: true, note: "工具名/参数/城市/重复/预算由服务端逐项校验" } as unknown as object,
+          status: "ok",
+          accepted: true,
+          inputTokens: resp.usage?.promptTokens ?? 0,
+          outputTokens: resp.usage?.completionTokens ?? 0,
+          latencyMs: resp.latencyMs,
+          timeoutMs: cfg.timeoutMs,
+        },
+      });
 
       // 无工具调用：尝试最终 JSON
       if (resp.toolCalls.length === 0) {
@@ -313,10 +435,57 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
             continue;
           }
 
+          strategyTaskSeq += 1;
+          const strategyId = `T${strategyTaskSeq}`;
+          const mappedHypotheses = TOOL_HYPOTHESES[registryName] ?? [];
+          const priorTasks = await prisma.strategyTask.findMany({
+            where: { planId: strategyPlan.id },
+            orderBy: { orderIndex: "asc" },
+            select: { strategyId: true, title: true, status: true, priority: true, proposedBy: true },
+          });
+          const strategyTaskRow = await prisma.strategyTask.create({
+            data: {
+              planId: strategyPlan.id,
+              taskId,
+              strategyId,
+              title: `模型选择：${call.name}`,
+              objective: `模型在第 ${round + 1} 轮自主选择 ${registryName} 获取调查证据`,
+              hypothesisCode: mappedHypotheses[0] ?? null,
+              requiredTools: [registryName] as unknown as object,
+              dependencies: [] as unknown as object,
+              priority: 50,
+              status: "running",
+              proposedBy: "model",
+              rationale: `Tool Calling 第 ${round + 1} 轮；参数 ${JSON.stringify(args).slice(0, 300)}`,
+              successCriteria: ["工具成功返回并生成证据"] as unknown as object,
+              stopConditions: ["工具失败时记录失败，不伪造证据"] as unknown as object,
+              round,
+              orderIndex: strategyTaskSeq,
+              startedAt: new Date(),
+            },
+          });
+          const strategyAdjustmentRow = await prisma.strategyAdjustment.create({
+            data: {
+              planId: strategyPlan.id,
+              taskId,
+              round,
+              trigger: "model_tool_call",
+              source: "model",
+              reason: `模型建议执行 ${registryName}：${JSON.stringify(args).slice(0, 300)}`,
+              beforePlan: priorTasks as unknown as object,
+              afterPlan: [...priorTasks, { strategyId, title: `模型选择：${call.name}`, status: "pending", priority: 50, proposedBy: "model" }] as unknown as object,
+              status: "approved",
+              validationResult: { ok: true, tool: registryName, args, validatedBy: "server:tool_schema" } as unknown as object,
+              executionResult: { state: "pending", strategyId } as unknown as object,
+              triggerEvidenceIds: evidenceIds.slice(-5) as unknown as object,
+              modelCall: true,
+            },
+          });
+
           const callRow = await prisma.agentToolCall.create({
             data: {
               taskId,
-              stepIndex: 1,
+              stepIndex: strategyTaskSeq,
               source: "model",
               round,
               tool: call.name,
@@ -348,6 +517,9 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
               },
             });
             evidenceIds.push(evidence.id);
+            toolEvidence.set(registryName, [...(toolEvidence.get(registryName) ?? []), evidence.id]);
+            evidenceByKind.set(result.evidence.kind, [...(evidenceByKind.get(result.evidence.kind) ?? []), evidence.id]);
+            advisorEvidence.push({ id: evidence.id, kind: result.evidence.kind, label: result.evidence.label, summary: result.summary.slice(0, 600) });
             const dataText = JSON.stringify({ summary: result.summary, data: result.data }).slice(0, 12000);
             toolMessage = dataText;
             toolCache.set(key, dataText);
@@ -361,14 +533,39 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
                 durationMs: Date.now() - t0,
               },
             });
+            await prisma.strategyTask.update({
+              where: { id: strategyTaskRow.id },
+              data: { status: "completed", finishedAt: new Date(), summary: result.summary.slice(0, 1000), evidenceIds: [evidence.id] as unknown as object },
+            });
+            await prisma.strategyAdjustment.update({
+              where: { id: strategyAdjustmentRow.id },
+              data: {
+                status: "executed",
+                executionResult: { state: "executed", strategyId, evidenceId: evidence.id, summary: result.summary.slice(0, 500) } as unknown as object,
+              },
+            });
+            await runHypothesisChecks(mappedHypotheses);
             if (result.evidence.kind === "data_quality" && ctx.artifacts.quality && !ctx.artifacts.quality.sufficient) {
               dataInsufficient = true;
             }
           } catch (e) {
             toolMessage = JSON.stringify({ error: `工具执行失败：${errorMessage(e)}` });
+            failedTools.push({ tool: registryName, error: errorMessage(e) });
             await prisma.agentToolCall.update({
               where: { id: callRow.id },
               data: { status: "error", errorMessage: errorMessage(e), durationMs: Date.now() - t0 },
+            });
+            await prisma.strategyTask.update({
+              where: { id: strategyTaskRow.id },
+              data: { status: "failed", finishedAt: new Date(), error: errorMessage(e).slice(0, 500) },
+            });
+            await prisma.strategyAdjustment.update({
+              where: { id: strategyAdjustmentRow.id },
+              data: {
+                status: "failed",
+                validationResult: { ok: false, tool: registryName, args, error: errorMessage(e) } as unknown as object,
+                executionResult: { state: "failed", strategyId, error: errorMessage(e).slice(0, 300) } as unknown as object,
+              },
             });
           }
         }
@@ -384,6 +581,10 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
     // 数据不足：服务端强制无候选，不信任模型可能仍给候选
     const quality = ctx.artifacts.quality;
     const drafts = !dataInsufficient && quality?.sufficient ? ctx.artifacts.candidates ?? [] : [];
+
+    // 用同一套 H1–H7 判定规则收口（模型不能自行判定假设成立）
+    await runHypothesisChecks(["H1", "H2", "H3", "H4", "H5", "H6", "H7"]);
+    const hypothesesNow = await prisma.investigationHypothesis.findMany({ where: { planId: strategyPlan.id }, select: { code: true, status: true } });
 
     const judgementByRank = new Map(finalJudge.candidates.map((c) => [c.rank, c]));
     const qualityLow = quality?.level === "low";
@@ -409,7 +610,6 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
       }
     }
 
-    const rows: Array<{ id: string; rank: number; aiJudgement: unknown }> = [];
     for (const d of drafts) {
       const j = judgementByRank.get(d.rank);
       const rec = capRecommendation(j?.recommendation ?? "insufficient", trust.investment.level);
@@ -446,32 +646,151 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
           evidenceId: evidenceIds[evidenceIds.length - 1] ?? null,
         },
       });
-      rows.push({ id: row.id, rank: row.rank, aiJudgement: judgement });
+      d.candidateId = row.id;
     }
 
-    const recommended = best ? rows.find((r) => r.rank === best!.draft.rank) ?? null : null;
-    const counterQuestions = [...new Set(finalJudge.candidates.flatMap((c) => c.counterQuestions))].slice(0, 12);
-    const confidenceOrder = { high: 3, medium: 2, low: 1 } as const;
-    const confidence = confidenceOrder[finalJudge.confidence] <= confidenceOrder[trust.investment.level] ? finalJudge.confidence : trust.investment.level;
+    // ===== S9：服务端风险研判 + AI 反向复核（可选，一次预算）=====
+    const riskOrder = strategyTaskSeq + 1;
+    const riskTask = await prisma.strategyTask.create({
+      data: {
+        planId: strategyPlan.id,
+        taskId,
+        strategyId: "S9",
+        title: "风险研判与 AI 反向复核",
+        objective: "由服务端计算结构化风险，并允许模型站在反方质疑结论",
+        requiredTools: [] as unknown as object,
+        dependencies: [] as unknown as object,
+        priority: 90,
+        status: "running",
+        proposedBy: "rule",
+        successCriteria: ["生成结构化风险与反向质疑"] as unknown as object,
+        stopConditions: ["证据不足时只记录风险，不伪造事实"] as unknown as object,
+        orderIndex: riskOrder,
+        startedAt: new Date(),
+      },
+    });
+    const risk = assessCandidateRisks(ctx, evidenceByKind);
+    let challengeReview: Awaited<ReturnType<typeof challengeDecision>>["review"] | null = null;
+    try {
+      const challenge = await challengeDecision({
+        plan: {
+          id: strategyPlan.id,
+          taskId,
+          cityAdcode: task.cityAdcode,
+          modelConfigId: cfg.id,
+          modelTimeoutMs: strategyPlan.modelTimeoutMs,
+          modelInputTokens: 0,
+          maxStrategyCalls: 0,
+          maxHypothesisCalls: 0,
+          maxAdjustmentCalls: 0,
+          maxChallengeCalls: 1,
+          strategyCalls: 0,
+          hypothesisCalls: 0,
+          adjustmentCalls: 0,
+          challengeCalls: 0,
+          maxRounds: strategyPlan.maxRounds,
+          round: 0,
+        },
+        requirement,
+        cityName: city.name,
+        quality: quality ?? null,
+        dataset: ctx.artifacts.dataset
+          ? { completeness: ctx.artifacts.dataset.completeness, recordCount: ctx.artifacts.dataset.recordCount, lastCollectedAt: ctx.artifacts.dataset.lastCollectedAt }
+          : null,
+        latestEvidence: advisorEvidence.slice(-12),
+        failedTools: failedTools.slice(-6),
+        inputTokenBudget: budget.maxInputTokens,
+      });
+      if (challenge.status === "accepted" && challenge.review) challengeReview = challenge.review;
+    } catch (e) {
+      logger.warn("model_challenge_failed", { taskId, message: errorMessage(e) });
+    }
+    await prisma.strategyTask.update({
+      where: { id: riskTask.id },
+      data: {
+        status: "completed",
+        finishedAt: new Date(),
+        summary: `风险研判：${risk.candidates.length} 个候选风险，${risk.overallRisks.length} 项整体风险${challengeReview ? `；AI 反向挑战 ${challengeReview.items.length} 条` : ""}`,
+        evidenceIds: (evidenceByKind.get("data_quality") ?? []) as unknown as object,
+      },
+    });
 
-    const rationale =
-      (dataInsufficient
-        ? `数据不足，未生成推荐。${finalJudge.summary}`
-        : finalJudge.summary) +
-      (best
-        ? `\n\n服务端推荐约束：按模型研判与真实指标，优先考察 #${best.draft.rank} ${best.draft.name}（机会分 ${best.draft.score}）；数据代表性不足以支持更强结论。`
-        : "");
+    // ===== S10：服务端计算决策类型（模型建议不能替代服务端决策）=====
+    const decisionOrder = strategyTaskSeq + 2;
+    const decisionTask = await prisma.strategyTask.create({
+      data: {
+        planId: strategyPlan.id,
+        taskId,
+        strategyId: "S10",
+        title: "证据驱动决策",
+        objective: "由服务端根据真实证据、假设状态与可信度计算决策类型",
+        requiredTools: [] as unknown as object,
+        dependencies: [] as unknown as object,
+        priority: 100,
+        status: "running",
+        proposedBy: "rule",
+        successCriteria: ["给出决策类型、条件与下一步"] as unknown as object,
+        stopConditions: ["数据不足时必须返回 insufficient_data"] as unknown as object,
+        orderIndex: decisionOrder,
+        startedAt: new Date(),
+      },
+    });
+    let decision = decideFromEvidence({
+      candidates: drafts,
+      trust,
+      quality: quality ?? null,
+      hypotheses: hypothesesNow,
+      dataInsufficient: dataInsufficient || !quality?.sufficient,
+      haltedReason: null,
+    });
+    if (challengeReview) {
+      if (challengeReview.items.length > 0) {
+        decision = { ...decision, rationale: `${decision.rationale}\n\nAI 反向复核：${challengeReview.items.map((c) => c.challenge).slice(0, 3).join("；")}` };
+      }
+      if (challengeReview.highSeverityCount > 0) {
+        if (decision.decisionType === "recommended") decision = { ...decision, decisionType: "conditional" };
+        else if (decision.decisionType === "conditional") decision = { ...decision, decisionType: "further_investigation", recommendedCandidateId: null };
+      }
+    }
+
+    const decisionEvidence = await validateEvidenceIds(taskId, task.cityAdcode, [...(evidenceByKind.get("data_quality") ?? []), ...(evidenceByKind.get("candidates") ?? [])]);
+    const counterQuestions = [...new Set([...risk.counterQuestions, ...finalJudge.candidates.flatMap((c) => c.counterQuestions)])].slice(0, 12);
 
     await prisma.agentDecision.create({
       data: {
         taskId,
-        recommendedCandidateId: recommended?.id ?? null,
-        rationale,
-        uncertainty: [...finalJudge.overallRisks, ...trust.investment.reasons].slice(0, 12) as unknown as object,
-        evidenceIds: evidenceIds as unknown as object,
+        recommendedCandidateId: decision.recommendedCandidateId ?? null,
+        rationale: decision.rationale,
+        uncertainty: [...risk.unverified, ...risk.overallRisks.map((r) => `${r.label}：${r.detail}`), ...finalJudge.overallRisks].slice(0, 12) as unknown as object,
+        evidenceIds: decisionEvidence.valid as unknown as object,
         modelNarrative: finalJudge.summary,
         counterQuestions: counterQuestions as unknown as object,
-        confidence,
+        confidence: decision.confidence,
+        decisionType: decision.decisionType,
+        conditions: decision.conditions as unknown as object,
+        nextActions: decision.nextActions as unknown as object,
+        riskAssessment: risk as unknown as object,
+        challengeReview: challengeReview ? (challengeReview as unknown as object) : undefined,
+        strategyPlanId: strategyPlan.id,
+      },
+    });
+    await prisma.strategyTask.update({
+      where: { id: decisionTask.id },
+      data: {
+        status: "completed",
+        finishedAt: new Date(),
+        summary: `决策类型：${decision.decisionType}；可信度 ${decision.confidence}；证据 ${decisionEvidence.valid.length} 条`,
+        evidenceIds: decisionEvidence.valid as unknown as object,
+      },
+    });
+    await prisma.strategyPlan.update({
+      where: { id: strategyPlan.id },
+      data: {
+        status: dataInsufficient ? "blocked" : "completed",
+        blockedReason: dataInsufficient ? "数据不足，已停止候选筛选与推荐" : null,
+        finishedAt: new Date(),
+        round: Math.min(strategyPlan.maxRounds, Math.max(1, Math.ceil(modelCalls / 2))),
+        summary: `模型驱动完成：${modelCalls} 次模型调用，${toolCalls} 次工具调用；决策 ${decision.decisionType}`,
       },
     });
 
@@ -485,6 +804,11 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
     await prisma.agentTask.update({
       where: { id: taskId },
       data: { plan: plan as unknown as object, toolCallCount: toolCalls, trust: trust as unknown as object },
+    });
+
+    await prisma.strategyPlan.update({
+      where: { id: strategyPlan.id },
+      data: { modelInputTokens: usage.promptTokens ?? 0, modelOutputTokens: usage.completionTokens ?? 0 },
     });
 
     try { await finalizeCandidateLifecycle(taskId); } catch (e) { console.error("candidate_lifecycle_failed", { taskId, err: e }); }

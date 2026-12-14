@@ -71,8 +71,7 @@ export async function chatWithTools(configId: string, messages: LlmMessage[], to
   const body = {
     model: cfg.modelId,
     messages,
-    tools,
-    tool_choice: "auto",
+    ...(tools.length > 0 ? { tools, tool_choice: "auto" } : {}),
     temperature: opts.temperature ?? cfg.temperature,
     max_tokens: opts.maxTokens ?? cfg.maxTokens,
   };

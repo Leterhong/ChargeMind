@@ -17,6 +17,11 @@ export interface StrategyTaskDto {
   dependencies: string[];
   priority: number;
   status: string;
+  /// rule | model（任务由谁提出）
+  proposedBy: string;
+  rationale: string | null;
+  modelCallId: string | null;
+  adjustmentId: string | null;
   successCriteria: string[];
   stopConditions: string[];
   evidenceIds: string[];
@@ -33,6 +38,10 @@ export interface HypothesisDto {
   code: string;
   statement: string;
   source: string;
+  rationale: string | null;
+  relatedHypothesisIds: string[];
+  priority: number;
+  modelCallId: string | null;
   verificationCriteria: string[];
   toolsPlanned: string[];
   toolsExecuted: string[];
@@ -49,12 +58,53 @@ export interface AdjustmentDto {
   id: string;
   round: number;
   trigger: string;
+  /// rule | model | human
+  source: string;
+  /// approved | rejected | executed | failed
+  status: string;
   reason: string;
   beforePlan: unknown;
   afterPlan: unknown;
+  validationResult: unknown;
+  executionResult: unknown;
   triggerEvidenceIds: string[];
+  modelCallId: string | null;
   modelCall: boolean;
   createdAt: string;
+}
+
+export interface StrategyModelCallDto {
+  id: string;
+  purpose: string;
+  round: number;
+  modelConfigId: string;
+  inputSummary: unknown;
+  rawOutput: string;
+  parsedOutput: unknown;
+  validationResult: unknown;
+  status: string;
+  accepted: boolean;
+  errorMessage: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  latencyMs: number;
+  createdAt: string;
+}
+
+export interface StrategyChallengeDto {
+  summary: string;
+  items: Array<{
+    challenge: string;
+    relatedHypothesisCodes: string[];
+    validSupportingEvidenceIds: string[];
+    validOpposingEvidenceIds: string[];
+    missingEvidence: string[];
+    severity: "high" | "medium" | "low";
+    suggestedAction: string;
+  }>;
+  rejected: Array<{ challenge: string; reason: string }>;
+  highSeverityCount: number;
+  modelCallId: string | null;
 }
 
 export interface StrategyProgressDto {
@@ -85,6 +135,13 @@ export interface StrategyPlanDto {
   maxToolCalls: number;
   timeBudgetMs: number;
   source: string;
+  /// deterministic | model_tools
+  driver: string;
+  modelConfigId: string | null;
+  modelCalls: { strategy: number; hypothesis: number; adjustment: number; challenge: number; total: number };
+  modelBudgets: { strategy: number; hypothesis: number; adjustment: number; challenge: number };
+  modelTokens: { input: number; output: number };
+  modelTimeoutMs: number;
   summary: string | null;
   blockedReason: string | null;
   startedAt: string | null;
@@ -103,6 +160,7 @@ export interface StrategyDecisionDto {
   counterQuestions: string[];
   riskAssessment: RiskAssessment | null;
   modelNarrative: string | null;
+  challengeReview: StrategyChallengeDto | null;
 }
 
 export interface StrategyTraceEventDto {
@@ -120,6 +178,7 @@ export interface StrategyDetailDto {
   tasks: StrategyTaskDto[];
   hypotheses: HypothesisDto[];
   adjustments: AdjustmentDto[];
+  modelCalls: StrategyModelCallDto[];
   decision: StrategyDecisionDto | null;
   trace: StrategyTraceEventDto[];
 }
@@ -134,6 +193,7 @@ async function loadPlan(taskId: string, cityAdcode?: string) {
       tasks: { orderBy: { orderIndex: "asc" } },
       hypotheses: { orderBy: { code: "asc" } },
       adjustments: { orderBy: { createdAt: "asc" } },
+      modelCalls: { orderBy: { createdAt: "asc" } },
     },
   });
   if (!plan) throw Errors.notFound("策略计划");
@@ -150,6 +210,10 @@ function toTaskDto(t: {
   dependencies: unknown;
   priority: number;
   status: string;
+  proposedBy: string;
+  rationale: string | null;
+  modelCallId: string | null;
+  adjustmentId: string | null;
   successCriteria: unknown;
   stopConditions: unknown;
   evidenceIds: unknown;
@@ -171,6 +235,10 @@ function toTaskDto(t: {
     dependencies: (t.dependencies as string[]) ?? [],
     priority: t.priority,
     status: t.status,
+    proposedBy: t.proposedBy,
+    rationale: t.rationale,
+    modelCallId: t.modelCallId,
+    adjustmentId: t.adjustmentId,
     successCriteria: (t.successCriteria as string[]) ?? [],
     stopConditions: (t.stopConditions as string[]) ?? [],
     evidenceIds: (t.evidenceIds as string[] | null) ?? [],
@@ -188,6 +256,10 @@ function toHypothesisDto(h: {
   code: string;
   statement: string;
   source: string;
+  rationale: string | null;
+  relatedHypothesisIds: unknown;
+  priority: number;
+  modelCallId: string | null;
   verificationCriteria: unknown;
   toolsPlanned: unknown;
   toolsExecuted: unknown;
@@ -204,6 +276,10 @@ function toHypothesisDto(h: {
     code: h.code,
     statement: h.statement,
     source: h.source,
+    rationale: h.rationale,
+    relatedHypothesisIds: (h.relatedHypothesisIds as string[] | null) ?? [],
+    priority: h.priority,
+    modelCallId: h.modelCallId,
     verificationCriteria: (h.verificationCriteria as string[]) ?? [],
     toolsPlanned: (h.toolsPlanned as string[]) ?? [],
     toolsExecuted: (h.toolsExecuted as string[] | null) ?? [],
@@ -248,6 +324,77 @@ async function decisionDto(taskId: string): Promise<StrategyDecisionDto | null> 
     counterQuestions: (d.counterQuestions as string[] | null) ?? [],
     riskAssessment: risk,
     modelNarrative: d.modelNarrative,
+    challengeReview: (d.challengeReview as unknown as StrategyChallengeDto | null) ?? null,
+  };
+}
+
+function toAdjustmentDto(a: {
+  id: string;
+  round: number;
+  trigger: string;
+  source: string;
+  status: string;
+  reason: string;
+  beforePlan: unknown;
+  afterPlan: unknown;
+  validationResult: unknown;
+  executionResult: unknown;
+  triggerEvidenceIds: unknown;
+  modelCallId: string | null;
+  modelCall: boolean;
+  createdAt: Date;
+}): AdjustmentDto {
+  return {
+    id: a.id,
+    round: a.round,
+    trigger: a.trigger,
+    source: a.source,
+    status: a.status,
+    reason: a.reason,
+    beforePlan: a.beforePlan,
+    afterPlan: a.afterPlan,
+    validationResult: a.validationResult,
+    executionResult: a.executionResult,
+    triggerEvidenceIds: (a.triggerEvidenceIds as string[] | null) ?? [],
+    modelCallId: a.modelCallId,
+    modelCall: a.modelCall,
+    createdAt: a.createdAt.toISOString(),
+  };
+}
+
+function toModelCallDto(m: {
+  id: string;
+  purpose: string;
+  round: number;
+  modelConfigId: string;
+  inputSummary: unknown;
+  rawOutput: string;
+  parsedOutput: unknown;
+  validationResult: unknown;
+  status: string;
+  accepted: boolean;
+  errorMessage: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  latencyMs: number;
+  createdAt: Date;
+}): StrategyModelCallDto {
+  return {
+    id: m.id,
+    purpose: m.purpose,
+    round: m.round,
+    modelConfigId: m.modelConfigId,
+    inputSummary: m.inputSummary,
+    rawOutput: m.rawOutput.length > 8000 ? `${m.rawOutput.slice(0, 8000)}…` : m.rawOutput,
+    parsedOutput: m.parsedOutput,
+    validationResult: m.validationResult,
+    status: m.status,
+    accepted: m.accepted,
+    errorMessage: m.errorMessage,
+    inputTokens: m.inputTokens,
+    outputTokens: m.outputTokens,
+    latencyMs: m.latencyMs,
+    createdAt: m.createdAt.toISOString(),
   };
 }
 
@@ -304,9 +451,9 @@ function buildTrace(args: {
     events.push({
       at: a.createdAt,
       kind: "adjustment",
-      title: `策略调整（${a.trigger}）`,
-      detail: a.reason,
-      status: "adjusted",
+      title: `策略调整（${a.source === "model" ? "AI 建议" : a.source === "human" ? "人工" : "规则"} / ${a.trigger}）`,
+      detail: a.status === "rejected" ? `${a.reason}（服务端拒绝）` : a.reason,
+      status: a.status,
       evidenceIds: a.triggerEvidenceIds,
     });
   }
@@ -327,17 +474,8 @@ export async function getStrategyDetail(taskId: string, cityAdcode?: string): Pr
   const plan = await loadPlan(taskId, cityAdcode);
   const tasks = plan.tasks.map(toTaskDto);
   const hypotheses = plan.hypotheses.map(toHypothesisDto);
-  const adjustments: AdjustmentDto[] = plan.adjustments.map((a) => ({
-    id: a.id,
-    round: a.round,
-    trigger: a.trigger,
-    reason: a.reason,
-    beforePlan: a.beforePlan,
-    afterPlan: a.afterPlan,
-    triggerEvidenceIds: (a.triggerEvidenceIds as string[] | null) ?? [],
-    modelCall: a.modelCall,
-    createdAt: a.createdAt.toISOString(),
-  }));
+  const adjustments: AdjustmentDto[] = plan.adjustments.map(toAdjustmentDto);
+  const modelCalls: StrategyModelCallDto[] = plan.modelCalls.map(toModelCallDto);
   const decision = await decisionDto(taskId);
   const toolCalls = await prisma.agentToolCall.findMany({
     where: { taskId, tool: { not: "model_risk_review" } },
@@ -363,6 +501,23 @@ export async function getStrategyDetail(taskId: string, cityAdcode?: string): Pr
       maxToolCalls: plan.maxToolCalls,
       timeBudgetMs: plan.timeBudgetMs,
       source: plan.source,
+      driver: plan.driver,
+      modelConfigId: plan.modelConfigId,
+      modelCalls: {
+        strategy: plan.strategyCalls,
+        hypothesis: plan.hypothesisCalls,
+        adjustment: plan.adjustmentCalls,
+        challenge: plan.challengeCalls,
+        total: plan.modelCalls.length,
+      },
+      modelBudgets: {
+        strategy: plan.maxStrategyCalls,
+        hypothesis: plan.maxHypothesisCalls,
+        adjustment: plan.maxAdjustmentCalls,
+        challenge: plan.maxChallengeCalls,
+      },
+      modelTokens: { input: plan.modelInputTokens, output: plan.modelOutputTokens },
+      modelTimeoutMs: plan.modelTimeoutMs,
       summary: plan.summary,
       blockedReason: plan.blockedReason,
       startedAt: plan.startedAt?.toISOString() ?? null,
@@ -373,6 +528,7 @@ export async function getStrategyDetail(taskId: string, cityAdcode?: string): Pr
     tasks,
     hypotheses,
     adjustments,
+    modelCalls,
     decision,
     trace: buildTrace({ plan, tasks, hypotheses, adjustments, toolCalls, decision }),
   };
@@ -396,17 +552,12 @@ export async function getStrategyHypotheses(taskId: string, cityAdcode?: string)
 
 export async function getStrategyAdjustments(taskId: string, cityAdcode?: string): Promise<AdjustmentDto[]> {
   const plan = await loadPlan(taskId, cityAdcode);
-  return plan.adjustments.map((a) => ({
-    id: a.id,
-    round: a.round,
-    trigger: a.trigger,
-    reason: a.reason,
-    beforePlan: a.beforePlan,
-    afterPlan: a.afterPlan,
-    triggerEvidenceIds: (a.triggerEvidenceIds as string[] | null) ?? [],
-    modelCall: a.modelCall,
-    createdAt: a.createdAt.toISOString(),
-  }));
+  return plan.adjustments.map(toAdjustmentDto);
+}
+
+export async function getStrategyModelCalls(taskId: string, cityAdcode?: string): Promise<StrategyModelCallDto[]> {
+  const plan = await loadPlan(taskId, cityAdcode);
+  return plan.modelCalls.map(toModelCallDto);
 }
 
 export async function getStrategyRisk(taskId: string, cityAdcode?: string): Promise<RiskAssessment | null> {

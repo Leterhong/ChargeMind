@@ -31,6 +31,7 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
           tasks: { orderBy: { orderIndex: "asc" } },
           hypotheses: { orderBy: { code: "asc" } },
           adjustments: { orderBy: { createdAt: "asc" } },
+          modelCalls: { orderBy: { createdAt: "asc" } },
         },
       },
     },
@@ -121,7 +122,7 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
     body:
       `执行模式：${
         task.mode === "model"
-          ? "真实模型自主工具调用"
+          ? "真实模型自主工具调用（已接入统一策略计划/假设/证据结构）"
           : task.mode === "strategy"
             ? "AI 策略决策引擎（策略计划 → 假设验证 → 动态调整 → 风险研判 → 证据决策）"
             : task.mode === "fallback"
@@ -161,6 +162,26 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
     });
 
     sections.push({
+      heading: "AI 策略建议与服务端审核（V2.9 Phase 2）",
+      body:
+        `执行驱动：${plan.driver === "model_tools" ? "模型 Tool Calling（统一策略结构）" : "确定性策略 + AI 建议" }；` +
+        `AI 调用：策略 ${plan.strategyCalls}/${plan.maxStrategyCalls}、假设 ${plan.hypothesisCalls}/${plan.maxHypothesisCalls}、` +
+        `调整 ${plan.adjustmentCalls}/${plan.maxAdjustmentCalls}、反向复核 ${plan.challengeCalls}/${plan.maxChallengeCalls}；` +
+        `Token：输入 ${plan.modelInputTokens} / 输出 ${plan.modelOutputTokens}。`,
+      table: {
+        headers: ["用途", "状态", "是否采纳", "校验/拒绝原因", "Token(入/出)"],
+        rows: plan.modelCalls.map((m) => [
+          m.purpose,
+          m.status,
+          m.accepted ? "采纳" : "未采纳",
+          ((m.validationResult as { errors?: string[] } | null)?.errors ?? []).slice(0, 2).join("；") || (m.errorMessage ?? "-"),
+          `${m.inputTokens}/${m.outputTokens}`,
+        ]),
+      },
+      note: "模型输出先经过 Zod 与语义校验；非法工具、非法参数、伪造证据、超预算与跨城市引用均不会执行。原始输出保存在 StrategyModelCall，可在工作台展开查看。",
+    });
+
+    sections.push({
       heading: "调查假设验证记录",
       body: `共 ${plan.hypotheses.length} 条假设。没有足够证据时必须标记 inconclusive，不允许强行判定成立或不成立。`,
       table: {
@@ -180,10 +201,10 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
     if (plan.adjustments.length > 0) {
       sections.push({
         heading: "策略动态调整记录",
-        body: `共 ${plan.adjustments.length} 次调整：证据触发的调查重点变化，不是固定工具列表。`,
+        body: `共 ${plan.adjustments.length} 次调整：规则触发与 AI 建议均记录来源、审核结果和执行结果。`,
         table: {
-          headers: ["轮次", "触发", "原因", "触发证据数"],
-          rows: plan.adjustments.map((a) => [String(a.round), a.trigger, a.reason.slice(0, 180), String(((a.triggerEvidenceIds as string[] | null) ?? []).length)]),
+          headers: ["轮次", "来源", "触发", "状态", "原因", "触发证据数"],
+          rows: plan.adjustments.map((a) => [String(a.round), a.source, a.trigger, a.status, a.reason.slice(0, 160), String(((a.triggerEvidenceIds as string[] | null) ?? []).length)]),
         },
       });
     }
@@ -216,6 +237,34 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
         ]),
       },
       note: "风险研判只使用真实指标；未获取车流/订单/成本时不输出任何收益或回本判断。",
+    });
+  }
+
+  const challenge = task.decision?.challengeReview as
+    | {
+        summary?: string;
+        items?: Array<{ challenge: string; severity: string; suggestedAction: string; relatedHypothesisCodes: string[]; missingEvidence: string[] }>;
+        rejected?: Array<{ challenge: string; reason: string }>;
+        highSeverityCount?: number;
+      }
+    | null;
+  if (challenge && (challenge.items?.length ?? 0) > 0) {
+    sections.push({
+      heading: "AI 反向策略复核",
+      body:
+        `${challenge.summary ?? ""}\n` +
+        `高风险挑战 ${challenge.highSeverityCount ?? 0} 条；被服务端拒绝的挑战 ${challenge.rejected?.length ?? 0} 条（引用伪造或不属于本任务的证据）。`,
+      table: {
+        headers: ["挑战", "严重度", "关联假设", "建议动作", "缺失证据"],
+        rows: (challenge.items ?? []).map((c) => [
+          c.challenge,
+          c.severity,
+          (c.relatedHypothesisCodes ?? []).join("、") || "-",
+          c.suggestedAction,
+          (c.missingEvidence ?? []).join("；") || "-",
+        ]),
+      },
+      note: "反向复核只解释风险，不新增事实；高严重度挑战会触发服务端下调决策类型。",
     });
   }
 

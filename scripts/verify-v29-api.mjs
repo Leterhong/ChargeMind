@@ -72,6 +72,10 @@ if (sample) {
   const adj = await req(`/api/agent/tasks/${id}/strategy/adjustments`);
   ck("GET 调整历史", adj.status === 200 && Array.isArray(adj.json.data), `adjustments=${adj.json.data?.length}`);
   ck("调整记录含调整前后与原因", adj.json.data.every((a) => Boolean(a.reason) && a.beforePlan !== undefined && a.afterPlan !== undefined));
+  ck("调整记录区分来源与审核状态", adj.json.data.every((a) => ["rule", "model", "human"].includes(a.source) && Boolean(a.status)));
+
+  const mc = await req(`/api/agent/tasks/${id}/strategy/model-calls`);
+  ck("GET AI 策略调用审计", mc.status === 200 && Array.isArray(mc.json.data), `modelCalls=${mc.json.data?.length}`);
 
   const risk = await req(`/api/agent/tasks/${id}/strategy/risk`);
   ck("GET 风险研判", risk.status === 200 && risk.json.data && Array.isArray(risk.json.data.candidates), `riskCandidates=${risk.json.data?.candidates?.length ?? 0}`);

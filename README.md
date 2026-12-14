@@ -209,6 +209,8 @@ docs/             # 交付文档（见下）
 
 | 文档 | 内容 |
 |---|---|
+| [docs/v29-phase2-progress.md](docs/v29-phase2-progress.md) | **V2.9 Phase 2 实施进度**（AI 策略建议、假设、动态调整、路径统一、反向复核、预算、审计、测试与未验证项） |
+| [docs/v29-phase2-audit.md](docs/v29-phase2-audit.md) | **V2.9 Phase 2 审计**（模型参与缺口、V2.6 绕过策略、调整来源、预算覆盖） |
 | [docs/v29-phase1-progress.md](docs/v29-phase1-progress.md) | **V2.9 Phase 1 实施进度**（策略引擎、假设验证、动态调整、风险研判、决策类型、API/UI、验收结果） |
 | [docs/v29-phase1-audit.md](docs/v29-phase1-audit.md) | **V2.9 Phase 1 审计**（现有 Agent 链路、固定流水线缺口、改造原则与目标架构） |
 | [docs/v27-phase3-acceptance.md](docs/v27-phase3-acceptance.md) | **V2.7 Phase 3 验收报告**（候选身份/生命周期/匹配/变化/报告、A–D、遗留） |
