@@ -156,6 +156,10 @@ function asStringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v.length > 0) : [];
 }
 
+function isoOrNull(value: Date | null | undefined): string | null {
+  return value ? value.toISOString() : null;
+}
+
 function asNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
@@ -1083,6 +1087,7 @@ export interface ReflectionDto {
   cityAdcode: string;
   scopeKey: string;
   kind: string;
+  engine: string;
   version: number;
   supersedesId: string | null;
   status: string;
@@ -1092,6 +1097,22 @@ export interface ReflectionDto {
   aiModelCallId: string | null;
   validation: unknown;
   evidenceSnapshot: unknown;
+  inputSnapshot: unknown;
+  inputFingerprint: string | null;
+  structuredResult: unknown;
+  rawModelOutput: string | null;
+  modelConfigId: string | null;
+  modelProvider: string | null;
+  modelName: string | null;
+  promptVersion: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  latencyMs: number | null;
+  validationStatus: string | null;
+  validationErrors: unknown;
+  errorMessage: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
   confirmedById: string | null;
   inputHash: string;
   createdAt: string;
@@ -1103,22 +1124,32 @@ export interface ReflectionDto {
     severity: string;
     statement: string;
     evidenceIds: string[];
+    relatedEvidenceIds: string[];
     impact: string;
     suggestion: string;
     source: string;
     status: string;
     modelCallId: string | null;
+    title: string | null;
+    description: string | null;
+    relatedTaskIds: string[];
+    relatedHypothesisCodes: string[];
+    relatedDecisionRevisionIds: string[];
+    factualBasis: string | null;
+    confidence: string | null;
+    limitation: string | null;
     createdAt: string;
   }>;
 }
 
-function toReflectionDto(row: {
+export function toReflectionDto(row: {
   id: string;
   investigationId: string | null;
   taskId: string | null;
   cityAdcode: string;
   scopeKey: string;
   kind: string;
+  engine: string;
   version: number;
   supersedesId: string | null;
   status: string;
@@ -1128,6 +1159,22 @@ function toReflectionDto(row: {
   aiModelCallId: string | null;
   validation: unknown;
   evidenceSnapshot: unknown;
+  inputSnapshot: unknown;
+  inputFingerprint: string | null;
+  structuredResult: unknown;
+  rawModelOutput: string | null;
+  modelConfigId: string | null;
+  modelProvider: string | null;
+  modelName: string | null;
+  promptVersion: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  latencyMs: number | null;
+  validationStatus: string | null;
+  validationErrors: unknown;
+  errorMessage: string | null;
+  startedAt: Date | null;
+  finishedAt: Date | null;
   confirmedById: string | null;
   inputHash: string;
   createdAt: Date;
@@ -1144,6 +1191,14 @@ function toReflectionDto(row: {
     source: string;
     status: string;
     modelCallId: string | null;
+    title: string | null;
+    description: string | null;
+    relatedTaskIds: unknown;
+    relatedHypothesisCodes: unknown;
+    relatedDecisionRevisionIds: unknown;
+    factualBasis: string | null;
+    confidence: string | null;
+    limitation: string | null;
     createdAt: Date;
   }>;
 }): ReflectionDto {
@@ -1154,6 +1209,7 @@ function toReflectionDto(row: {
     cityAdcode: row.cityAdcode,
     scopeKey: row.scopeKey,
     kind: row.kind,
+    engine: row.engine,
     version: row.version,
     supersedesId: row.supersedesId,
     status: row.status,
@@ -1163,6 +1219,22 @@ function toReflectionDto(row: {
     aiModelCallId: row.aiModelCallId,
     validation: row.validation,
     evidenceSnapshot: row.evidenceSnapshot,
+    inputSnapshot: row.inputSnapshot,
+    inputFingerprint: row.inputFingerprint,
+    structuredResult: row.structuredResult,
+    rawModelOutput: row.rawModelOutput,
+    modelConfigId: row.modelConfigId,
+    modelProvider: row.modelProvider,
+    modelName: row.modelName,
+    promptVersion: row.promptVersion,
+    inputTokens: row.inputTokens,
+    outputTokens: row.outputTokens,
+    latencyMs: row.latencyMs,
+    validationStatus: row.validationStatus,
+    validationErrors: row.validationErrors,
+    errorMessage: row.errorMessage,
+    startedAt: isoOrNull(row.startedAt),
+    finishedAt: isoOrNull(row.finishedAt),
     confirmedById: row.confirmedById,
     inputHash: row.inputHash,
     createdAt: row.createdAt.toISOString(),
@@ -1174,11 +1246,20 @@ function toReflectionDto(row: {
       severity: f.severity,
       statement: f.statement,
       evidenceIds: asStringArray(f.evidenceIds),
+      relatedEvidenceIds: asStringArray(f.evidenceIds),
       impact: f.impact,
       suggestion: f.suggestion,
       source: f.source,
       status: f.status,
       modelCallId: f.modelCallId,
+      title: f.title,
+      description: f.description,
+      relatedTaskIds: asStringArray(f.relatedTaskIds),
+      relatedHypothesisCodes: asStringArray(f.relatedHypothesisCodes),
+      relatedDecisionRevisionIds: asStringArray(f.relatedDecisionRevisionIds),
+      factualBasis: f.factualBasis,
+      confidence: f.confidence,
+      limitation: f.limitation,
       createdAt: f.createdAt.toISOString(),
     })),
   };
@@ -1291,7 +1372,7 @@ export async function generateDeterministicReflection(input: ReflectionScopeInpu
   });
 }
 
-export async function getLatestReflection(scope: { taskId?: string; investigationId?: string; cityAdcode: string }) {
+export async function getLatestReflection(scope: { taskId?: string; investigationId?: string; cityAdcode: string; engine?: "deterministic" | "ai" }) {
   let resolved: { scopeKey: string; cityAdcode: string };
   if (scope.taskId) {
     const task = await prisma.agentTask.findUnique({ where: { id: scope.taskId }, select: { cityAdcode: true } });
@@ -1307,19 +1388,19 @@ export async function getLatestReflection(scope: { taskId?: string; investigatio
     throw Errors.invalid("必须提供 taskId 或 investigationId");
   }
   const rows = await prisma.strategyReflection.findMany({
-    where: { scopeKey: resolved.scopeKey },
+    where: { scopeKey: resolved.scopeKey, ...(scope.engine ? { engine: scope.engine } : {}) },
     include: { findings: { orderBy: { code: "asc" } } },
-    orderBy: [{ version: "desc" }],
+    orderBy: [{ version: "desc" }, { createdAt: "desc" }],
     take: 1,
   });
   return rows[0] ? toReflectionDto(rows[0]) : null;
 }
 
-export async function listReflectionVersions(scope: { taskId?: string; investigationId?: string; cityAdcode: string }) {
+export async function listReflectionVersions(scope: { taskId?: string; investigationId?: string; cityAdcode: string; engine?: "deterministic" | "ai" }) {
   const latest = await getLatestReflection(scope);
   const scopeKey = scope.taskId ? `task:${scope.taskId}` : `investigation:${scope.investigationId}`;
   const rows = await prisma.strategyReflection.findMany({
-    where: { scopeKey },
+    where: { scopeKey, ...(scope.engine ? { engine: scope.engine } : {}) },
     select: { id: true, version: true, status: true, kind: true, supersedesId: true, inputHash: true, createdAt: true },
     orderBy: { version: "asc" },
   });

@@ -374,15 +374,16 @@ model AgentTask {
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
 
-  toolCalls           AgentToolCall[]
-  candidates          AgentCandidate[]
-  evidence            AgentEvidence[]
-  decision            AgentDecision?
-  reports             Report[]
-  requirementRevision AgentRequirementRevision?
-  strategyPlan        StrategyPlan?
-  decisionRevisions   DecisionRevision[]
-  reflections         StrategyReflection[]
+  toolCalls               AgentToolCall[]
+  candidates              AgentCandidate[]
+  evidence                AgentEvidence[]
+  decision                AgentDecision?
+  reports                 Report[]
+  requirementRevision     AgentRequirementRevision?
+  strategyPlan            StrategyPlan?
+  decisionRevisions       DecisionRevision[]
+  reflections             StrategyReflection[]
+  counterfactualScenarios CounterfactualScenario[]
 
   @@unique([investigationId, revision])
   @@index([cityAdcode, createdAt])
@@ -891,59 +892,165 @@ model StrategyReflection {
   cityAdcode        String
   /// 服务端生成的复盘范围键：task:{taskId} 或 investigation:{investigationId}
   scopeKey          String
-  /// task_complete | investigation_complete | manual
+  /// task_complete | investigation_complete | manual | ai_reflection
   kind              String
+  /// deterministic | ai（Phase 0 确定性复盘保持 deterministic）
+  engine            String               @default("deterministic")
   /// 服务端生成的复盘版本号，从 1 开始
   version           Int
   supersedesId      String?
   supersedes        StrategyReflection?  @relation("ReflectionVersions", fields: [supersedesId], references: [id], onDelete: SetNull)
   supersededBy      StrategyReflection[] @relation("ReflectionVersions")
-  /// draft | ai_pending | ai_failed | confirmed | superseded（Phase 0 只写 draft）
+  /// draft | pending | running | completed | validation_failed | failed | cancelled | ai_pending | ai_failed | confirmed | superseded
   status            String               @default("draft")
   metrics           Json
   assumptionSummary Json
-  /// Phase 0 保持 NULL，后续 AI 复盘阶段写入
+  /// Phase 0 保持 NULL；Phase 1.0 保存结构化 AI 复盘结果
   aiAnalysis        Json?
   aiModelCallId     String?
   validation        Json
   evidenceSnapshot  Json?
+  /// Phase 1.0：确定性事实快照（模型输入的依据）
+  inputSnapshot     Json?
+  /// Phase 1.0：事实快照稳定指纹（同一事实输入幂等）
+  inputFingerprint  String?
+  /// Phase 1.0：通过校验的结构化输出；校验失败时保留原始输出与错误
+  structuredResult  Json?
+  /// Phase 1.0：模型原始输出（截断，仅审计）
+  rawModelOutput    String?
+  modelConfigId     String?
+  modelProvider     String?
+  modelName         String?
+  promptVersion     String?
+  inputTokens       Int?
+  outputTokens      Int?
+  latencyMs         Int?
+  /// ok | validation_failed | error | cancelled
+  validationStatus  String?
+  validationErrors  Json?
+  errorMessage      String?
+  startedAt         DateTime?
+  finishedAt        DateTime?
   confirmedById     String?
   /// 输入事实稳定哈希；同输入幂等返回同版本
   inputHash         String
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
 
-  findings ReflectionFinding[]
+  findings                ReflectionFinding[]
+  counterfactualScenarios CounterfactualScenario[]
 
   @@unique([scopeKey, kind, version])
   @@unique([scopeKey, kind, inputHash])
   @@index([cityAdcode, createdAt])
   @@index([taskId, createdAt])
+  @@index([taskId, engine, status])
   @@index([investigationId, createdAt])
 }
 
 /// V2.10 Phase 0：确定性复盘发现（仅 rule；AI 发现留待后续阶段）
 model ReflectionFinding {
-  id           String             @id @default(cuid())
-  reflectionId String
-  reflection   StrategyReflection @relation(fields: [reflectionId], references: [id], onDelete: Cascade)
+  id                         String             @id @default(cuid())
+  reflectionId               String
+  reflection                 StrategyReflection @relation(fields: [reflectionId], references: [id], onDelete: Cascade)
   /// assumption | bias | scope_deviation | evidence_conflict | ineffective_task | data_gap
-  kind         String
-  code         String
-  severity     String
-  statement    String
-  evidenceIds  Json
-  impact       String
-  suggestion   String
+  kind                       String
+  code                       String
+  severity                   String
+  statement                  String
+  evidenceIds                Json
+  impact                     String
+  suggestion                 String
+  /// Phase 1.0：AI 结构化发现的标题、事实依据、置信度、局限与关联事实 ID
+  title                      String?
+  description                String?
+  relatedTaskIds             Json?
+  relatedHypothesisCodes     Json?
+  relatedDecisionRevisionIds Json?
+  factualBasis               String?
+  confidence                 String?
+  limitation                 String?
   /// rule | model | human
-  source       String             @default("rule")
+  source                     String             @default("rule")
   /// proposed | confirmed | dismissed
-  status       String             @default("proposed")
-  modelCallId  String?
-  createdAt    DateTime           @default(now())
+  status                     String             @default("proposed")
+  modelCallId                String?
+  createdAt                  DateTime           @default(now())
 
   @@unique([reflectionId, code])
   @@index([reflectionId, kind, severity])
+}
+
+/// V2.10 Phase 1.1：反事实场景（不改写历史任务，只记录替代策略假设）
+model CounterfactualScenario {
+  id                  String             @id @default(cuid())
+  taskId              String
+  task                AgentTask          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  sourceReflectionId  String
+  sourceReflection    StrategyReflection @relation(fields: [sourceReflectionId], references: [id], onDelete: Restrict)
+  cityAdcode          String
+  /// 来源 AI 复盘的 inputSnapshot 标识（即 sourceReflectionId），不是新建快照
+  baselineSnapshotId  String
+  /// 来源 AI 复盘的事实快照稳定指纹
+  baselineFingerprint String
+  /// investigation_order | duplicate_elimination | hypothesis_validation | investigation_scope | tool_selection | evidence_gap | strategy_branch
+  scenarioType        String
+  title               String
+  description         String
+  /// 用户显式假设；引擎不会把历史事实写成假设
+  assumptions         Json
+  /// 用户约束；替代计划必须检查是否违反
+  constraints         Json
+  /// draft | ready | running | completed | validation_failed | failed | cancelled
+  status              String             @default("draft")
+  version             Int                @default(1)
+  /// 场景输入稳定哈希；同一任务重复请求幂等
+  inputHash           String
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  analyses CounterfactualAnalysis[]
+
+  @@unique([taskId, inputHash])
+  @@index([taskId, createdAt])
+  @@index([sourceReflectionId])
+  @@index([cityAdcode, status])
+}
+
+/// V2.10 Phase 1.1：一次反事实分析尝试（失败/成功均保留审计）
+model CounterfactualAnalysis {
+  id                      String                 @id @default(cuid())
+  scenarioId              String
+  scenario                CounterfactualScenario @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+  status                  String                 @default("running")
+  version                 Int
+  inputFingerprint        String
+  baselineSnapshotId      String
+  baselineMetrics         Json
+  alternativePlan         Json
+  deterministicComparison Json
+  comparisonResult        String?
+  structuredResult        Json?
+  rawModelOutput          String?
+  modelConfigId           String?
+  modelProvider           String?
+  modelName               String?
+  promptVersion           String?
+  inputTokens             Int?
+  outputTokens            Int?
+  latencyMs               Int?
+  /// pending | ok | validation_failed | error | cancelled
+  validationStatus        String                 @default("pending")
+  validationErrors        Json?
+  errorMessage            String?
+  startedAt               DateTime?
+  finishedAt              DateTime?
+  createdAt               DateTime               @default(now())
+
+  @@unique([scenarioId, version])
+  @@unique([scenarioId, inputFingerprint])
+  @@index([scenarioId, status, createdAt])
+  @@index([baselineSnapshotId])
 }
 
 /// 全国行政区划（国家标准 adcode 为唯一权威标识；名称不作唯一键）
