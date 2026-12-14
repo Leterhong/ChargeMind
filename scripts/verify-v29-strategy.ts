@@ -92,7 +92,9 @@ async function main() {
   const cleanupTasks: string[] = [];
 
   // 清理上一次验收留下的夹具（只删本脚本创建的 "V2.9 " 调查，不碰用户历史数据）
-  const stale = await prisma.investigation.findMany({ where: { title: { startsWith: "V2.9 " } }, select: { id: true } });
+  const staleAll = await prisma.investigation.findMany({ where: { title: { startsWith: "V2.9 " } }, select: { id: true, title: true } });
+  // 保留 Phase 2.1 真实模型验收证据，只清理本脚本的常规夹具。
+  const stale = staleAll.filter((x) => !x.title.includes("P2.1"));
   if (stale.length > 0) {
     const staleIds = stale.map((s) => s.id);
     const staleTasks = await prisma.agentTask.findMany({ where: { investigationId: { in: staleIds } }, select: { id: true } });

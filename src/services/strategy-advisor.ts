@@ -180,10 +180,14 @@ const SYSTEM_HYPOTHESIS = `你是 ChargeMind 的调查假设评审顾问。基�
 const SYSTEM_ADJUSTMENT = `你是 ChargeMind 的调查策略调整顾问。基于当前策略、假设状态与最新真实证据，判断是否需要调整调查。
 你可以建议：继续、优先验证某假设、插入新调查任务、调整优先级、跳过任务、要求补充数据、终止调查。
 禁止编造证据 ID、工具或数字；不得超出原始需求范围；不得重复创建已存在/已完成任务；不得造成循环调查。
+如果模型新提出的假设还没有对应的验证任务，且现有任务无法覆盖该假设，必须建议 insert_task，并使用允许的工具为该假设安排至少一个可执行验证任务；不得只用 reprioritize/prioritize_hypothesis 代替。
+insert_task 的 requiredTools 最多 3 个，且只能从给定工具清单选择。
 服务端会审核你的建议，非法建议会被拒绝。只输出一个 JSON 对象。`;
 
 const SYSTEM_CHALLENGE = `你是 ChargeMind 的反方策略评审。你的职责是质疑当前结论，而不是附和。
-只能引用给定证据 ID 与假设编号；不得编造事实、数字或证据。只输出一个 JSON 对象。`;
+只能引用给定证据 ID 与假设编号；不得编造事实、数字或证据。
+最多输出 5 条挑战，每条 challenge/missingEvidence/suggestedAction 各不超过 80 字，避免长篇展开。
+只输出一个 JSON 对象，不要 Markdown 代码围栏，不要额外说明。`;
 
 async function loadPlan(planId: string): Promise<AdvisorPlanState> {
   const p = await prisma.strategyPlan.findUnique({ where: { id: planId } });
@@ -423,12 +427,33 @@ export async function adviseStrategy(runtime: AdvisorRuntime): Promise<{
   });
   if (newHypotheses.length > 4) errors.push("新增假设超过 4 条");
 
-  const existingTaskKeys = new Set(tasks.map((t) => `${normalize(t.title)}|${(t.requiredTools as string[]).join(",")}`));
+  const existingTaskKeys = new Set(tasks.map((t) => `${normalize(t.title)}|${((t.requiredTools as string[] | null) ?? []).join(",")}`));
+  const existingTaskList = tasks.map((t) => ({
+    strategyId: t.strategyId,
+    title: normalize(t.title),
+    tools: (t.requiredTools as string[] | null) ?? [],
+    dependencies: (t.dependencies as string[] | null) ?? [],
+  }));
   const newTasks: typeof proposal.tasks = [];
   for (const t of proposal.tasks) {
     const key = `${normalize(t.title)}|${t.requiredTools.join(",")}`;
     if (existingTaskKeys.has(key)) {
       warnings.push(`重复任务已忽略：${t.title}`);
+      continue;
+    }
+    if (existingTaskList.some((x) => x.title === normalize(t.title))) {
+      warnings.push(`同标题任务已存在，忽略重复建议：${t.title}`);
+      continue;
+    }
+    // 初始策略中，若新任务的工具完全被某个既有任务覆盖，且依赖有交集，视为重复调查覆盖，避免耗尽工具预算。
+    const newToolSet = new Set<string>(t.requiredTools);
+    const redundant = existingTaskList.some((x) =>
+      x.tools.length > 0 &&
+      x.tools.every((tool) => newToolSet.has(tool)) &&
+      (t.dependencies.includes(x.strategyId) || t.dependencies.some((d) => x.dependencies.includes(d))),
+    );
+    if (redundant) {
+      warnings.push(`工具覆盖重复，忽略重复任务：${t.title}`);
       continue;
     }
     for (const dep of t.dependencies) {
@@ -606,12 +631,17 @@ export async function adviseAdjustment(runtime: AdvisorRuntime): Promise<{
   const { plan } = runtime;
   const { tasks, hypotheses, adjustments } = await planState(plan.id);
   const pending = tasks.filter((t) => ["pending", "running"].includes(t.status));
+  const coveredHypotheses = new Set(tasks.map((t) => t.hypothesisCode).filter((x): x is string => Boolean(x)));
+  const modelHypothesesWithoutTask = hypotheses
+    .filter((h) => h.source === "model" && !coveredHypotheses.has(h.code))
+    .map((h) => ({ code: h.code, statement: h.statement, status: h.status, verificationCriteria: h.verificationCriteria }));
   const payload = {
     city: runtime.cityName,
     goal: (await prisma.strategyPlan.findUnique({ where: { id: plan.id }, select: { goal: true } }))?.goal,
     currentPlan: tasks.map((t) => ({ strategyId: t.strategyId, title: t.title, status: t.status, priority: t.priority, tools: t.requiredTools, dependencies: t.dependencies, proposedBy: t.proposedBy })),
     completedTasks: tasks.filter((t) => t.status === "completed").map((t) => ({ strategyId: t.strategyId, title: t.title, summary: t.summary })),
     hypotheses: hypotheses.map((h) => ({ code: h.code, statement: h.statement, status: h.status, conclusion: h.conclusion, unresolved: h.unresolved })),
+    modelHypothesesWithoutTask,
     latestEvidence: runtime.latestEvidence.slice(-10),
     failedTools: runtime.failedTools.slice(-6),
     dataStatus: runtime.quality ? { level: runtime.quality.level, sufficient: runtime.quality.sufficient, facilityCount: runtime.quality.facilityCount, demandPoiCount: runtime.quality.demandPoiCount } : null,
@@ -697,6 +727,7 @@ export async function adviseAdjustment(runtime: AdvisorRuntime): Promise<{
         round: plan.round,
         trigger: "model_suggestion",
         source: "model",
+        eventType: "strategy_change",
         reason: p.reason,
         beforePlan: taskSnapshot(tasks) as unknown as object,
         afterPlan: taskSnapshot(tasks) as unknown as object,
@@ -734,6 +765,7 @@ export async function adviseAdjustment(runtime: AdvisorRuntime): Promise<{
         round: plan.round,
         trigger: "model_suggestion",
         source: "model",
+        eventType: "strategy_change",
         reason: p.reason,
         beforePlan: taskSnapshot(tasks) as unknown as object,
         afterPlan: [...taskSnapshot(tasks), { strategyId, title: t.title, status: "pending", priority: t.priority, proposedBy: "model" }] as unknown as object,
@@ -780,6 +812,7 @@ export async function adviseAdjustment(runtime: AdvisorRuntime): Promise<{
       round: plan.round,
       trigger: "model_suggestion",
       source: "model",
+      eventType: "strategy_change",
       reason: p.reason,
       beforePlan: taskSnapshot(tasks) as unknown as object,
       afterPlan: taskSnapshot(tasks).map((x) =>
@@ -842,7 +875,7 @@ export async function challengeDecision(runtime: AdvisorRuntime): Promise<{
     },
   };
 
-  const res = await callAdvisor({ runtime, purpose: "challenge", system: SYSTEM_CHALLENGE, payload, round: plan.round, maxTokens: 1400 });
+  const res = await callAdvisor({ runtime, purpose: "challenge", system: SYSTEM_CHALLENGE, payload, round: plan.round, maxTokens: 2600 });
   if (!res.ok) {
     await markCall(res.callId, { accepted: false, validationResult: { ok: false, errors: [res.error ?? "模型不可用"], warnings: [] } });
     return { status: "rejected", reason: res.error ?? "模型不可用" };

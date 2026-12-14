@@ -471,6 +471,7 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
               round,
               trigger: "model_tool_call",
               source: "model",
+              eventType: "tool_invocation",
               reason: `模型建议执行 ${registryName}：${JSON.stringify(args).slice(0, 300)}`,
               beforePlan: priorTasks as unknown as object,
               afterPlan: [...priorTasks, { strategyId, title: `模型选择：${call.name}`, status: "pending", priority: 50, proposedBy: "model" }] as unknown as object,
@@ -497,6 +498,10 @@ export async function runModelDrivenTask(taskId: string, deps: { chat?: typeof c
               sources: [] as unknown as object,
               durationMs: 0,
             },
+          });
+          await prisma.strategyAdjustment.update({
+            where: { id: strategyAdjustmentRow.id },
+            data: { toolCallId: callRow.id },
           });
           toolCalls += 1;
           const t0 = Date.now();

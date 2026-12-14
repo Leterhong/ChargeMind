@@ -60,6 +60,8 @@ export interface AdjustmentDto {
   trigger: string;
   /// rule | model | human
   source: string;
+  /// strategy_change | tool_invocation
+  eventType: string;
   /// approved | rejected | executed | failed
   status: string;
   reason: string;
@@ -69,6 +71,7 @@ export interface AdjustmentDto {
   executionResult: unknown;
   triggerEvidenceIds: string[];
   modelCallId: string | null;
+  toolCallId: string | null;
   modelCall: boolean;
   createdAt: string;
 }
@@ -333,6 +336,7 @@ function toAdjustmentDto(a: {
   round: number;
   trigger: string;
   source: string;
+  eventType: string;
   status: string;
   reason: string;
   beforePlan: unknown;
@@ -341,6 +345,7 @@ function toAdjustmentDto(a: {
   executionResult: unknown;
   triggerEvidenceIds: unknown;
   modelCallId: string | null;
+  toolCallId: string | null;
   modelCall: boolean;
   createdAt: Date;
 }): AdjustmentDto {
@@ -349,6 +354,7 @@ function toAdjustmentDto(a: {
     round: a.round,
     trigger: a.trigger,
     source: a.source,
+    eventType: a.eventType,
     status: a.status,
     reason: a.reason,
     beforePlan: a.beforePlan,
@@ -357,6 +363,7 @@ function toAdjustmentDto(a: {
     executionResult: a.executionResult,
     triggerEvidenceIds: (a.triggerEvidenceIds as string[] | null) ?? [],
     modelCallId: a.modelCallId,
+    toolCallId: a.toolCallId,
     modelCall: a.modelCall,
     createdAt: a.createdAt.toISOString(),
   };
@@ -451,7 +458,7 @@ function buildTrace(args: {
     events.push({
       at: a.createdAt,
       kind: "adjustment",
-      title: `策略调整（${a.source === "model" ? "AI 建议" : a.source === "human" ? "人工" : "规则"} / ${a.trigger}）`,
+      title: `${a.eventType === "tool_invocation" ? "工具调用建议" : "策略调整"}（${a.source === "model" ? "AI 建议" : a.source === "human" ? "人工" : "规则"} / ${a.trigger}）`,
       detail: a.status === "rejected" ? `${a.reason}（服务端拒绝）` : a.reason,
       status: a.status,
       evidenceIds: a.triggerEvidenceIds,

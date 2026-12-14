@@ -4,6 +4,7 @@ import { Errors } from "@/lib/errors";
 import { safeHttpsPost } from "@/lib/ssrf-guard";
 import { logger } from "@/lib/logger";
 import type { ModelToolDef } from "@/lib/ai-agent/model-tools";
+import { modelBadResponse, modelHttpError, normalizeModelError } from "@/lib/ai-agent/model-errors";
 
 export type LlmRole = "system" | "user" | "assistant" | "tool";
 
@@ -81,15 +82,17 @@ export async function chatWithTools(configId: string, messages: LlmMessage[], to
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
     body: JSON.stringify(body),
     timeoutMs: opts.timeoutMs ?? cfg.timeoutMs,
+  }).catch((e: unknown) => {
+    throw normalizeModelError(e);
   });
   if (res.status < 200 || res.status >= 300) {
-    throw Errors.upstream("模型服务", { httpStatus: res.status });
+    throw modelHttpError(res.status);
   }
   let parsed: RawBody;
   try {
     parsed = JSON.parse(res.bodyText) as RawBody;
   } catch {
-    throw Errors.upstream("模型服务", { reason: "响应非合法 JSON" });
+    throw modelBadResponse("响应非合法 JSON");
   }
   const choice = parsed.choices?.[0];
   const toolCalls: LlmToolCall[] = (choice?.message?.tool_calls ?? [])
@@ -133,6 +136,8 @@ export async function probeChat(
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
     body: JSON.stringify({ model: cfg.modelId, ...payload }),
     timeoutMs: timeoutMs ?? Math.min(cfg.timeoutMs, 45000),
+  }).catch((e: unknown) => {
+    throw normalizeModelError(e);
   });
   return { ...res, latencyMs: Date.now() - started };
 }

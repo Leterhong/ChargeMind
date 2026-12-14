@@ -117,7 +117,7 @@ async function main() {
     ck("A 任务成功结束", rows?.status === "succeeded", rows?.error ?? "");
     ck("B 创建统一策略计划", plan?.driver === "model_tools" && plan?.source === "model");
     ck("C 工具调用映射为策略任务", (plan?.tasks.length ?? 0) >= 5 && plan!.tasks.every((t) => t.proposedBy === "model" || ["S9", "S10"].includes(t.strategyId)), `任务 ${plan?.tasks.length ?? 0} 个`);
-    ck("D 每次模型工具选择有调整记录", (plan?.adjustments.length ?? 0) >= 5 && plan!.adjustments.every((a) => a.source === "model"), `调整 ${plan?.adjustments.length ?? 0} 条`);
+    ck("D 每次模型工具选择有工具调用记录", (plan?.adjustments.length ?? 0) >= 5 && plan!.adjustments.every((a) => a.source === "model" && a.eventType === "tool_invocation" && Boolean(a.toolCallId)), `记录 ${plan?.adjustments.length ?? 0} 条`);
     ck("E 工具调用全部落库", (rows?.toolCalls.length ?? 0) === 5, `${rows?.toolCalls.length ?? 0} 次`);
     ck("F 真实证据已生成", (rows?.evidence.length ?? 0) >= 5, `${rows?.evidence.length ?? 0} 条`);
     const evaluated = plan?.hypotheses.filter((h) => h.status !== "pending") ?? [];
@@ -126,7 +126,8 @@ async function main() {
     ck("I 风险研判已生成", Boolean(rows?.decision?.riskAssessment));
     ck("J 报告已生成", Boolean(rows?.reportId));
     const adjustmentStatuses = new Set(plan?.adjustments.map((a) => a.status));
-    ck("K 调整有执行结果", adjustmentStatuses.has("executed") || adjustmentStatuses.has("failed"), [...adjustmentStatuses].join(","));
+    ck("K 工具调用有执行结果", adjustmentStatuses.has("executed") || adjustmentStatuses.has("failed"), [...adjustmentStatuses].join(","));
+    ck("L 普通工具执行不伪装为策略调整", plan!.adjustments.every((a) => a.eventType !== "strategy_change"), `strategy_change=${plan?.adjustments.filter((a) => a.eventType === "strategy_change").length ?? 0}`);
   } finally {
     await prisma.agentTask.delete({ where: { id: task.id } }).catch(() => undefined);
   }

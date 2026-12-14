@@ -131,8 +131,17 @@ export async function runAgentTask(taskId: string): Promise<void> {
     return;
   }
 
-  // V2.6：有模型配置且通过能力探测 → 真实模型自主工具调用；否则显式降级。
-  if (task.modelConfigId) {
+  // 已进入 V2.9 策略引擎的任务，重试必须沿用同一策略计划与证据检查点；
+  // 不能因为模型具备 Tool Calling 就改走 model_tools 并删除旧计划。
+  const existingStrategyPlan = await prisma.strategyPlan.findUnique({ where: { taskId }, select: { driver: true } });
+  if (task.mode === "strategy" || existingStrategyPlan?.driver === "deterministic") {
+    await runStrategyTask(taskId);
+    return;
+  }
+
+  // V2.6 原生工具路径只保留给未关联 Investigation 的旧任务/协议任务。
+  // V2.9 调查任务必须走策略引擎，否则会绕过策略、假设、动态调整与反向质疑。
+  if (task.modelConfigId && !task.investigationId) {
     const cfg = await prisma.modelConfig.findUnique({ where: { id: task.modelConfigId } });
     if (!cfg) {
       await prisma.agentTask.update({ where: { id: taskId }, data: { mode: "fallback", modelError: "模型配置不存在，已降级为确定性分析" } });
@@ -160,8 +169,8 @@ export async function runAgentTask(taskId: string): Promise<void> {
       }
     }
   }
-  // V2.9 Phase 1：无可用模型时进入 AI 策略决策引擎（策略→假设→动态调整→风险→证据决策）。
-  // 策略引擎复用同一套真实工具、证据表与报告链路；不访问数据库之外的任何通道。
+  // V2.9：调查任务统一进入 AI 策略决策引擎（策略→假设→动态调整→风险→证据决策）。
+  // 有模型配置时由策略引擎调用模型顾问；无可用模型时确定性降级。
   await runStrategyTask(taskId);
 }
 
@@ -187,15 +196,18 @@ export async function retryAgentTask(taskId: string): Promise<{ status: string }
   const task = await prisma.agentTask.findUnique({ where: { id: taskId }, select: { status: true } });
   if (!task) throw Errors.notFound("智能体任务");
   if (!["failed", "cancelled"].includes(task.status)) throw Errors.invalid(`任务状态 ${task.status} 不可重试`);
+  // 策略引擎重试优先保留已物化候选；模型路径（driver=model_tools）仍按旧逻辑重建。
+  const plan = await prisma.strategyPlan.findUnique({ where: { taskId }, select: { driver: true } });
+  const preserveCandidates = plan?.driver === "deterministic";
   await prisma.$transaction([
-    prisma.agentCandidate.deleteMany({ where: { taskId } }),
+    ...(preserveCandidates ? [] : [prisma.agentCandidate.deleteMany({ where: { taskId } })]),
     prisma.agentDecision.deleteMany({ where: { taskId } }),
     prisma.agentTask.update({
       where: { id: taskId },
       data: { status: "queued", progress: 0, error: null, summary: null, finishedAt: null, reportId: null, plan: buildPlan() as unknown as object },
     }),
   ]);
-  await clearCandidateLifecycleForTask(taskId).catch(() => undefined);
+  if (!preserveCandidates) await clearCandidateLifecycleForTask(taskId).catch(() => undefined);
   setTimeout(() => {
     void runAgentTask(taskId).catch((e: unknown) => logger.error("agent_task_retry_crash", { taskId, err: e }));
   }, 30);

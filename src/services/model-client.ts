@@ -3,6 +3,7 @@ import { decryptSecret } from "@/lib/crypto";
 import { Errors } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { safeHttpsPost } from "@/lib/ssrf-guard";
+import { modelBadResponse, modelHttpError, normalizeModelError } from "@/lib/ai-agent/model-errors";
 
 /**
  * 用户自配置模型调用层。
@@ -45,21 +46,23 @@ export async function chatWithUserModel(configId: string, messages: ChatMessage[
     },
     body: JSON.stringify({ model: cfg.modelId, messages, temperature: 0.3, max_tokens: cfg.maxTokens }),
     timeoutMs: cfg.timeoutMs,
+  }).catch((e: unknown) => {
+    throw normalizeModelError(e);
   });
 
   if (status < 200 || status >= 300) {
-    // 不回显上游响应体（可能包含密钥回显或内部信息）
-    throw Errors.upstream("模型服务", { httpStatus: status });
+    // 不回显上游响应体（可能包含密钥回显或内部信息）；只给出可判定状态。
+    throw modelHttpError(status);
   }
 
   let body: { choices?: Array<{ message?: { content?: string } }> };
   try {
     body = JSON.parse(bodyText) as typeof body;
   } catch {
-    throw Errors.upstream("模型服务", { reason: "响应非合法 JSON" });
+    throw modelBadResponse("响应非合法 JSON");
   }
   const content = body.choices?.[0]?.message?.content;
-  if (!content) throw Errors.upstream("模型服务", { reason: "响应缺少内容" });
+  if (!content) throw modelBadResponse("响应缺少内容");
   return content;
 }
 
@@ -107,27 +110,29 @@ export async function probeToolCalling(configId: string): Promise<{ supported: b
       max_tokens: 64,
     }),
     timeoutMs: Math.min(cfg.timeoutMs, 30000),
+  }).catch((e: unknown) => {
+    throw normalizeModelError(e);
   });
   const latencyMs = Date.now() - started;
 
+  // 认证/权限/限流/网络错误必须明确暴露；不能误记为“不支持工具调用”。
+  if (status < 200 || status >= 300) throw modelHttpError(status);
+
   let supported = false;
   let note = "";
-  if (status >= 200 && status < 300) {
-    try {
-      const body = JSON.parse(bodyText) as {
-        choices?: Array<{ message?: { tool_calls?: Array<{ function?: { name?: string } }> } }>;
-      };
-      const calls = body.choices?.[0]?.message?.tool_calls;
-      supported = Array.isArray(calls) && calls.length > 0;
-      note = supported
-        ? `上游返回 tool_calls（${calls?.map((c) => c.function?.name).join(",")}），可用于原生工具调用`
-        : "上游 200 但未返回 tool_calls：不支持原生 Function Calling，Agent 将使用服务端确定性规划";
-    } catch {
-      note = "响应非合法 JSON，无法确认工具调用能力";
-    }
-  } else {
-    note = `上游 HTTP ${status}：未确认支持工具调用（不冒充支持）`;
+  let body: {
+    choices?: Array<{ message?: { tool_calls?: Array<{ function?: { name?: string } }> } }>;
+  };
+  try {
+    body = JSON.parse(bodyText) as typeof body;
+  } catch {
+    throw modelBadResponse("工具调用探测响应非合法 JSON");
   }
+  const calls = body.choices?.[0]?.message?.tool_calls;
+  supported = Array.isArray(calls) && calls.length > 0;
+  note = supported
+    ? `上游返回 tool_calls（${calls?.map((c) => c.function?.name).join(",")}），可用于原生工具调用`
+    : "上游 200 但未返回 tool_calls：不支持原生 Function Calling，Agent 将使用服务端确定性规划";
 
   await prisma.modelConfig.update({
     where: { id: configId },

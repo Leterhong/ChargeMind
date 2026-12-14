@@ -72,7 +72,8 @@ if (sample) {
   const adj = await req(`/api/agent/tasks/${id}/strategy/adjustments`);
   ck("GET 调整历史", adj.status === 200 && Array.isArray(adj.json.data), `adjustments=${adj.json.data?.length}`);
   ck("调整记录含调整前后与原因", adj.json.data.every((a) => Boolean(a.reason) && a.beforePlan !== undefined && a.afterPlan !== undefined));
-  ck("调整记录区分来源与审核状态", adj.json.data.every((a) => ["rule", "model", "human"].includes(a.source) && Boolean(a.status)));
+  ck("调整记录区分来源、事件类型与审核状态", adj.json.data.every((a) => ["rule", "model", "human"].includes(a.source) && ["strategy_change", "tool_invocation"].includes(a.eventType) && Boolean(a.status)));
+  ck("工具调用记录可回溯到 AgentToolCall", adj.json.data.filter((a) => a.eventType === "tool_invocation").every((a) => Boolean(a.toolCallId)));
 
   const mc = await req(`/api/agent/tasks/${id}/strategy/model-calls`);
   ck("GET AI 策略调用审计", mc.status === 200 && Array.isArray(mc.json.data), `modelCalls=${mc.json.data?.length}`);

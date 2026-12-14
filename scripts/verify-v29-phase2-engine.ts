@@ -222,6 +222,7 @@ async function main() {
     ck("F 反向复核进入决策", (plan?.challengeCalls ?? 0) === 1 && Boolean(row?.decision?.challengeReview), `challengeCalls=${plan?.challengeCalls}`);
     ck("G 模型调用全部有审计", (plan?.modelCalls.length ?? 0) === 5 && plan!.modelCalls.filter((m) => m.accepted).length >= 4, `${plan?.modelCalls.length ?? 0} 条`);
     ck("H 决策仍由服务端给出", ["recommended", "conditional", "further_investigation", "not_recommended", "insufficient_data"].includes(row?.decision?.decisionType ?? ""));
+    ck("I AI 调整记录标记为策略改变", (plan?.adjustments.length ?? 0) > 0 && plan!.adjustments.every((a) => a.eventType === "strategy_change"), `${plan?.adjustments.length ?? 0} 条`);
   } finally {
     await prisma.agentTask.delete({ where: { id: task.id } }).catch(() => undefined);
   }

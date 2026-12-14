@@ -147,6 +147,9 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
 
   const { plan, progress, tasks, hypotheses, adjustments, modelCalls, decision } = detail;
   const risk = decision?.riskAssessment ?? null;
+  const strategyChanges = adjustments.filter((a) => a.eventType !== "tool_invocation");
+  const toolInvocations = adjustments.filter((a) => a.eventType === "tool_invocation");
+  const toolInvocationRounds = [...new Set(toolInvocations.map((a) => a.round))].sort((a, b) => a - b);
 
   return (
     <Card>
@@ -284,11 +287,11 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
               {plan.blockedReason && (
                 <div className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-amber-800">终止原因：{plan.blockedReason}</div>
               )}
-              {adjustments.length > 0 && (
+              {strategyChanges.length > 0 && (
                 <div>
-                  <div className="font-medium text-ink">策略调整（{adjustments.length}）</div>
+                  <div className="font-medium text-ink">策略调整（{strategyChanges.length}）</div>
                   <ul className="mt-0.5 space-y-1">
-                    {adjustments.map((a) => (
+                    {strategyChanges.map((a) => (
                       <li key={a.id} className="rounded border border-border-soft px-2 py-1">
                         <div className="flex flex-wrap items-center gap-1">
                           <span className="font-mono text-[10px] text-primary">{a.trigger}</span>
@@ -310,7 +313,7 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
           <div className="space-y-3 text-xs">
             <div className="rounded-md border border-primary/20 bg-primary-soft/30 px-2.5 py-2 text-[11px] text-ink-muted">
               模型只提出建议；工具、参数、预算、证据归属、假设状态与最终决策类型均由服务端校验。
-              {plan.driver === "model_tools" ? " 本任务由模型 Tool Calling 驱动，每次工具选择都记录为策略任务与调整。" : " 本任务由确定性策略驱动，AI 建议仅在被采纳时进入计划。"}
+              {plan.driver === "model_tools" ? " 本任务由模型 Tool Calling 驱动；工具选择记录为“工具调用建议”，只有真正改变计划时才计为“策略调整”。" : " 本任务由确定性策略驱动，AI 建议仅在被采纳时进入计划。"}
             </div>
 
             <div>
@@ -346,12 +349,12 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
             </div>
 
             <div>
-              <div className="mb-1 font-medium text-ink">策略调整记录（{adjustments.length}）</div>
-              {adjustments.length === 0 ? (
-                <div className="text-[11px] text-ink-muted">暂无调整；规则与 AI 都未改变当前计划。</div>
+              <div className="mb-1 font-medium text-ink">策略调整记录（{strategyChanges.length}）</div>
+              {strategyChanges.length === 0 ? (
+                <div className="text-[11px] text-ink-muted">暂无策略调整；规则与 AI 都未改变当前计划。</div>
               ) : (
                 <ul className="space-y-1.5">
-                  {adjustments.map((a) => {
+                  {strategyChanges.map((a) => {
                     const v = a.validationResult as { errors?: string[]; decision?: string } | null;
                     return (
                       <li key={a.id} className="rounded-md border border-border-soft px-2 py-1.5">
@@ -380,6 +383,52 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
                     );
                   })}
                 </ul>
+              )}
+            </div>
+
+            <div>
+              <div className="mb-1 flex flex-wrap items-center gap-1.5 font-medium text-ink">
+                工具调用建议（{toolInvocations.length}）
+                <span className="text-[10px] font-normal text-ink-muted">按调查轮次折叠；不等同于策略改变</span>
+              </div>
+              {toolInvocations.length === 0 ? (
+                <div className="text-[11px] text-ink-muted">没有模型工具调用建议；规则任务不在此列。</div>
+              ) : (
+                <div className="space-y-1">
+                  {toolInvocationRounds.map((round) => {
+                    const rows = toolInvocations.filter((a) => a.round === round);
+                    return (
+                      <details key={round} className="rounded-md border border-border-soft px-2 py-1.5">
+                        <summary className="cursor-pointer text-[11px] text-ink">
+                          第 {round} 轮 · {rows.length} 次工具调用建议
+                          <span className="ml-1 text-[10px] text-ink-muted">（批准 {rows.filter((a) => a.status !== "rejected").length} / 拒绝 {rows.filter((a) => a.status === "rejected").length}）</span>
+                        </summary>
+                        <ul className="mt-1 space-y-1">
+                          {rows.map((a) => {
+                            const v = a.validationResult as { errors?: string[]; tool?: string } | null;
+                            return (
+                              <li key={a.id} className="rounded bg-surface-muted/60 px-2 py-1">
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <Badge tone={a.status === "rejected" ? "red" : "blue"}>{a.status === "rejected" ? "服务端拒绝" : "已批准工具建议"}</Badge>
+                                  <span className="font-mono text-[10px] text-primary">{a.trigger}</span>
+                                  {a.toolCallId && <span className="text-[10px] text-ink-muted">工具记录 {a.toolCallId.slice(0, 8)}…</span>}
+                                </div>
+                                <div className="mt-0.5 text-[11px] text-ink">{a.reason}</div>
+                                {v?.errors && v.errors.length > 0 && <div className="mt-0.5 text-[10px] text-danger">{v.errors.slice(0, 2).join("；")}</div>}
+                                <details className="mt-0.5">
+                                  <summary className="cursor-pointer text-[10px] text-ink-muted">查看参数校验与执行结果</summary>
+                                  <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-surface p-1.5 text-[10px] text-ink-muted">
+{JSON.stringify({ validation: a.validationResult, execution: a.executionResult }, null, 2)}
+                                  </pre>
+                                </details>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </details>
+                    );
+                  })}
+                </div>
               )}
             </div>
           </div>

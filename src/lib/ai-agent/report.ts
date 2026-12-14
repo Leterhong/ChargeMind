@@ -198,13 +198,32 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
       note: "假设结论只来自真实工具证据；未解决事项如实保留。",
     });
 
-    if (plan.adjustments.length > 0) {
+    const strategyChanges = plan.adjustments.filter((a) => a.eventType !== "tool_invocation");
+    const toolInvocations = plan.adjustments.filter((a) => a.eventType === "tool_invocation");
+    if (strategyChanges.length > 0) {
       sections.push({
         heading: "策略动态调整记录",
-        body: `共 ${plan.adjustments.length} 次调整：规则触发与 AI 建议均记录来源、审核结果和执行结果。`,
+        body: `共 ${strategyChanges.length} 次真正改变计划的调整：规则触发与 AI 建议均记录来源、审核结果和执行结果。普通工具执行不计入本表。`,
         table: {
           headers: ["轮次", "来源", "触发", "状态", "原因", "触发证据数"],
-          rows: plan.adjustments.map((a) => [String(a.round), a.source, a.trigger, a.status, a.reason.slice(0, 160), String(((a.triggerEvidenceIds as string[] | null) ?? []).length)]),
+          rows: strategyChanges.map((a) => [String(a.round), a.source, a.trigger, a.status, a.reason.slice(0, 160), String(((a.triggerEvidenceIds as string[] | null) ?? []).length)]),
+        },
+      });
+    }
+    if (toolInvocations.length > 0) {
+      sections.push({
+        heading: "AI 工具调用建议记录",
+        body: `共 ${toolInvocations.length} 次模型工具选择，属于执行建议而非策略改变；全部保留原始参数校验、工具记录与执行结果，供逐轮复核。`,
+        table: {
+          headers: ["轮次", "触发", "状态", "工具记录", "原因", "执行结果"],
+          rows: toolInvocations.map((a) => [
+            String(a.round),
+            a.trigger,
+            a.status,
+            a.toolCallId ?? "-",
+            a.reason.slice(0, 120),
+            JSON.stringify(a.executionResult ?? {}, null, 0).slice(0, 160),
+          ]),
         },
       });
     }

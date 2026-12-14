@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { probeChat } from "@/lib/ai-agent/llm";
 import { MODEL_TOOLS } from "@/lib/ai-agent/model-tools";
+import { modelHttpError } from "@/lib/ai-agent/model-errors";
 
 export type CapabilityStatus = "ok" | "unsupported" | "failed" | "unknown";
 
@@ -82,7 +83,7 @@ export async function probeModelCapabilities(configId: string): Promise<ModelCap
     if (parsed && parsed.content.trim().length > 0) {
       result.chat = { status: "ok", latencyMs: r.latencyMs, note: `回复 ${parsed.content.slice(0, 40)}`, checkedAt };
     } else {
-      result.chat = { status: "failed", latencyMs: r.latencyMs, note: `HTTP ${r.status} 或响应无内容`, checkedAt };
+      result.chat = { status: "failed", latencyMs: r.latencyMs, note: `HTTP ${r.status}：${modelHttpError(r.status).message}`, checkedAt };
     }
   } catch (e) {
     result.chat = { status: "failed", note: e instanceof Error ? e.message.slice(0, 120) : "请求失败", checkedAt };
@@ -194,7 +195,7 @@ export async function probeModelCapabilities(configId: string): Promise<ModelCap
       capabilities: result as unknown as object,
       lastProbeAt: new Date(),
       toolCallingCheckedAt: new Date(),
-      toolCallingSupported: result.toolsUsable ? "supported" : result.tools.status === "ok" ? "unknown" : "unsupported",
+      toolCallingSupported: result.toolsUsable ? "supported" : result.tools.status === "unsupported" ? "unsupported" : "unknown",
     },
   });
   return result;

@@ -713,6 +713,8 @@ model StrategyAdjustment {
   trigger            String
   /// model | rule | human（V2.9 Phase 2）
   source             String       @default("rule")
+  /// strategy_change | tool_invocation（V2.9 Phase 2.1；普通工具执行不得伪装为策略调整）
+  eventType          String       @default("strategy_change")
   reason             String
   beforePlan         Json
   afterPlan          Json
@@ -727,6 +729,7 @@ model StrategyAdjustment {
   createdAt          DateTime     @default(now())
 
   @@index([planId, createdAt])
+  @@index([planId, eventType, round])
   @@index([taskId])
 }
 
