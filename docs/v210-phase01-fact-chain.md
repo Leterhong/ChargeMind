@@ -25,6 +25,7 @@ StrategyPlan
 ## 2. Git 基线与提交
 
 - 阶段 0 基线：`a377962 feat(v2.10): build deterministic reflection foundation`
+- 阶段 0.1 提交：`cb88f6a feat(v2.10): complete strategy evidence attribution chain`
 - 分支：`main`
 - 远端：`https://github.com/Leterhong/ChargeMind.git`
 - 本阶段新增迁移：`0020_v210_fact_chain`
@@ -34,7 +35,7 @@ StrategyPlan
   - `docs/v29-phase2-1-progress.md`
   - `docs/v29-phase2-audit.md`
 
-> 说明：本地已有 `a377962` 等 4 个提交领先 `origin/main`；此前 GitHub 443 连接失败，提交存在但未推送成功。本阶段没有改写历史提交。
+> 说明：`cb88f6a` 已成功推送到 `origin/main`（`71fb6ee..cb88f6a`）。此前 GitHub 443 连接失败已排除；本阶段没有改写 `a377962` 或更早历史。
 
 ## 3. 审计发现与根因
 
