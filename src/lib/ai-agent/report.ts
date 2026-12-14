@@ -26,6 +26,13 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
       decision: true,
       evidence: { orderBy: { createdAt: "asc" } },
       toolCalls: { orderBy: { createdAt: "asc" } },
+      strategyPlan: {
+        include: {
+          tasks: { orderBy: { orderIndex: "asc" } },
+          hypotheses: { orderBy: { code: "asc" } },
+          adjustments: { orderBy: { createdAt: "asc" } },
+        },
+      },
     },
   });
   if (!task) throw Errors.notFound("智能体任务");
@@ -112,7 +119,15 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
   sections.push({
     heading: "AI 分析策略与工具调用",
     body:
-      `执行模式：${task.mode === "model" ? "真实模型自主工具调用" : task.mode === "fallback" ? "确定性降级（模型不可用/未通过能力探测）" : "确定性分析"}；` +
+      `执行模式：${
+        task.mode === "model"
+          ? "真实模型自主工具调用"
+          : task.mode === "strategy"
+            ? "AI 策略决策引擎（策略计划 → 假设验证 → 动态调整 → 风险研判 → 证据决策）"
+            : task.mode === "fallback"
+              ? "确定性降级（模型不可用/未通过能力探测）"
+              : "确定性分析"
+      }；` +
       `模型：${task.modelName ?? "未启用"}；模型调用 ${task.modelCalls} 次；工具调用 ${task.toolCallCount} 次；` +
       `Token：输入 ${task.inputTokens ?? "未提供"} / 输出 ${task.outputTokens ?? "未提供"}（供应商未返回则标记未提供，不估算）。`,
     table: {
@@ -121,6 +136,88 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
     },
     note: task.modelError ? `降级原因：${task.modelError}` : "模型只负责选择/解释，工具执行与证据由服务端完成。",
   });
+
+  const plan = task.strategyPlan;
+  if (plan) {
+    sections.push({
+      heading: "AI 策略计划（V2.9）",
+      body:
+        `决策目标：${plan.goal}\n` +
+        `计划状态：${plan.status}${plan.blockedReason ? `（${plan.blockedReason}）` : ""}；` +
+        `调查轮次 ${plan.round}/${plan.maxRounds}；工具预算 ${plan.maxToolCalls} 次；时间预算 ${Math.round(plan.timeBudgetMs / 1000)} 秒。\n` +
+        `停止条件：${(plan.stopConditions as string[]).join("；")}。`,
+      table: {
+        headers: ["编号", "策略任务", "状态", "关联假设", "工具", "结果摘要"],
+        rows: plan.tasks.map((t) => [
+          t.strategyId,
+          t.title,
+          t.status,
+          t.hypothesisCode ?? "-",
+          (t.requiredTools as string[]).join("、") || "服务端研判",
+          (t.summary ?? t.error ?? "-").slice(0, 100),
+        ]),
+      },
+      note: "策略任务由服务端创建与执行；模型不直接写库，也不能突破预算。",
+    });
+
+    sections.push({
+      heading: "调查假设验证记录",
+      body: `共 ${plan.hypotheses.length} 条假设。没有足够证据时必须标记 inconclusive，不允许强行判定成立或不成立。`,
+      table: {
+        headers: ["假设", "内容", "状态", "可信度", "结论", "支持/反对证据"],
+        rows: plan.hypotheses.map((h) => [
+          h.code,
+          h.statement,
+          h.status,
+          h.confidence,
+          (h.conclusion ?? "尚未验证").slice(0, 160),
+          `${((h.supportingEvidenceIds as string[] | null) ?? []).length} / ${((h.opposingEvidenceIds as string[] | null) ?? []).length}`,
+        ]),
+      },
+      note: "假设结论只来自真实工具证据；未解决事项如实保留。",
+    });
+
+    if (plan.adjustments.length > 0) {
+      sections.push({
+        heading: "策略动态调整记录",
+        body: `共 ${plan.adjustments.length} 次调整：证据触发的调查重点变化，不是固定工具列表。`,
+        table: {
+          headers: ["轮次", "触发", "原因", "触发证据数"],
+          rows: plan.adjustments.map((a) => [String(a.round), a.trigger, a.reason.slice(0, 180), String(((a.triggerEvidenceIds as string[] | null) ?? []).length)]),
+        },
+      });
+    }
+  }
+
+  const risk = task.decision?.riskAssessment as
+    | {
+        candidates?: Array<{ rank: number; name: string; strengths: string[]; weaknesses: string[]; risks: Array<{ label: string; severity: string; detail: string }>; counterEvidence: string[]; unverified: string[] }>;
+        overallRisks?: Array<{ label: string; severity: string; detail: string }>;
+        counterQuestions?: string[];
+        dataGaps?: string[];
+      }
+    | null;
+  if (risk) {
+    sections.push({
+      heading: "风险研判与反向质疑（V2.9）",
+      body:
+        `决策类型：${task.decision?.decisionType ?? "insufficient_data"}。` +
+        `整体风险：${(risk.overallRisks ?? []).map((r) => `${r.label}（${r.severity}）`).join("；") || "无"}。\n` +
+        `数据缺口：${(risk.dataGaps ?? []).join("；") || "未记录"}。\n` +
+        `反向质疑：\n${(risk.counterQuestions ?? []).map((q) => `- ${q}`).join("\n") || "无"}`,
+      table: {
+        headers: ["候选", "主要优势", "主要劣势", "高风险项", "未验证事项"],
+        rows: (risk.candidates ?? []).map((c) => [
+          `#${c.rank} ${c.name}`,
+          c.strengths.join("；") || "-",
+          c.weaknesses.join("；") || "-",
+          c.risks.filter((r) => r.severity === "high").map((r) => r.label).join("；") || "-",
+          c.unverified.join("；"),
+        ]),
+      },
+      note: "风险研判只使用真实指标；未获取车流/订单/成本时不输出任何收益或回本判断。",
+    });
+  }
 
   sections.push({
     heading: "空间分析方法",

@@ -10,6 +10,7 @@ import { Input, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/primitives";
 import { EmptyState } from "@/components/ui/states";
 import { SpatialMapWorkbench } from "@/features/ai-agent/spatial-map-workbench";
+import { StrategyPanels } from "@/features/ai-agent/strategy-panels";
 import { cn } from "@/lib/utils";
 import type { AgentRequirement, AgentTaskDetailDto, AiRequirementUnderstanding } from "@/lib/ai-agent/types";
 
@@ -994,8 +995,8 @@ export function InvestmentWorkbench({
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-sm">执行过程 <span className="text-xs font-normal text-ink-muted">{task.progress}%</span></CardTitle>
                 <div className="flex items-center gap-2">
-                  <Badge tone={task.mode === "model" ? "teal" : task.mode === "fallback" ? "amber" : "gray"}>
-                    {task.mode === "model" ? "模型驱动" : task.mode === "fallback" ? "确定性降级" : "确定性模式"}
+                  <Badge tone={task.mode === "model" ? "teal" : task.mode === "strategy" ? "blue" : task.mode === "fallback" ? "amber" : "gray"}>
+                    {task.mode === "model" ? "模型驱动" : task.mode === "strategy" ? "策略引擎" : task.mode === "fallback" ? "确定性降级" : "确定性模式"}
                   </Badge>
                   <Badge tone={statusTone(task.status)}>{STATUS_LABEL[task.status] ?? task.status}</Badge>
                   {["queued", "running"].includes(task.status) && (
@@ -1056,6 +1057,8 @@ export function InvestmentWorkbench({
             </CardContent>
           </Card>
         )}
+
+        {task && <StrategyPanels taskId={task.id} taskStatus={task.status} />}
 
         {task && task.candidates.length > 0 && (
           <Card>

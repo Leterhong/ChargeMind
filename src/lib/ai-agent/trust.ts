@@ -35,7 +35,7 @@ export function computeTrust(opts: {
   spatialEvidenceCount: number;
   candidateCount: number;
   modelJudgementComplete: boolean;
-  mode: "model" | "deterministic" | "fallback";
+  mode: "model" | "deterministic" | "fallback" | "strategy";
 }): AgentTrust {
   const q = opts.quality;
   const dataReasons: string[] = [];
@@ -70,7 +70,13 @@ export function computeTrust(opts: {
     expReasons.push("模型研判不完整（部分候选缺失）");
   } else {
     expScore = 0.4;
-    expReasons.push(opts.mode === "fallback" ? "模型不可用，使用确定性解释" : "未启用模型，使用确定性解释");
+    expReasons.push(
+      opts.mode === "fallback"
+        ? "模型不可用，使用确定性解释"
+        : opts.mode === "strategy"
+          ? "策略引擎基于证据规则给出解释（未启用模型研判）"
+          : "未启用模型，使用确定性解释",
+    );
   }
 
   const dataLevel = levelFromScore(dataScore);

@@ -1,0 +1,1671 @@
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { Errors, AppError } from "@/lib/errors";
+import { logger } from "@/lib/logger";
+import { requireCity } from "@/lib/city";
+import { runTool, type ToolContext, type ToolName } from "@/lib/ai-agent/tools";
+import { createAgentReport } from "@/lib/ai-agent/report";
+import { finalizeCandidateLifecycle } from "@/services/candidate-lifecycle";
+import { computeTrust, type AgentTrust } from "@/lib/ai-agent/trust";
+import { chatWithUserModel } from "@/services/model-client";
+import { capabilitiesAllowTools } from "@/lib/ai-agent/capabilities";
+import type {
+  AgentPlanStep,
+  AgentRequirement,
+  CandidateDraft,
+  DataQualityAssessment,
+  DuplicateAssessment,
+} from "@/lib/ai-agent/types";
+import type { SpatialAnalysisPayload } from "@/services/spatial-engine-service";
+
+/**
+ * V2.9 Phase 1：AI 策略决策引擎。
+ *
+ * 设计原则：
+ * - 策略与假设都是**结构化数据**，可落库、可查询、可追溯，不是一段自然语言；
+ * - 工具选择与执行顺序由「当前证据」驱动（假设成立/否定会插入新任务或跳过后续任务），
+ *   不是固定流水线；
+ * - 预算（轮次/工具次数/时长）由服务端强制，模型不能自行突破；
+ * - 数据不足时主动停止调查并返回 insufficient_data，绝不生成候选或投资建议；
+ * - 所有结论都必须挂到真实 AgentEvidence；服务端校验证据归属（同一任务、同一城市）。
+ */
+
+export type StrategyTaskStatus = "pending" | "running" | "completed" | "failed" | "blocked" | "skipped";
+export type HypothesisStatus = "pending" | "supported" | "rejected" | "inconclusive";
+export type DecisionType = "recommended" | "conditional" | "further_investigation" | "not_recommended" | "insufficient_data";
+
+export interface EngineBudget {
+  maxRounds: number;
+  maxToolCalls: number;
+  maxMinutes: number;
+}
+
+interface PlanSeed {
+  strategyId: string;
+  title: string;
+  objective: string;
+  hypothesisCode: string | null;
+  requiredTools: ToolName[];
+  dependencies: string[];
+  priority: number;
+  successCriteria: string[];
+  stopConditions: string[];
+}
+
+interface HypothesisSeed {
+  code: string;
+  statement: string;
+  source: "requirement" | "rule" | "model";
+  criteria: string[];
+  tools: ToolName[];
+}
+
+export interface HypothesisEvaluation {
+  status: HypothesisStatus;
+  conclusion: string;
+  confidence: "high" | "medium" | "low";
+  supportingEvidenceIds: string[];
+  opposingEvidenceIds: string[];
+  unresolved: string[];
+}
+
+export interface RiskItem {
+  code: string;
+  label: string;
+  severity: "high" | "medium" | "low";
+  detail: string;
+  evidenceIds: string[];
+}
+
+export interface CandidateRiskAssessment {
+  candidateId: string;
+  rank: number;
+  name: string;
+  strengths: string[];
+  weaknesses: string[];
+  risks: RiskItem[];
+  counterEvidence: string[];
+  unverified: string[];
+  notRecommendedReasons: string[];
+}
+
+export interface RiskAssessment {
+  candidates: CandidateRiskAssessment[];
+  overallRisks: RiskItem[];
+  counterQuestions: string[];
+  unverified: string[];
+  dataGaps: string[];
+  generatedAt: string;
+}
+
+export interface StrategyDecisionResult {
+  decisionType: DecisionType;
+  recommendedCandidateId: string | null;
+  rationale: string;
+  conditions: string[];
+  nextActions: string[];
+  confidence: "high" | "medium" | "low";
+  evidenceIds: string[];
+}
+
+class BudgetExhaustedError extends AppError {
+  constructor(message: string) {
+    super("BUDGET_EXHAUSTED", message, 429);
+    this.name = "BudgetExhaustedError";
+  }
+}
+
+const TOOL_TIMEOUT_MS = 30000;
+
+function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(Errors.upstream(`${label}（超时 ${ms}ms）`)), ms);
+    p.then(
+      (v) => { clearTimeout(timer); resolve(v); },
+      (e) => { clearTimeout(timer); reject(e); },
+    );
+  });
+}
+
+function errorMessage(e: unknown): string {
+  if (e instanceof AppError) return e.message;
+  if (e instanceof Error) return e.message.slice(0, 300);
+  return "任务执行失败（未知错误）";
+}
+
+function parseBudget(raw: unknown): EngineBudget {
+  const b = (raw ?? {}) as { maxToolCalls?: unknown; maxMinutes?: unknown; maxRounds?: unknown };
+  const clamp = (v: unknown, def: number, min: number, max: number) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : def;
+  };
+  return {
+    maxRounds: clamp(b.maxRounds, 3, 1, 6),
+    maxToolCalls: clamp(b.maxToolCalls, 18, 6, 30),
+    maxMinutes: clamp(b.maxMinutes, 3, 1, 10),
+  };
+}
+
+/** 运行代次校验：取消/重试会改变 status 与 startedAt，旧协程必须立即退出。 */
+async function isSuperseded(taskId: string, startedAt: Date): Promise<boolean> {
+  const row = await prisma.agentTask.findUnique({ where: { id: taskId }, select: { status: true, startedAt: true } });
+  if (!row) return true;
+  if (row.status !== "running") return true;
+  if (!row.startedAt || row.startedAt.getTime() !== startedAt.getTime()) return true;
+  return false;
+}
+
+function toolArgs(strategyId: string, req: AgentRequirement, ctx: ToolContext): Record<string, unknown> {
+  switch (strategyId) {
+    case "S2":
+      return { gridM: req.gridM, categories: req.categories };
+    case "S2b":
+      // 动态调整：用更细格网 + 全类别复核需求是否只是局部集中
+      return { gridM: 500, categories: undefined };
+    case "S3":
+      return { radii: [...new Set([500, req.radiusM, 1000, 2000])].sort((a, b) => a - b), gridM: req.gridM };
+    case "S4":
+      return { radii: [500, 1000, 2000] };
+    case "S4b": {
+      const candidates = ctx.artifacts.candidates ?? [];
+      const worst = [...candidates].sort((a, b) => {
+        const af = Number(a.metrics.facilityWithinRadius ?? 0);
+        const bf = Number(b.metrics.facilityWithinRadius ?? 0);
+        if (bf !== af) return bf - af;
+        return Number(a.metrics.nearestFacilityM ?? 9999) - Number(b.metrics.nearestFacilityM ?? 9999);
+      })[0];
+      return worst ? { radii: [500, 1000, 2000], lng: worst.centerLng, lat: worst.centerLat } : { radii: [500, 1000, 2000] };
+    }
+    case "S5":
+      return { radiusM: req.radiusM, gridM: req.gridM };
+    case "S6":
+      return { radiusM: req.radiusM, gridM: req.gridM };
+    case "S7":
+      return { count: req.targetCount ?? 3 };
+    default:
+      return {};
+  }
+}
+
+/** 初始策略：与需求绑定，可被证据修正（后续动态插入任务）。 */
+function buildSeeds(req: AgentRequirement): { seeds: PlanSeed[]; hypotheses: HypothesisSeed[] } {
+  const focus: string[] = [];
+  if (req.categories.includes("residential")) focus.push("住宅区需求");
+  if (req.categories.includes("office")) focus.push("办公需求");
+  if (req.categories.includes("mall") || req.categories.includes("consumption")) focus.push("商业/消费停留");
+  if (req.districts.length > 0) focus.push(`限定区县：${req.districts.join("、")}`);
+  const focusText = focus.length > 0 ? focus.join("、") : "全类别需求代理解读";
+
+  const hypotheses: HypothesisSeed[] = [
+    {
+      code: "H1",
+      statement: `当前城市数据足以支撑「${focusText}」选址推荐（设施与需求样本达到最低分析门槛）`,
+      source: "rule",
+      criteria: ["数据集类别完整度 ≥ 50%", "充电设施 ≥ 30 个", "需求 POI ≥ 100 条"],
+      tools: ["get_city_dataset", "get_city_data_quality"],
+    },
+    {
+      code: "H2",
+      statement: "需求 POI 在空间上具有代表性，不是集中在少数检索中心附近",
+      source: "rule",
+      criteria: ["500m 格网占用率 ≥ 12%", "头部 5% 格网集中度 ≤ 60%"],
+      tools: ["get_city_data_quality", "analyze_density"],
+    },
+    {
+      code: "H3",
+      statement: "调查范围内存在真实供给缺口（现有充电设施未充分覆盖）",
+      source: "rule",
+      criteria: ["1000m 半径覆盖率 < 85%"],
+      tools: ["analyze_coverage"],
+    },
+    {
+      code: "H4",
+      statement: "候选区域竞争强度可接受，不是被现有设施高强度覆盖",
+      source: "rule",
+      criteria: ["竞争重叠比例 < 50%", "候选服务半径内站点数 < 8"],
+      tools: ["analyze_competition"],
+    },
+    {
+      code: "H5",
+      statement: "高等级服务盲区是真实缺口，而不是需求数据缺失造成的假盲区",
+      source: "rule",
+      criteria: ["存在高/中等级盲区", "数据不足网格占比 < 50%"],
+      tools: ["analyze_blindspots"],
+    },
+    {
+      code: "H6",
+      statement: "候选区域之间存在可区分的空间优势差异（不是同质化排名）",
+      source: "rule",
+      criteria: ["候选 ≥ 2 个", "最高与最低机会分差 ≥ 5"],
+      tools: ["analyze_opportunities", "search_candidate_areas"],
+    },
+    {
+      code: "H7",
+      statement: "推荐结论不依赖未经验证的关键假设（代表性、竞争、收益口径）",
+      source: "rule",
+      criteria: ["需求代表性非 low", "候选竞争经过复核", "收益相关缺口已明示"],
+      tools: ["compare_candidate_areas", "get_candidate_risks"],
+    },
+  ];
+
+  const seeds: PlanSeed[] = [
+    {
+      strategyId: "S1",
+      title: "数据基线与可用性核查",
+      objective: "确认城市数据集状态、需求样本量与空间代表性，决定本次调查能否继续",
+      hypothesisCode: "H1",
+      requiredTools: ["get_city_dataset", "get_city_data_quality"],
+      dependencies: [],
+      priority: 100,
+      successCriteria: ["取得数据集状态与数据质量评估", "H1 有明确结论"],
+      stopConditions: ["数据不足（H1 被否定）时停止后续空间调查，直接给出数据不足结论"],
+    },
+    {
+      strategyId: "S2",
+      title: "需求空间分布与代表性验证",
+      objective: "验证需求 POI 是否具有空间代表性，识别局部集中与偏置",
+      hypothesisCode: "H2",
+      requiredTools: ["analyze_density"],
+      dependencies: ["S1"],
+      priority: 92,
+      successCriteria: ["得到需求密度热点与类别构成", "H2 有明确结论"],
+      stopConditions: ["若代表性被否定，转入更细格网的集中度复核（S2b）"],
+    },
+    {
+      strategyId: "S3",
+      title: "供给覆盖与缺口验证",
+      objective: "计算多半径覆盖率，验证是否真的存在供给缺口",
+      hypothesisCode: "H3",
+      requiredTools: ["analyze_coverage"],
+      dependencies: ["S1"],
+      priority: 86,
+      successCriteria: ["得到各半径覆盖率", "H3 有明确结论"],
+      stopConditions: ["覆盖率已很高时降低机会结论强度"],
+    },
+    {
+      strategyId: "S4",
+      title: "竞争结构与重叠验证",
+      objective: "识别现有充电设施密度、最近站距离与重叠覆盖，验证竞争假设",
+      hypothesisCode: "H4",
+      requiredTools: ["analyze_competition"],
+      dependencies: ["S1"],
+      priority: 80,
+      successCriteria: ["得到多半径站点数与最近站距离", "H4 有明确结论"],
+      stopConditions: ["候选出现高强度重叠时，追加候选点级复核（S4b）"],
+    },
+    {
+      strategyId: "S5",
+      title: "服务盲区真实性核查",
+      objective: "确认盲区等级构成，区分真实缺口与数据不足造成的假盲区",
+      hypothesisCode: "H5",
+      requiredTools: ["analyze_blindspots"],
+      dependencies: ["S2", "S3"],
+      priority: 72,
+      successCriteria: ["得到盲区等级与数据不足占比", "H5 有明确结论"],
+      stopConditions: ["数据不足网格占比过高时，不将盲区作为推荐依据"],
+    },
+    {
+      strategyId: "S6",
+      title: "空间机会评分",
+      objective: "按需求/缺口/竞争/完整度计算机会区域，作为候选筛选输入",
+      hypothesisCode: "H6",
+      requiredTools: ["analyze_opportunities"],
+      dependencies: ["S2", "S3", "S4"],
+      priority: 68,
+      successCriteria: ["得到可评估机会区域与评分公式", "H6 有明确结论"],
+      stopConditions: ["数据完整度不足时，不把评分当作收益或投资结论"],
+    },
+    {
+      strategyId: "S7",
+      title: "候选区域筛选",
+      objective: "按约束筛选候选区域，数量不足时如实返回，不凑数",
+      hypothesisCode: "H6",
+      requiredTools: ["search_candidate_areas"],
+      dependencies: ["S6"],
+      priority: 62,
+      successCriteria: ["候选数量与约束一致", "候选置信度已按数据代表性降级"],
+      stopConditions: ["数据不足时禁止生成候选"],
+    },
+    {
+      strategyId: "S8",
+      title: "候选比较与反向质疑",
+      objective: "横向比较候选，汇总风险与待调查事项，形成反向证据",
+      hypothesisCode: "H7",
+      requiredTools: ["compare_candidate_areas", "get_candidate_risks"],
+      dependencies: ["S7"],
+      priority: 56,
+      successCriteria: ["得到推荐排序与风险清单", "H7 有明确结论"],
+      stopConditions: ["候选为空时跳过"],
+    },
+    {
+      strategyId: "S9",
+      title: "风险研判与反向质疑",
+      objective: "逐候选检查数据充分性、代表性、竞争、边界与未验证假设",
+      hypothesisCode: null,
+      requiredTools: [],
+      dependencies: ["S8"],
+      priority: 48,
+      successCriteria: ["每个候选都有结构化风险与未验证事项"],
+      stopConditions: ["无候选时仍输出整体数据缺口"],
+    },
+    {
+      strategyId: "S10",
+      title: "证据驱动决策",
+      objective: "基于真实证据与可信度给出推荐/有条件/待补充调查/不推荐/数据不足",
+      hypothesisCode: null,
+      requiredTools: [],
+      dependencies: ["S9"],
+      priority: 40,
+      successCriteria: ["决策类型有依据", "证据 ID 全部属于本任务"],
+      stopConditions: ["证据不足时返回 insufficient_data，不强行推荐"],
+    },
+  ];
+
+  return { seeds, hypotheses };
+}
+
+function planSnapshot(tasks: Array<{ strategyId: string; title: string; status: string; priority: number }>): Array<{ strategyId: string; title: string; status: string; priority: number }> {
+  return tasks.map((t) => ({ strategyId: t.strategyId, title: t.title, status: t.status, priority: t.priority }));
+}
+
+async function syncTaskPlan(taskId: string, planId: string): Promise<number> {
+  const rows = await prisma.strategyTask.findMany({ where: { planId }, orderBy: { orderIndex: "asc" } });
+  const steps: AgentPlanStep[] = rows.map((t) => ({
+    key: t.strategyId,
+    title: t.title,
+    tool: (t.requiredTools as string[])[0] ?? null,
+    status: t.status as AgentPlanStep["status"],
+    summary: t.summary ?? undefined,
+    error: t.error ?? undefined,
+    startedAt: t.startedAt?.toISOString(),
+    finishedAt: t.finishedAt?.toISOString(),
+  }));
+  const done = rows.filter((t) => ["completed", "skipped", "failed"].includes(t.status)).length;
+  const progress = rows.length > 0 ? Math.round((done / rows.length) * 100) : 0;
+  await prisma.agentTask.update({ where: { id: taskId }, data: { plan: steps as unknown as object, progress } });
+  return progress;
+}
+
+async function recordAdjustment(opts: {
+  planId: string;
+  taskId: string;
+  round: number;
+  trigger: string;
+  reason: string;
+  before: unknown;
+  after: unknown;
+  evidenceIds: string[];
+  modelCall?: boolean;
+}): Promise<void> {
+  await prisma.strategyAdjustment.create({
+    data: {
+      planId: opts.planId,
+      taskId: opts.taskId,
+      round: opts.round,
+      trigger: opts.trigger,
+      reason: opts.reason,
+      beforePlan: opts.before as unknown as object,
+      afterPlan: opts.after as unknown as object,
+      triggerEvidenceIds: opts.evidenceIds as unknown as object,
+      modelCall: opts.modelCall ?? false,
+    },
+  });
+}
+
+async function addDynamicTask(opts: {
+  plan: { id: string; taskId: string; round: number };
+  seed: PlanSeed;
+  evidenceIds: string[];
+  reason: string;
+  trigger: string;
+  allTasks: Array<{ strategyId: string; title: string; status: string; priority: number }>;
+}): Promise<void> {
+  const exists = await prisma.strategyTask.findFirst({ where: { planId: opts.plan.id, strategyId: opts.seed.strategyId } });
+  if (exists) return;
+  const maxOrder = opts.allTasks.length;
+  await prisma.strategyTask.create({
+    data: {
+      planId: opts.plan.id,
+      taskId: opts.plan.taskId,
+      strategyId: opts.seed.strategyId,
+      title: opts.seed.title,
+      objective: opts.seed.objective,
+      hypothesisCode: opts.seed.hypothesisCode,
+      requiredTools: opts.seed.requiredTools as unknown as object,
+      dependencies: opts.seed.dependencies as unknown as object,
+      priority: opts.seed.priority,
+      status: "pending",
+      successCriteria: opts.seed.successCriteria as unknown as object,
+      stopConditions: opts.seed.stopConditions as unknown as object,
+      round: opts.plan.round + 1,
+      orderIndex: maxOrder + 1,
+    },
+  });
+  await prisma.strategyPlan.update({ where: { id: opts.plan.id }, data: { round: opts.plan.round + 1 } });
+  opts.plan.round += 1;
+  await recordAdjustment({
+    planId: opts.plan.id,
+    taskId: opts.plan.taskId,
+    round: opts.plan.round,
+    trigger: opts.trigger,
+    reason: opts.reason,
+    before: planSnapshot(opts.allTasks),
+    after: [...planSnapshot(opts.allTasks), { strategyId: opts.seed.strategyId, title: opts.seed.title, status: "pending", priority: opts.seed.priority }],
+    evidenceIds: opts.evidenceIds,
+  });
+}
+
+/** 按当前 artifacts 计算假设结论；没有证据时必须返回 inconclusive。 */
+export function evaluateHypothesis(
+  code: string,
+  ctx: ToolContext,
+  toolEvidence: Map<string, string[]>,
+): HypothesisEvaluation {
+  const quality: DataQualityAssessment | undefined = ctx.artifacts.quality;
+  const duplicates: DuplicateAssessment | undefined = ctx.artifacts.duplicates;
+  const dataset = ctx.artifacts.dataset;
+  const density = ctx.artifacts.density?.result as
+    | { categoryTotals: Record<string, number>; hotspots: Array<{ totalCount: number; counts: Record<string, number> }> }
+    | undefined;
+  const coverage = ctx.artifacts.coverage?.result as { radii: Array<{ radiusM: number; coverageRatio: number }> } | undefined;
+  const competition = ctx.artifacts.competition?.result as
+    | { radii: Array<{ radiusM: number; facilityCount: number; nearestM: number | null }>; overlapRatio: number }
+    | undefined;
+  const blindspots = ctx.artifacts.blindspots?.result as
+    | { summary: Record<string, number> }
+    | undefined;
+  const candidates = ctx.artifacts.candidates ?? [];
+  const ev = (key: string) => toolEvidence.get(key) ?? [];
+
+  switch (code) {
+    case "H1": {
+      if (!quality) {
+        return {
+          status: "inconclusive",
+          conclusion: "尚未取得数据质量评估，无法判断数据是否足以支撑推荐。",
+          confidence: "low",
+          supportingEvidenceIds: [],
+          opposingEvidenceIds: ev("get_city_dataset"),
+          unresolved: ["缺少 get_city_data_quality 结果"],
+        };
+      }
+      const completeness = dataset?.completeness ?? 0;
+      if (quality.sufficient) {
+        return {
+          status: "supported",
+          conclusion: `数据达到最低分析门槛：设施 ${quality.facilityCount} 个、需求 POI ${quality.demandPoiCount} 条、类别完整度 ${(completeness * 100).toFixed(0)}%。`,
+          confidence: quality.facilityCount >= 200 && quality.demandPoiCount >= 300 ? "high" : "medium",
+          supportingEvidenceIds: [...ev("get_city_dataset"), ...ev("get_city_data_quality")],
+          opposingEvidenceIds: [],
+          unresolved: quality.level === "low" ? ["需求代表性为 low：可以分析但不能给出强推荐"] : [],
+        };
+      }
+      return {
+        status: "rejected",
+        conclusion: `数据未达到最低分析门槛：设施 ${quality.facilityCount} 个（需 ≥30）、需求 POI ${quality.demandPoiCount} 条（需 ≥100）、类别完整度 ${(completeness * 100).toFixed(0)}%（需 ≥50%）。已停止候选筛选与推荐。`,
+        confidence: "high",
+        supportingEvidenceIds: [],
+        opposingEvidenceIds: [...ev("get_city_dataset"), ...ev("get_city_data_quality")],
+        unresolved: ["需要先完成该城市数据采集或更换有数据的城市"],
+      };
+    }
+    case "H2": {
+      if (!quality) {
+        return { status: "inconclusive", conclusion: "缺少数据质量评估，无法判断需求代表性。", confidence: "low", supportingEvidenceIds: [], opposingEvidenceIds: [], unresolved: ["缺少数据质量评估"] };
+      }
+      const densityPoiTotal = density ? Object.values(density.categoryTotals ?? {}).reduce((a, b) => a + b, 0) : 0;
+      if (!density && quality.demandPoiCount === 0) {
+        return { status: "inconclusive", conclusion: "没有需求 POI，无法判断代表性。", confidence: "low", supportingEvidenceIds: [], opposingEvidenceIds: [], unresolved: ["需求 POI 为 0"] };
+      }
+      const concentrated = quality.topGridShare > 0.6 || quality.occupancy500m < 0.12;
+      const evidenceIds = [...ev("get_city_data_quality"), ...ev("analyze_density")];
+      if (!concentrated) {
+        return {
+          status: "supported",
+          conclusion: `需求分布相对分散：500m 格网占用 ${(quality.occupancy500m * 100).toFixed(1)}%，头部 5% 格网集中度 ${(quality.topGridShare * 100).toFixed(0)}%。`,
+          confidence: density ? "medium" : "low",
+          supportingEvidenceIds: evidenceIds,
+          opposingEvidenceIds: [],
+          unresolved: density ? [] : ["缺少密度分析交叉验证"],
+        };
+      }
+      if (!density) {
+        return {
+          status: "inconclusive",
+          conclusion: `数据质量问题指向需求偏置（占用 ${(quality.occupancy500m * 100).toFixed(1)}%、集中度 ${(quality.topGridShare * 100).toFixed(0)}%），但尚未执行密度分析，无法判断是局部集中还是整体缺失。`,
+          confidence: "medium",
+          supportingEvidenceIds: [],
+          opposingEvidenceIds: ev("get_city_data_quality"),
+          unresolved: ["需要密度分析确认集中位置与程度"],
+        };
+      }
+      const demandPoiTotal = densityPoiTotal || quality.demandPoiCount;
+      const top = [...(density.hotspots ?? [])].sort((a, b) => b.totalCount - a.totalCount)[0];
+      const topShare = top && demandPoiTotal > 0 ? top.totalCount / demandPoiTotal : 0;
+      return {
+        status: "rejected",
+        conclusion: `需求 POI 存在明显空间偏置：500m 格网占用 ${(quality.occupancy500m * 100).toFixed(1)}%，头部 5% 格网集中 ${(quality.topGridShare * 100).toFixed(0)}%，最大热点格网占本次需求样本 ${(topShare * 100).toFixed(1)}%。不能把 POI 数量直接当作全区需求。`,
+        confidence: topShare > 0.3 ? "high" : "medium",
+        supportingEvidenceIds: [],
+        opposingEvidenceIds: evidenceIds,
+        unresolved: ["缺少真实车流/订单来校准需求", "需求 POI 来自周边检索缓存，参考范围有限"],
+      };
+    }
+    case "H3": {
+      if (!coverage) {
+        return { status: "inconclusive", conclusion: "尚未取得覆盖分析结果。", confidence: "low", supportingEvidenceIds: [], opposingEvidenceIds: [], unresolved: ["缺少覆盖分析"] };
+      }
+      const r1000 = coverage.radii.find((r) => r.radiusM === 1000) ?? coverage.radii[0];
+      const ratio = r1000?.coverageRatio ?? 0;
+      const ids = ev("analyze_coverage");
+      if (ratio >= 0.85) {
+        return {
+          status: "rejected",
+          conclusion: `现有设施在 ${r1000?.radiusM ?? 1000}m 口径下覆盖率 ${(ratio * 100).toFixed(0)}%，全域供给缺口不成立；后续应以局部缺口与竞争结构为主。`,
+          confidence: "medium",
+          supportingEvidenceIds: [],
+          opposingEvidenceIds: ids,
+          unresolved: ["覆盖率为并集口径，不代表单站利用率"],
+        };
+      }
+      return {
+        status: "supported",
+        conclusion: `现有设施在 ${r1000?.radiusM ?? 1000}m 口径下覆盖率 ${(ratio * 100).toFixed(0)}%，存在可调查的覆盖缺口。`,
+        confidence: ratio < 0.6 ? "high" : "medium",
+        supportingEvidenceIds: ids,
+        opposingEvidenceIds: [],
+        unresolved: ["覆盖缺口不等于可建或可盈利，需要实地与经营数据"],
+      };
+    }
+    case "H4": {
+      if (!competition) {
+        return { status: "inconclusive", conclusion: "尚未取得竞争分析结果。", confidence: "low", supportingEvidenceIds: [], opposingEvidenceIds: [], unresolved: ["缺少竞争分析"] };
+      }
+      const ids = [...ev("analyze_competition"), ...ev("analyze_competition@candidate")];
+      const heavy = competition.overlapRatio >= 0.5;
+      const dense = competition.radii.some((r) => r.radiusM <= 1000 && r.facilityCount >= 12);
+      if (heavy || dense) {
+        return {
+          status: "rejected",
+          conclusion: `竞争强度偏高：重叠覆盖 ${(competition.overlapRatio * 100).toFixed(0)}%，${competition.radii.map((r) => `${r.radiusM}m ${r.facilityCount} 站`).join(" / ")}。不能仅凭需求密度判断可进入。`,
+          confidence: "medium",
+          supportingEvidenceIds: [],
+          opposingEvidenceIds: ids,
+          unresolved: ["缺少枪数/功率/价格/利用率，竞争只反映空间分布"],
+        };
+      }
+      return {
+        status: "supported",
+        conclusion: `竞争强度未达否定阈值：重叠覆盖 ${(competition.overlapRatio * 100).toFixed(0)}%，最近站 ${competition.radii.find((r) => r.radiusM === 1000)?.nearestM ?? "未知"}m。`,
+        confidence: "medium",
+        supportingEvidenceIds: ids,
+        opposingEvidenceIds: [],
+        unresolved: ["未获取场站运营数据，无法评估真实竞争压力"],
+      };
+    }
+    case "H5": {
+      if (!blindspots) {
+        return { status: "inconclusive", conclusion: "尚未取得盲区分析结果。", confidence: "low", supportingEvidenceIds: [], opposingEvidenceIds: [], unresolved: ["缺少盲区分析"] };
+      }
+      const s = blindspots.summary ?? {};
+      const insufficient = Number(s.insufficient ?? 0);
+      const real = Number(s.high ?? 0) + Number(s.medium ?? 0) + Number(s.low ?? 0);
+      const ids = ev("analyze_blindspots");
+      if (real === 0 && insufficient > 0) {
+        return {
+          status: "rejected",
+          conclusion: `盲区全部为「数据不足」（${insufficient} 个），不存在可评估的真实盲区；不能把数据缺失当作机会。`,
+          confidence: "high",
+          supportingEvidenceIds: [],
+          opposingEvidenceIds: ids,
+          unresolved: ["需要补充需求数据后重新评估盲区"],
+        };
+      }
+      if (insufficient > 0 && real > 0 && insufficient / (real + insufficient) >= 0.5) {
+        return {
+          status: "inconclusive",
+          conclusion: `盲区中数据不足占 ${insufficient}/${real + insufficient}，真实缺口与数据缺失混杂，盲区只能作为线索。`,
+          confidence: "low",
+          supportingEvidenceIds: ids,
+          opposingEvidenceIds: ids,
+          unresolved: ["需要补齐数据不足网格的需求样本"],
+        };
+      }
+      return {
+        status: "supported",
+        conclusion: `存在可评估盲区：高 ${s.high ?? 0} / 中 ${s.medium ?? 0} / 低 ${s.low ?? 0}，数据不足 ${insufficient}。`,
+        confidence: "medium",
+        supportingEvidenceIds: ids,
+        opposingEvidenceIds: [],
+        unresolved: ["盲区仍需现场车流验证"],
+      };
+    }
+    case "H6": {
+      if (!ctx.artifacts.opportunity) {
+        return { status: "inconclusive", conclusion: "尚未取得机会评分结果。", confidence: "low", supportingEvidenceIds: [], opposingEvidenceIds: [], unresolved: ["缺少机会分析"] };
+      }
+      if (candidates.length === 0) {
+        return {
+          status: "rejected",
+          conclusion: "没有满足约束的候选区域，无法证明候选之间存在空间优势差异。",
+          confidence: "medium",
+          supportingEvidenceIds: [],
+          opposingEvidenceIds: ev("search_candidate_areas"),
+          unresolved: ["可放宽约束或补充数据后重新筛选"],
+        };
+      }
+      if (candidates.length === 1) {
+        return {
+          status: "inconclusive",
+          conclusion: `仅有 1 个候选（${candidates[0]!.name}），无法比较区域间优势差异。`,
+          confidence: "low",
+          supportingEvidenceIds: ev("search_candidate_areas"),
+          opposingEvidenceIds: [],
+          unresolved: ["缺少对照候选"],
+        };
+      }
+      const scores = candidates.map((c) => c.score);
+      const diff = Math.max(...scores) - Math.min(...scores);
+      return {
+        status: diff >= 5 ? "supported" : "inconclusive",
+        conclusion: `候选机会分区间 ${Math.min(...scores).toFixed(1)}–${Math.max(...scores).toFixed(1)}（差 ${diff.toFixed(1)} 分）。${diff >= 5 ? "存在可区分差异。" : "差异很小，排名不具备强区分度。"}`,
+        confidence: diff >= 10 ? "medium" : "low",
+        supportingEvidenceIds: [...ev("analyze_opportunities"), ...ev("search_candidate_areas")],
+        opposingEvidenceIds: [],
+        unresolved: diff < 5 ? ["候选同质化，排名不稳定"] : [],
+      };
+    }
+    case "H7": {
+      if (candidates.length === 0) {
+        return { status: "inconclusive", conclusion: "没有候选，无法判断推荐是否依赖未验证假设。", confidence: "low", supportingEvidenceIds: [], opposingEvidenceIds: [], unresolved: ["无候选"] };
+      }
+      const ids = [...ev("compare_candidate_areas"), ...ev("get_candidate_risks")];
+      const qualityLow = quality?.level === "low";
+      return {
+        status: "inconclusive",
+        conclusion:
+          `推荐建立在空间代理指标上${qualityLow ? "，且需求代表性为 low" : ""}；` +
+          "车流、订单、建设与运营成本、车位产权等关键假设均未验证，不能视为投资结论。",
+        confidence: qualityLow ? "high" : "medium",
+        supportingEvidenceIds: [],
+        opposingEvidenceIds: ids,
+        unresolved: ["真实车流/订单", "枪数/功率/价格/利用率", "车位产权、电容与消防", "建设与运营成本"],
+      };
+    }
+    default:
+      return { status: "inconclusive", conclusion: "未知假设。", confidence: "low", supportingEvidenceIds: [], opposingEvidenceIds: [], unresolved: [] };
+  }
+}
+
+/** 逐候选反向质疑：只使用真实指标，不补造运营数据。 */
+export function assessCandidateRisks(
+  ctx: ToolContext,
+  evidenceByKind: Map<string, string[]>,
+): RiskAssessment {
+  const quality = ctx.artifacts.quality;
+  const competition = ctx.artifacts.competition?.result as { overlapRatio: number } | undefined;
+  const candidates = ctx.artifacts.candidates ?? [];
+  const qualityEv = evidenceByKind.get("data_quality") ?? [];
+  const competitionEv = evidenceByKind.get("spatial_competition") ?? [];
+  const opportunityEv = evidenceByKind.get("spatial_opportunity") ?? [];
+
+  const rows: CandidateRiskAssessment[] = candidates.map((c) => {
+    const nearest = c.metrics.nearestFacilityM === null ? null : Number(c.metrics.nearestFacilityM);
+    const within = Number(c.metrics.facilityWithinRadius ?? 0);
+    const risks: RiskItem[] = [];
+    if (!quality) {
+      risks.push({ code: "data_sufficiency", label: "数据充分性未知", severity: "high", detail: "未取得数据质量评估，无法判断样本是否足够", evidenceIds: [] });
+    } else if (quality.level !== "high") {
+      risks.push({
+        code: "spatial_representativeness",
+        label: "需求代表性不足",
+        severity: quality.level === "low" ? "high" : "medium",
+        detail: `需求代表性 ${quality.level}（500m 占用 ${(quality.occupancy500m * 100).toFixed(1)}%、头部集中 ${(quality.topGridShare * 100).toFixed(0)}%），POI 密度可能高估局部需求`,
+        evidenceIds: qualityEv,
+      });
+    }
+    if (quality && quality.topGridShare > 0.6) {
+      risks.push({
+        code: "poi_concentration",
+        label: "POI 局部集中/重复",
+        severity: "high",
+        detail: `前 5% 格网集中了 ${(quality.topGridShare * 100).toFixed(0)}% 的需求 POI，存在局部集中或重复采集风险`,
+        evidenceIds: qualityEv,
+      });
+    }
+    if (nearest !== null && nearest < 300) {
+      risks.push({
+        code: "existing_coverage",
+        label: "现有设施近距离覆盖",
+        severity: "high",
+        detail: `最近充电站仅 ${nearest}m，增量空间可能被现有站点覆盖`,
+        evidenceIds: [...competitionEv, ...opportunityEv],
+      });
+    }
+    if (within >= 8) {
+      risks.push({
+        code: "competition",
+        label: "服务半径内竞争密集",
+        severity: "high",
+        detail: `服务半径内已有 ${within} 个充电站，需核查枪数、功率与利用率后再判断`,
+        evidenceIds: [...competitionEv, ...opportunityEv],
+      });
+    } else if (within >= 4) {
+      risks.push({
+        code: "competition",
+        label: "存在一定竞争",
+        severity: "medium",
+        detail: `服务半径内 ${within} 个充电站，需比较服务能力`,
+        evidenceIds: [...competitionEv, ...opportunityEv],
+      });
+    }
+    if (competition && competition.overlapRatio >= 0.5) {
+      risks.push({
+        code: "coverage_overlap",
+        label: "全域重叠覆盖高",
+        severity: "medium",
+        detail: `竞争分析重叠覆盖率 ${(competition.overlapRatio * 100).toFixed(0)}%，新增站点可能重复覆盖`,
+        evidenceIds: competitionEv,
+      });
+    }
+    if (c.districtBasis && c.districtBasis !== "exact") {
+      risks.push({
+        code: "boundary",
+        label: "区县归属为近似值",
+        severity: "low",
+        detail: `区县归属依据：${c.districtBasis}，边界需以权威边界复核`,
+        evidenceIds: [],
+      });
+    }
+    risks.push({
+      code: "missing_key_data",
+      label: "关键经营数据缺失",
+      severity: "high",
+      detail: "未接入车流、充电订单、枪数/功率/价格、建设与运营成本，无法测算收益或回本周期",
+      evidenceIds: [],
+    });
+    if (quality && quality.level === "low") {
+      risks.push({
+        code: "unverified_assumption",
+        label: "推荐依赖未验证假设",
+        severity: "high",
+        detail: "结论依赖「POI 密度≈真实需求」的未验证假设",
+        evidenceIds: qualityEv,
+      });
+    }
+
+    const strengths: string[] = [];
+    if (Number(c.metrics.demandScore) >= 70) strengths.push(`需求代理指数 ${Math.round(Number(c.metrics.demandScore))}（类别加权 POI 密度）`);
+    if (Number(c.metrics.supplyGapScore) >= 60) strengths.push(`供给缺口分 ${Math.round(Number(c.metrics.supplyGapScore))}（最近站距离较远）`);
+    if (Number(c.metrics.competitionScore) >= 60) strengths.push(`竞争分 ${Math.round(Number(c.metrics.competitionScore))}（周边站点较少）`);
+
+    const weaknesses: string[] = [];
+    if (c.grade === "C" || c.score < 50) weaknesses.push("机会评分偏低，空间条件一般");
+    if (within >= 8) weaknesses.push("半径内现有站点偏多");
+
+    const notRecommendedReasons: string[] = [];
+    if (c.score < 50) notRecommendedReasons.push("机会评分低于 50，现有证据不足以支持进入");
+    if (quality?.level === "low" && nearest !== null && nearest < 300) notRecommendedReasons.push("数据代表性低且被现有站点近距离覆盖");
+
+    const unverified = [
+      "真实车流量与充电订单量",
+      "周边场站枪数、功率、价格与利用率",
+      "车位产权/租期、电容与消防条件",
+      "建设与运营成本、补贴政策",
+    ];
+
+    return {
+      candidateId: c.candidateId ?? `rank-${c.rank}`,
+      rank: c.rank,
+      name: c.name,
+      strengths,
+      weaknesses,
+      risks,
+      counterEvidence: risks.filter((r) => r.severity === "high").map((r) => `${r.label}：${r.detail}`),
+      unverified,
+      notRecommendedReasons,
+    };
+  });
+
+  const overallRisks: RiskItem[] = [];
+  if (!quality) {
+    overallRisks.push({ code: "data_sufficiency", label: "缺少数据质量评估", severity: "high", detail: "无法判断数据是否足以支撑推荐", evidenceIds: [] });
+  } else if (!quality.sufficient) {
+    overallRisks.push({ code: "data_sufficiency", label: "城市数据不足", severity: "high", detail: "设施或需求样本未达最低门槛，禁止推荐", evidenceIds: qualityEv });
+  }
+  if (candidates.length === 0) {
+    overallRisks.push({ code: "no_candidate", label: "没有候选区域", severity: "high", detail: "现有约束下没有可评估候选，不能给出推荐", evidenceIds: [] });
+  }
+  overallRisks.push({
+    code: "missing_operating_data",
+    label: "缺少经营数据",
+    severity: "high",
+    detail: "未获取车流、订单、电价、建设与运营成本，任何收益/回本测算都不可信",
+    evidenceIds: [],
+  });
+
+  return {
+    candidates: rows,
+    overallRisks,
+    counterQuestions: [
+      "候选区域的需求是否只是 POI 采集偏置造成的？",
+      "半径内已有站点是否已经覆盖了这部分需求？",
+      "如果车流/订单只有当前估计的一半，结论会反转吗？",
+      "候选区县归属与空间边界是否被误判？",
+      "还有哪些替代区域没有被纳入比较？",
+    ],
+    unverified: [
+      "真实车流/订单",
+      "枪数/功率/价格/利用率",
+      "车位产权/电容/消防",
+      "建设与运营成本",
+    ],
+    dataGaps: quality
+      ? [`需求 POI 代表性 ${quality.level}`, `缓存检索中心 ${quality.cacheQueryCenters} 个`, "未接入运营数据"]
+      : ["未取得数据质量评估", "未接入运营数据"],
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+/** 服务端决策：不把机会评分包装成收益；数据不足时强制拒绝推荐。 */
+export function decideFromEvidence(opts: {
+  candidates: CandidateDraft[];
+  trust: AgentTrust;
+  quality: DataQualityAssessment | null;
+  hypotheses: Array<{ code: string; status: string }>;
+  dataInsufficient: boolean;
+  haltedReason?: string | null;
+}): StrategyDecisionResult {
+  const { candidates, trust, quality } = opts;
+  const h1 = opts.hypotheses.find((h) => h.code === "H1");
+  const baseEvidenceNote = "机会评分为空间代理指标，不代表收益或回本周期";
+
+  if (opts.dataInsufficient || (h1 && h1.status === "rejected")) {
+    return {
+      decisionType: "insufficient_data",
+      recommendedCandidateId: null,
+      rationale:
+        "现有数据不足以形成可靠的投资判断：城市数据未达到最低分析门槛，系统已停止候选筛选与推荐。" +
+        "请先补充该城市充电设施与需求 POI 数据（或切换到已完成数据集的城市），再重新发起调查。",
+      conditions: [],
+      nextActions: ["在城市数据中心完成该城市数据采集", "补充后重新发起调查", "如已有线下数据，可导入后再评估"],
+      confidence: "high",
+      evidenceIds: [],
+    };
+  }
+
+  if (candidates.length === 0) {
+    return {
+      decisionType: "not_recommended",
+      recommendedCandidateId: null,
+      rationale:
+        `数据可分析，但在现有约束下没有满足条件的机会区域${opts.haltedReason ? `（${opts.haltedReason}）` : ""}。` +
+        "系统未生成虚假候选，也不建议在缺少可评估区域时推进。",
+      conditions: [],
+      nextActions: ["放宽预算/数量/区县约束后重试", "复核需求类别是否过窄", "补充数据后重新评估"],
+      confidence: "medium",
+      evidenceIds: [],
+    };
+  }
+
+  const top = [...candidates].sort((a, b) => b.score - a.score)[0]!;
+  const topRow = candidates.find((c) => c.rank === top.rank)!;
+  const lowRepresentativeness = quality?.level === "low";
+  const h2 = opts.hypotheses.find((h) => h.code === "H2");
+  const h6 = opts.hypotheses.find((h) => h.code === "H6");
+  const invLevel = trust.investment.level;
+
+  const conditions = [
+    "补充目标区域车流与充电订单数据，验证需求真实性",
+    "核查周边场站枪数、功率、价格与利用率",
+    "现场核实车位产权/租期、电容与消防条件",
+    "获取建设与运营成本，完成投资测算",
+  ];
+  const nextActions = [
+    `对 #${topRow.rank} ${topRow.name} 做现场踏勘`,
+    "向物业/业主确认进场与分成方案",
+    "核实区域控规、充电设施规划与补贴政策",
+  ];
+
+  if (invLevel === "low" || lowRepresentativeness || h2?.status === "rejected" || topRow.score < 50) {
+    return {
+      decisionType: "further_investigation",
+      recommendedCandidateId: null,
+      rationale:
+        `当前证据不足以支持推荐：#${topRow.rank} ${topRow.name} 机会分 ${topRow.score}，` +
+        `投资决策可信度 ${invLevel}${lowRepresentativeness ? "（需求代表性 low）" : ""}` +
+        `${h2?.status === "rejected" ? "，且需求 POI 存在明显空间偏置" : ""}。` +
+        `该结果只能作为调查线索：${baseEvidenceNote}。`,
+      conditions,
+      nextActions: [
+        ...nextActions,
+        "补齐代表性不足区域的需求样本后再比较",
+      ],
+      confidence: "medium",
+      evidenceIds: [],
+    };
+  }
+
+  if (invLevel === "high" && h6?.status === "supported" && topRow.score >= 60) {
+    return {
+      decisionType: "recommended",
+      recommendedCandidateId: topRow.candidateId ?? null,
+      rationale:
+        `现有证据支持优先考察 #${topRow.rank} ${topRow.name}：机会分 ${topRow.score}（${topRow.grade} 级），` +
+        `需求 ${Math.round(Number(topRow.metrics.demandScore))}、缺口 ${Math.round(Number(topRow.metrics.supplyGapScore))}、` +
+        `竞争 ${Math.round(Number(topRow.metrics.competitionScore))}；数据可信度 ${trust.data.level}。` +
+        `推荐仅表示值得进一步考察，${baseEvidenceNote}。`,
+      conditions,
+      nextActions,
+      confidence: "medium",
+      evidenceIds: [],
+    };
+  }
+
+  return {
+    decisionType: "conditional",
+    recommendedCandidateId: topRow.candidateId ?? null,
+    rationale:
+      `在满足前置条件后可以考虑 #${topRow.rank} ${topRow.name}（机会分 ${topRow.score}，${topRow.grade} 级）：` +
+      `数据可信度 ${trust.data.level}、投资决策可信度 ${invLevel}。` +
+      `未完成实地与经营数据核验前，不应把它当作投资决策。`,
+    conditions,
+    nextActions,
+    confidence: "medium",
+    evidenceIds: [],
+  };
+}
+
+/** 证据归属校验：只接受本任务、本城市、真实存在的证据 ID。 */
+export async function validateEvidenceIds(taskId: string, cityAdcode: string, ids: string[]): Promise<{ valid: string[]; rejected: string[] }> {
+  if (ids.length === 0) return { valid: [], rejected: [] };
+  const rows = await prisma.agentEvidence.findMany({
+    where: { id: { in: [...new Set(ids)] }, taskId, cityAdcode },
+    select: { id: true },
+  });
+  const valid = rows.map((r) => r.id);
+  const validSet = new Set(valid);
+  return { valid, rejected: [...new Set(ids)].filter((id) => !validSet.has(id)) };
+}
+
+/** 任务级执行入口（由 executor 在无可用模型时调用）。 */
+export async function runStrategyTask(taskId: string): Promise<void> {
+  const task = await prisma.agentTask.findUnique({ where: { id: taskId } });
+  if (!task) throw Errors.notFound("智能体任务");
+  if (task.status === "cancelled") return;
+
+  const city = await requireCity(task.cityAdcode).catch(() => null);
+  if (!city) {
+    await prisma.agentTask.update({
+      where: { id: taskId },
+      data: { status: "failed", error: "城市不存在或未启用，任务无法执行", finishedAt: new Date() },
+    });
+    return;
+  }
+
+  const requirement = task.requirement as unknown as AgentRequirement;
+  const budget = parseBudget(task.budget);
+  const startedAt = new Date();
+
+  // 并发保护：原子抢占运行权，避免重复执行写重复候选/决策；旧协程由 startedAt 代次校验退出
+  const claim = await prisma.agentTask.updateMany({
+    where: { id: taskId, status: { in: ["queued", "failed", "cancelled"] } },
+    data: { status: "running", startedAt },
+  });
+  if (claim.count === 0) {
+    throw Errors.invalid(`任务当前状态不允许重复启动策略引擎（${task.status}）`);
+  }
+  const deadline = startedAt.getTime() + budget.maxMinutes * 60 * 1000;
+  const ctx: ToolContext = { taskId, cityAdcode: task.cityAdcode, cityName: city.name, requirement, artifacts: {} };
+  const toolEvidence = new Map<string, string[]>();
+  const evidenceByKind = new Map<string, string[]>();
+  let toolCalls = 0;
+  let modelCalls = 0;
+  let haltedReason: string | null = null;
+
+  // 重试：清理同一任务的旧策略（级联删除任务/假设/调整），避免历史记录混入新结论
+  const old = await prisma.strategyPlan.findUnique({ where: { taskId } });
+  if (old) await prisma.strategyPlan.delete({ where: { id: old.id } });
+
+  const { seeds, hypotheses } = buildSeeds(requirement);
+  const plan = await prisma.strategyPlan.create({
+    data: {
+      taskId,
+      investigationId: task.investigationId,
+      cityAdcode: task.cityAdcode,
+      goal: `在${city.name}评估${requirement.categories.length > 0 ? requirement.categories.join("/") : "充电设施"}投资机会，并给出可追溯的决策建议`,
+      scope: {
+        cityAdcode: task.cityAdcode,
+        cityName: city.name,
+        districts: requirement.districts,
+        radiusM: requirement.radiusM,
+        gridM: requirement.gridM,
+        categories: requirement.categories,
+      } as unknown as object,
+      constraints: {
+        budgetWan: requirement.budgetWan,
+        targetCount: requirement.targetCount,
+        facilityType: requirement.facilityType,
+        notes: requirement.notes,
+      } as unknown as object,
+      focus: [
+        "数据是否足以支撑推荐",
+        "需求 POI 的空间代表性",
+        "供给缺口是否真实",
+        "竞争结构是否可进入",
+        "盲区是否由数据缺失造成",
+        "候选之间是否存在可区分差异",
+      ] as unknown as object,
+      stopConditions: [
+        "数据不足（H1 被否定）→ 停止候选筛选与推荐",
+        `工具调用超过 ${budget.maxToolCalls} 次`,
+        `总时长超过 ${budget.maxMinutes} 分钟`,
+        "用户取消任务",
+      ] as unknown as object,
+      expectedOutputs: [
+        "策略任务清单与执行状态",
+        "假设验证结论（支持/否定/证据不足）",
+        "动态调整记录",
+        "结构化风险研判",
+        "证据驱动的决策建议",
+      ] as unknown as object,
+      status: "active",
+      maxRounds: budget.maxRounds,
+      maxToolCalls: budget.maxToolCalls,
+      timeBudgetMs: budget.maxMinutes * 60 * 1000,
+      source: "deterministic",
+      startedAt,
+    },
+  });
+
+  const orderBase = new Map(seeds.map((s, i) => [s.strategyId, i + 1]));
+  await prisma.strategyTask.createMany({
+    data: seeds.map((s) => ({
+      planId: plan.id,
+      taskId,
+      strategyId: s.strategyId,
+      title: s.title,
+      objective: s.objective,
+      hypothesisCode: s.hypothesisCode,
+      requiredTools: s.requiredTools as unknown as object,
+      dependencies: s.dependencies as unknown as object,
+      priority: s.priority,
+      successCriteria: s.successCriteria as unknown as object,
+      stopConditions: s.stopConditions as unknown as object,
+      orderIndex: orderBase.get(s.strategyId)!,
+    })),
+  });
+  await prisma.investigationHypothesis.createMany({
+    data: hypotheses.map((h) => ({
+      planId: plan.id,
+      taskId,
+      code: h.code,
+      statement: h.statement,
+      source: h.source,
+      verificationCriteria: h.criteria as unknown as object,
+      toolsPlanned: h.tools as unknown as object,
+    })),
+  });
+
+  await prisma.agentTask.update({
+    where: { id: taskId },
+    data: {
+      status: "running",
+      startedAt,
+      mode: "strategy",
+      modelName: null,
+      modelError: null,
+      error: null,
+      progress: 0,
+      summary: null,
+      reportId: null,
+      trust: Prisma.JsonNull,
+      toolCallCount: 0,
+      modelCalls: 0,
+    },
+  });
+  await syncTaskPlan(taskId, plan.id);
+
+  const planCtx = { id: plan.id, taskId, round: 0 };
+  let risk: RiskAssessment | null = null;
+  let decision: StrategyDecisionResult | null = null;
+
+  try {
+    for (let guard = 0; guard < 48; guard += 1) {
+      if (await isSuperseded(taskId, startedAt)) return;
+      if (Date.now() > deadline) {
+        haltedReason = "时间预算耗尽";
+        break;
+      }
+
+      const tasks = await prisma.strategyTask.findMany({ where: { planId: plan.id }, orderBy: { orderIndex: "asc" } });
+      const pending = tasks.filter((t) => t.status === "pending");
+      if (pending.length === 0) break;
+
+      const byId = new Map(tasks.map((t) => [t.strategyId, t]));
+      const runnable = pending.filter((t) =>
+        (t.dependencies as string[]).every((d) => {
+          const dep = byId.get(d);
+          return !dep || ["completed", "skipped"].includes(dep.status);
+        }),
+      );
+      if (runnable.length === 0) {
+        await prisma.strategyTask.updateMany({ where: { planId: plan.id, status: "pending" }, data: { status: "blocked", error: "依赖任务未能完成" } });
+        haltedReason = haltedReason ?? "策略依赖无法满足";
+        break;
+      }
+      runnable.sort((a, b) => b.priority - a.priority || a.orderIndex - b.orderIndex);
+      const current = runnable[0]!;
+
+      // 数据不足：S1 之后立即短路，剩余空间调查全部跳过（不允许"带着不足数据继续算"）
+      if (current.strategyId !== "S1" && !["S9", "S10"].includes(current.strategyId)) {
+        const h1 = await prisma.investigationHypothesis.findUnique({ where: { taskId_code: { taskId, code: "H1" } } });
+        if (h1?.status === "rejected") {
+          await prisma.strategyTask.updateMany({
+            where: { planId: plan.id, strategyId: { notIn: ["S1", "S9", "S10"] }, status: "pending" },
+            data: { status: "skipped", summary: "数据不足，停止空间调查" },
+          });
+          haltedReason = "数据不足，已停止候选筛选与推荐";
+          await prisma.strategyPlan.update({ where: { id: plan.id }, data: { status: "blocked", blockedReason: haltedReason } });
+          await syncTaskPlan(taskId, plan.id);
+          continue;
+        }
+      }
+
+      if (current.strategyId === "S9") {
+        await prisma.strategyTask.update({ where: { id: current.id }, data: { status: "running", startedAt: new Date() } });
+        risk = assessCandidateRisks(ctx, evidenceByKind);
+        const summary = `风险研判完成：${risk.candidates.length} 个候选，${risk.overallRisks.length} 项整体风险，${risk.counterQuestions.length} 条反向质疑`;
+        await prisma.strategyTask.update({
+          where: { id: current.id },
+          data: { status: "completed", finishedAt: new Date(), summary, evidenceIds: (evidenceByKind.get("data_quality") ?? []) as unknown as object },
+        });
+        await syncTaskPlan(taskId, plan.id);
+        continue;
+      }
+
+      if (current.strategyId === "S10") {
+        await prisma.strategyTask.update({ where: { id: current.id }, data: { status: "running", startedAt: new Date() } });
+        const hypothesesNow = await prisma.investigationHypothesis.findMany({ where: { planId: plan.id }, select: { code: true, status: true } });
+        const drafts = ctx.artifacts.candidates ?? [];
+        const quality = ctx.artifacts.quality ?? null;
+        const trust = computeTrust({
+          quality,
+          datasetCompleteness: ctx.artifacts.dataset?.completeness ?? 0,
+          datasetUpdatedAt: ctx.artifacts.dataset?.lastCollectedAt ?? null,
+          evidenceCount: [...toolEvidence.values()].flat().length,
+          spatialEvidenceCount: (evidenceByKind.get("spatial_coverage")?.length ?? 0) + (evidenceByKind.get("spatial_density")?.length ?? 0) + (evidenceByKind.get("spatial_competition")?.length ?? 0),
+          candidateCount: drafts.length,
+          modelJudgementComplete: false,
+          mode: "strategy",
+        });
+        const riskNow = risk ?? assessCandidateRisks(ctx, evidenceByKind);
+        decision = decideFromEvidence({
+          candidates: drafts,
+          trust,
+          quality,
+          hypotheses: hypothesesNow,
+          dataInsufficient: quality ? !quality.sufficient : true,
+          haltedReason,
+        });
+
+        // 证据：把决策关联到真实证据（服务端校验归属）
+        const candidateEvidence = (evidenceByKind.get("candidates") ?? []);
+        const qualityEvidence = evidenceByKind.get("data_quality") ?? [];
+        const decisionEvidence = [...qualityEvidence, ...candidateEvidence];
+        const { valid, rejected } = await validateEvidenceIds(taskId, task.cityAdcode, decisionEvidence);
+        if (rejected.length > 0) {
+          logger.warn("strategy_evidence_rejected", { taskId, rejected });
+        }
+        const recommendedRow = decision.recommendedCandidateId
+          ? await prisma.agentCandidate.findFirst({ where: { taskId, id: decision.recommendedCandidateId }, select: { id: true } })
+          : null;
+        const recommendedCandidateId = recommendedRow?.id ?? null;
+
+        await prisma.agentDecision.upsert({
+          where: { taskId },
+          create: {
+            taskId,
+            recommendedCandidateId,
+            rationale: decision.rationale,
+            uncertainty: [...riskNow.unverified, ...riskNow.overallRisks.map((r) => `${r.label}：${r.detail}`)] as unknown as object,
+            evidenceIds: valid as unknown as object,
+            counterQuestions: riskNow.counterQuestions as unknown as object,
+            confidence: decision.confidence,
+            decisionType: decision.decisionType,
+            conditions: decision.conditions as unknown as object,
+            riskAssessment: riskNow as unknown as object,
+            nextActions: decision.nextActions as unknown as object,
+            strategyPlanId: plan.id,
+          },
+          update: {
+            recommendedCandidateId,
+            rationale: decision.rationale,
+            uncertainty: [...riskNow.unverified, ...riskNow.overallRisks.map((r) => `${r.label}：${r.detail}`)] as unknown as object,
+            evidenceIds: valid as unknown as object,
+            counterQuestions: riskNow.counterQuestions as unknown as object,
+            confidence: decision.confidence,
+            decisionType: decision.decisionType,
+            conditions: decision.conditions as unknown as object,
+            riskAssessment: riskNow as unknown as object,
+            nextActions: decision.nextActions as unknown as object,
+            strategyPlanId: plan.id,
+          },
+        });
+
+        const summary = `决策类型：${decision.decisionType}；可信度 ${decision.confidence}；证据 ${valid.length} 条`;
+        await prisma.strategyTask.update({
+          where: { id: current.id },
+          data: { status: "completed", finishedAt: new Date(), summary, evidenceIds: valid as unknown as object },
+        });
+        await syncTaskPlan(taskId, plan.id);
+        continue;
+      }
+
+      // 正常策略任务：真实工具执行
+      await prisma.strategyTask.update({
+        where: { id: current.id },
+        data: { status: "running", startedAt: new Date(), round: planCtx.round },
+      });
+      await syncTaskPlan(taskId, plan.id);
+
+      const tools = current.requiredTools as ToolName[];
+      const evIds: string[] = [];
+      const summaries: string[] = [];
+      let failed = 0;
+
+      for (const tool of tools) {
+        if (toolCalls >= budget.maxToolCalls) throw new BudgetExhaustedError(`工具调用预算耗尽（>${budget.maxToolCalls} 次），已停止继续调查`);
+        const args = toolArgs(current.strategyId, requirement, ctx);
+        const callRow = await prisma.agentToolCall.create({
+          data: {
+            taskId,
+            stepIndex: current.orderIndex,
+            source: "strategy",
+            round: planCtx.round,
+            tool,
+            args: args as unknown as object,
+            cityKey: task.cityAdcode,
+            status: "ok",
+            resultSummary: "",
+            evidence: {} as unknown as object,
+            sources: [] as unknown as object,
+            durationMs: 0,
+          },
+        });
+        toolCalls += 1;
+        const t0 = Date.now();
+        try {
+          const result = await withTimeout(runTool(tool, args, ctx), TOOL_TIMEOUT_MS, `工具 ${tool}`);
+          const evidence = await prisma.agentEvidence.create({
+            data: {
+              taskId,
+              toolCallId: callRow.id,
+              kind: result.evidence.kind,
+              label: result.evidence.label,
+              source: result.evidence.source,
+              sourceId: result.evidence.sourceId ?? null,
+              cityAdcode: task.cityAdcode,
+              algorithmVersion: result.evidence.algorithmVersion ?? null,
+              params: (result.evidence.params ?? {}) as unknown as object,
+              summary: (result.evidence.summary ?? {}) as unknown as object,
+            },
+          });
+          evIds.push(evidence.id);
+          const key = tool === "analyze_competition" && current.strategyId === "S4b" ? "analyze_competition@candidate" : tool;
+          toolEvidence.set(key, [...(toolEvidence.get(key) ?? []), evidence.id]);
+          evidenceByKind.set(result.evidence.kind, [...(evidenceByKind.get(result.evidence.kind) ?? []), evidence.id]);
+          summaries.push(result.summary);
+          await prisma.agentToolCall.update({
+            where: { id: callRow.id },
+            data: {
+              status: "ok",
+              resultSummary: result.summary.slice(0, 500),
+              evidence: { citations: result.citations, evidenceId: evidence.id } as unknown as object,
+              sources: result.citations as unknown as object,
+              durationMs: Date.now() - t0,
+            },
+          });
+        } catch (e) {
+          failed += 1;
+          const msg = errorMessage(e);
+          logger.warn("strategy_tool_failed", { taskId, tool, message: msg });
+          await prisma.agentToolCall.update({
+            where: { id: callRow.id },
+            data: { status: "error", errorMessage: msg, resultSummary: "", durationMs: Date.now() - t0 },
+          });
+          summaries.push(`${tool} 失败：${msg}`);
+        }
+        await prisma.agentTask.update({ where: { id: taskId }, data: { toolCallCount: toolCalls } });
+      }
+
+      const hypothesisCode = current.hypothesisCode;
+      if (hypothesisCode) {
+        const evaluation = evaluateHypothesis(hypothesisCode, ctx, toolEvidence);
+        await prisma.investigationHypothesis.update({
+          where: { taskId_code: { taskId, code: hypothesisCode } },
+          data: {
+            status: evaluation.status,
+            conclusion: evaluation.conclusion,
+            confidence: evaluation.confidence,
+            supportingEvidenceIds: evaluation.supportingEvidenceIds as unknown as object,
+            opposingEvidenceIds: evaluation.opposingEvidenceIds as unknown as object,
+            unresolved: evaluation.unresolved as unknown as object,
+            toolsExecuted: [...new Set([...(tools as string[])])] as unknown as object,
+            verifiedAt: new Date(),
+          },
+        });
+      }
+
+      const status: StrategyTaskStatus = failed === tools.length && tools.length > 0 ? "failed" : "completed";
+      await prisma.strategyTask.update({
+        where: { id: current.id },
+        data: {
+          status,
+          finishedAt: new Date(),
+          summary: summaries.join("；").slice(0, 1000) || "完成",
+          error: failed > 0 ? `${failed}/${tools.length} 个工具失败` : null,
+          evidenceIds: evIds as unknown as object,
+        },
+      });
+      await syncTaskPlan(taskId, plan.id);
+
+      // ===== 动态策略调整（证据驱动，不是固定顺序）=====
+      if (current.strategyId === "S2") {
+        const h2 = await prisma.investigationHypothesis.findUnique({ where: { taskId_code: { taskId, code: "H2" } } });
+        if (h2?.status === "rejected" && planCtx.round < budget.maxRounds) {
+          const all = await prisma.strategyTask.findMany({ where: { planId: plan.id }, orderBy: { orderIndex: "asc" } });
+          await addDynamicTask({
+            plan: planCtx,
+            seed: {
+              strategyId: "S2b",
+              title: "需求集中度复核（细格网）",
+              objective: "用 500m 格网与全类别样本复核需求是否只是局部集中，避免把局部 POI 当作全区需求",
+              hypothesisCode: "H2",
+              requiredTools: ["analyze_density"],
+              dependencies: ["S2"],
+              priority: 93,
+              successCriteria: ["得到细格网热点与最大热点占比", "H2 可给出最终结论"],
+              stopConditions: ["仍无法区分时保持 inconclusive，不强行判定"],
+            },
+            evidenceIds: toolEvidence.get("analyze_density") ?? [],
+            reason: `H2 被否定（需求 POI 存在空间偏置），按调查策略转为更细格网的集中度复核，而不是继续放大需求结论`,
+            trigger: "hypothesis_rejected",
+            allTasks: all,
+          });
+        }
+      }
+
+      if (current.strategyId === "S7") {
+        const drafts = ctx.artifacts.candidates ?? [];
+        const dense = drafts.find((c) => Number(c.metrics.facilityWithinRadius ?? 0) >= 8 || Number(c.metrics.nearestFacilityM ?? 9999) < 300);
+        if (dense && planCtx.round < budget.maxRounds) {
+          const all = await prisma.strategyTask.findMany({ where: { planId: plan.id }, orderBy: { orderIndex: "asc" } });
+          await addDynamicTask({
+            plan: planCtx,
+            seed: {
+              strategyId: "S4b",
+              title: "候选点竞争复核",
+              objective: `对竞争最密集的候选（#${dense.rank} ${dense.name}）做点级竞争复核，验证「竞争激烈」是否成立`,
+              hypothesisCode: "H4",
+              requiredTools: ["analyze_competition"],
+              dependencies: ["S7"],
+              priority: 64,
+              successCriteria: ["得到候选点 500/1000/2000m 站点数与最近站", "H4 更新结论"],
+              stopConditions: ["无候选时跳过"],
+            },
+            evidenceIds: toolEvidence.get("search_candidate_areas") ?? [],
+            reason: `候选 #${dense.rank} 半径内已有 ${dense.metrics.facilityWithinRadius ?? "未知"} 个站点，需点级复核竞争，而不是用全域竞争结果代替`,
+            trigger: "metric_threshold",
+            allTasks: all,
+          });
+        }
+      }
+
+      if (failed > 0 && failed === tools.length && tools.length > 0) {
+        const all = await prisma.strategyTask.findMany({ where: { planId: plan.id }, orderBy: { orderIndex: "asc" } });
+        await recordAdjustment({
+          planId: plan.id,
+          taskId,
+          round: planCtx.round,
+          trigger: "tool_failure",
+          reason: `${current.strategyId} 的全部工具执行失败，后续结论不得依赖该任务，可信度降级`,
+          before: planSnapshot(all),
+          after: planSnapshot(all),
+          evidenceIds: evIds,
+        });
+      }
+    }
+
+    // 预算/依赖导致未完成：补齐 S9/S10，保证有决策但不伪装成功
+    if (!decision) {
+      const tasks = await prisma.strategyTask.findMany({ where: { planId: plan.id }, orderBy: { orderIndex: "asc" } });
+      const unfinished = tasks.filter((t) => ["pending", "running", "blocked"].includes(t.status));
+      if (unfinished.length > 0) {
+        await prisma.strategyTask.updateMany({
+          where: { planId: plan.id, status: { in: ["pending", "running", "blocked"] } },
+          data: { status: "skipped", summary: haltedReason ?? "调查提前结束" },
+        });
+      }
+      const hypothesesNow = await prisma.investigationHypothesis.findMany({ where: { planId: plan.id }, select: { code: true, status: true } });
+      const quality = ctx.artifacts.quality ?? null;
+      const trust = computeTrust({
+        quality,
+        datasetCompleteness: ctx.artifacts.dataset?.completeness ?? 0,
+        datasetUpdatedAt: ctx.artifacts.dataset?.lastCollectedAt ?? null,
+        evidenceCount: [...toolEvidence.values()].flat().length,
+        spatialEvidenceCount: evidenceByKind.get("spatial_coverage")?.length ?? 0,
+        candidateCount: (ctx.artifacts.candidates ?? []).length,
+        modelJudgementComplete: false,
+        mode: "strategy",
+      });
+      decision = decideFromEvidence({
+        candidates: ctx.artifacts.candidates ?? [],
+        trust,
+        quality,
+        hypotheses: hypothesesNow,
+        dataInsufficient: quality ? !quality.sufficient : true,
+        haltedReason,
+      });
+      risk = risk ?? assessCandidateRisks(ctx, evidenceByKind);
+      const valid = (await validateEvidenceIds(taskId, task.cityAdcode, [...(evidenceByKind.get("data_quality") ?? []), ...(evidenceByKind.get("candidates") ?? [])])).valid;
+      await prisma.agentDecision.upsert({
+        where: { taskId },
+        create: {
+          taskId,
+          recommendedCandidateId: null,
+          rationale: `${decision.rationale}${haltedReason ? `（调查提前结束：${haltedReason}）` : ""}`,
+          uncertainty: risk.unverified as unknown as object,
+          evidenceIds: valid as unknown as object,
+          counterQuestions: risk.counterQuestions as unknown as object,
+          confidence: "low",
+          decisionType: "insufficient_data",
+          conditions: [] as unknown as object,
+          riskAssessment: risk as unknown as object,
+          nextActions: decision.nextActions as unknown as object,
+          strategyPlanId: plan.id,
+        },
+        update: {},
+      });
+      decision = { ...decision, decisionType: "insufficient_data", recommendedCandidateId: null, confidence: "low" };
+    }
+
+    // 候选落库（与 V2.5 一致：仅在数据充分且筛选成功时）
+    const drafts = ctx.artifacts.candidates ?? [];
+    const quality = ctx.artifacts.quality ?? null;
+    if (drafts.length > 0 && quality?.sufficient) {
+      const existingCount = await prisma.agentCandidate.count({ where: { taskId } });
+      if (existingCount === 0) {
+        const candEvidence = (evidenceByKind.get("candidates") ?? [])[0] ?? null;
+        for (const d of drafts) {
+          await prisma.agentCandidate.create({
+            data: {
+              taskId,
+              rank: d.rank,
+              name: d.name,
+              cityAdcode: task.cityAdcode,
+              districtName: d.districtName,
+              districtBasis: d.districtBasis,
+              centerLng: d.centerLng,
+              centerLat: d.centerLat,
+              cellM: d.cellM,
+              score: d.score,
+              grade: d.grade,
+              confidence: d.confidence,
+              metrics: d.metrics as unknown as object,
+              coverage: (d.coverage ?? {}) as unknown as object,
+              competition: (d.competition ?? {}) as unknown as object,
+              strengths: d.strengths as unknown as object,
+              risks: d.risks as unknown as object,
+              investigations: d.investigations as unknown as object,
+              aiJudgement: Prisma.JsonNull,
+              evidenceId: candEvidence,
+            },
+          });
+        }
+      }
+    }
+
+    const finalTasks = await prisma.strategyTask.findMany({ where: { planId: plan.id }, orderBy: { orderIndex: "asc" } });
+    const failedTasks = finalTasks.filter((t) => t.status === "failed");
+    const trust = computeTrust({
+      quality: ctx.artifacts.quality ?? null,
+      datasetCompleteness: ctx.artifacts.dataset?.completeness ?? 0,
+      datasetUpdatedAt: ctx.artifacts.dataset?.lastCollectedAt ?? null,
+      evidenceCount: [...toolEvidence.values()].flat().length,
+      spatialEvidenceCount:
+        (evidenceByKind.get("spatial_coverage")?.length ?? 0) +
+        (evidenceByKind.get("spatial_density")?.length ?? 0) +
+        (evidenceByKind.get("spatial_competition")?.length ?? 0) +
+        (evidenceByKind.get("spatial_blindspots")?.length ?? 0),
+      candidateCount: drafts.length,
+      modelJudgementComplete: false,
+      mode: "strategy",
+    });
+
+    // 可选模型风险复核：只允许解释，不得新增数字/证据
+    let modelNarrative: string | null = null;
+    if (task.modelConfigId && decision) {
+      const cfg = await prisma.modelConfig.findUnique({ where: { id: task.modelConfigId } });
+      if (cfg?.enabled && !capabilitiesAllowTools(cfg.capabilities)) {
+        try {
+          modelNarrative = await withTimeout(
+            chatWithUserModel(cfg.id, [
+              {
+                role: "system",
+                content:
+                  "你是充电设施投资策略的风险复核助手。只基于给定的真实指标做定性复核，禁止新增任何数字、收益、回本周期或未提供的证据；用中文输出 3 条以内的反向质疑或风险提示。",
+              },
+              {
+                role: "user",
+                content: JSON.stringify({
+                  city: city.name,
+                  decisionType: decision.decisionType,
+                  confidence: decision.confidence,
+                  hypotheses: await prisma.investigationHypothesis.findMany({ where: { planId: plan.id }, select: { code: true, status: true, conclusion: true } }),
+                  risks: risk,
+                  trust: trust.investment,
+                }).slice(0, 12000),
+              },
+            ]),
+            25000,
+            "模型风险复核",
+          );
+          modelCalls += 1;
+          await prisma.agentToolCall.create({
+            data: {
+              taskId,
+              tool: "model_risk_review",
+              args: { modelConfigId: cfg.id } as unknown as object,
+              cityKey: task.cityAdcode,
+              source: "model",
+              status: "ok",
+              resultSummary: "模型风险复核完成",
+              evidence: {} as unknown as object,
+              sources: [] as unknown as object,
+              durationMs: 0,
+            },
+          });
+        } catch (e) {
+          logger.warn("strategy_model_review_failed", { taskId, message: errorMessage(e) });
+        }
+      }
+    }
+
+    if (decision) {
+      await prisma.agentDecision.update({
+        where: { taskId },
+        data: { modelNarrative, confidence: decision.confidence },
+      });
+    }
+
+    try { await finalizeCandidateLifecycle(taskId); } catch (e) { logger.error("candidate_lifecycle_failed", { taskId, err: e }); }
+    const report = await createAgentReport(taskId);
+
+    const planStatus = failedTasks.length > 0 ? "completed" : haltedReason ? "blocked" : "completed";
+    await prisma.strategyPlan.update({
+      where: { id: plan.id },
+      data: {
+        status: planStatus,
+        blockedReason: haltedReason,
+        finishedAt: new Date(),
+        summary:
+          decision?.decisionType === "insufficient_data"
+            ? `数据不足：${haltedReason ?? "未达到分析门槛"}`
+            : `完成 ${finalTasks.filter((t) => t.status === "completed").length}/${finalTasks.length} 个策略任务，决策 ${decision?.decisionType ?? "unknown"}`,
+      },
+    });
+
+    const summary =
+      decision?.decisionType === "insufficient_data"
+        ? `数据不足，未生成推荐。${decision.rationale}`
+        : decision?.decisionType === "not_recommended"
+          ? `未见可推荐区域。${decision.rationale}`
+          : `策略调查完成（${finalTasks.filter((t) => t.status === "completed").length} 个任务，${toolCalls} 次工具调用）：${decision?.rationale ?? ""}${modelNarrative ? `\n\n模型风险复核（仅解释）：${modelNarrative}` : ""}`;
+
+    if (await isSuperseded(taskId, startedAt)) return;
+    await prisma.agentTask.update({
+      where: { id: taskId },
+      data: {
+        status: "succeeded",
+        progress: 100,
+        finishedAt: new Date(),
+        summary,
+        reportId: report.id,
+        toolCallCount: toolCalls,
+        modelCalls,
+        trust: trust as unknown as object,
+        mode: "strategy",
+      },
+    });
+    await syncTaskPlan(taskId, plan.id);
+
+    if (task.conversationId) {
+      await prisma.chatMessage.create({
+        data: {
+          sessionId: task.conversationId,
+          role: "assistant",
+          content: summary,
+          payload: { taskId, reportId: report.id, decisionType: decision?.decisionType, strategyPlanId: plan.id } as unknown as object,
+        },
+      });
+    }
+  } catch (e) {
+    const msg = errorMessage(e);
+    logger.warn("strategy_task_failed", { taskId, message: msg, toolCalls });
+    await prisma.strategyPlan.updateMany({ where: { id: plan.id }, data: { status: "failed", finishedAt: new Date(), blockedReason: msg } });
+    await prisma.strategyTask.updateMany({
+      where: { planId: plan.id, status: { in: ["pending", "running"] } },
+      data: { status: "failed", error: msg, finishedAt: new Date() },
+    });
+    await prisma.agentTask.update({
+      where: { id: taskId },
+      data: { status: "failed", error: msg, finishedAt: new Date(), toolCallCount: toolCalls, modelCalls },
+    });
+    if (task.conversationId) {
+      await prisma.chatMessage.create({
+        data: { sessionId: task.conversationId, role: "assistant", content: `策略调查失败：${msg}。未生成候选或报告，可重试。`, payload: { taskId, failed: true } as unknown as object },
+      });
+    }
+  }
+}

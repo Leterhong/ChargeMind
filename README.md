@@ -209,6 +209,8 @@ docs/             # 交付文档（见下）
 
 | 文档 | 内容 |
 |---|---|
+| [docs/v29-phase1-progress.md](docs/v29-phase1-progress.md) | **V2.9 Phase 1 实施进度**（策略引擎、假设验证、动态调整、风险研判、决策类型、API/UI、验收结果） |
+| [docs/v29-phase1-audit.md](docs/v29-phase1-audit.md) | **V2.9 Phase 1 审计**（现有 Agent 链路、固定流水线缺口、改造原则与目标架构） |
 | [docs/v27-phase3-acceptance.md](docs/v27-phase3-acceptance.md) | **V2.7 Phase 3 验收报告**（候选身份/生命周期/匹配/变化/报告、A–D、遗留） |
 | [docs/v27-phase3-design.md](docs/v27-phase3-design.md) | **V2.7 Phase 3 设计**（CandidateIdentity/Match/Change、算法、事务、API） |
 | [docs/v27-phase3-audit.md](docs/v27-phase3-audit.md) | **V2.7 Phase 3 审计**（现有候选/版本/证据缺口、历史兼容策略） |

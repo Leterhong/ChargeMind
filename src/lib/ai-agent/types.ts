@@ -94,6 +94,8 @@ export interface ToolExecutionResult {
 
 export interface CandidateDraft {
   rank: number;
+  /** V2.9：落库后的候选 ID（策略引擎决策关联用；筛选阶段为空） */
+  candidateId?: string | null;
   name: string;
   districtName: string | null;
   districtBasis: string | null;
@@ -197,7 +199,7 @@ export interface AgentTaskDetailDto {
   reportId: string | null;
   modelConfigId: string | null;
   toolCallCount: number;
-  mode: "model" | "deterministic" | "fallback";
+  mode: "model" | "deterministic" | "fallback" | "strategy";
   modelName: string | null;
   modelError: string | null;
   modelCalls: number;

@@ -377,6 +377,7 @@ model AgentTask {
   decision            AgentDecision?
   reports             Report[]
   requirementRevision AgentRequirementRevision?
+  strategyPlan        StrategyPlan?
 
   @@unique([investigationId, revision])
   @@index([cityAdcode, createdAt])
@@ -491,6 +492,15 @@ model AgentDecision {
   modelNarrative         String?
   counterQuestions       Json?
   confidence             String?
+  /// V2.9：recommended | conditional | further_investigation | not_recommended | insufficient_data
+  decisionType           String    @default("insufficient_data")
+  /// 条件成立才可推进的前置条件（实地/经营数据/证照）
+  conditions             Json?
+  /// 结构化风险研判（优势/劣势/风险/反向证据/未验证事项）
+  riskAssessment         Json?
+  /// 后续行动建议
+  nextActions            Json?
+  strategyPlanId         String?
   createdAt              DateTime  @default(now())
 }
 
@@ -554,6 +564,135 @@ model CandidateChange {
 
   @@index([investigationId, toTaskId])
   @@index([candidateKey])
+}
+
+// ===== V2.9 Phase 1：AI 策略决策引擎 =====
+
+/// 一次调查的策略计划（每个 AgentTask 唯一；由服务端生成，模型只能提出调整建议）
+model StrategyPlan {
+  id              String    @id @default(cuid())
+  taskId          String    @unique
+  task            AgentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  investigationId String?
+  cityAdcode      String
+  /// 本次调查要回答的决策问题
+  goal            String
+  /// 调查范围（区域/半径/类别/密度口径）
+  scope           Json
+  /// 核心约束（预算/数量/区县/数据边界）
+  constraints     Json
+  /// 调查重点（排序后的关注项）
+  focus           Json
+  /// 停止条件（数据不足/预算/关键假设被否定）
+  stopConditions  Json
+  /// 预期决策产物
+  expectedOutputs Json
+  /// draft | active | blocked | completed | failed
+  status          String    @default("draft")
+  round           Int       @default(0)
+  maxRounds       Int       @default(3)
+  maxToolCalls    Int       @default(18)
+  timeBudgetMs    Int       @default(180000)
+  /// deterministic | model_assisted
+  source          String    @default("deterministic")
+  summary         String?
+  blockedReason   String?
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  tasks       StrategyTask[]
+  hypotheses  InvestigationHypothesis[]
+  adjustments StrategyAdjustment[]
+
+  @@index([investigationId])
+  @@index([cityAdcode, createdAt])
+}
+
+/// 策略任务（结构化、可执行、有依赖与停止条件）
+model StrategyTask {
+  id              String       @id @default(cuid())
+  planId          String
+  plan            StrategyPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  taskId          String
+  /// 计划内稳定编号（S1 / S4b）
+  strategyId      String
+  title           String
+  objective       String
+  /// 关联假设编号（H1…）
+  hypothesisCode  String?
+  requiredTools   Json
+  /// 依赖的 strategyId 列表
+  dependencies    Json
+  priority        Int          @default(50)
+  /// pending | running | completed | failed | blocked | skipped
+  status          String       @default("pending")
+  successCriteria Json
+  stopConditions  Json
+  evidenceIds     Json?
+  round           Int          @default(0)
+  orderIndex      Int
+  summary         String?
+  error           String?
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@unique([planId, strategyId])
+  @@index([planId, status])
+  @@index([taskId])
+}
+
+/// 调查假设（提出 → 验证 → 成立/否定/证据不足）
+model InvestigationHypothesis {
+  id                    String       @id @default(cuid())
+  planId                String
+  plan                  StrategyPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  taskId                String
+  code                  String
+  statement             String
+  /// requirement | rule | model
+  source                String       @default("rule")
+  verificationCriteria  Json
+  toolsPlanned          Json
+  toolsExecuted         Json?
+  supportingEvidenceIds Json?
+  opposingEvidenceIds   Json?
+  /// pending | supported | rejected | inconclusive
+  status                String       @default("pending")
+  conclusion            String?
+  /// high | medium | low
+  confidence            String       @default("low")
+  unresolved            Json?
+  verifiedAt            DateTime?
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+
+  @@unique([taskId, code])
+  @@index([planId, status])
+}
+
+/// 策略调整记录（调整前后、触发证据、原因）
+model StrategyAdjustment {
+  id                 String       @id @default(cuid())
+  planId             String
+  plan               StrategyPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  taskId             String
+  round              Int
+  /// hypothesis_rejected | data_insufficient | tool_failure | metric_threshold | model_suggestion
+  trigger            String
+  reason             String
+  beforePlan         Json
+  afterPlan          Json
+  triggerEvidenceIds Json?
+  toolCallId         String?
+  modelCall          Boolean      @default(false)
+  createdAt          DateTime     @default(now())
+
+  @@index([planId, createdAt])
+  @@index([taskId])
 }
 
 // ===== V2.3：全国城市体系 =====
