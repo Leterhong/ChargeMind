@@ -365,6 +365,7 @@ M1 的声明假设 H8 没有被强行归入；H8 在最终决策中为 `not_adop
   - DecisionHypothesis 0
 - 真实 DeepSeek 运行后（任务 `cmxmyf0pz0002ez4gtlbawgo7`）：
   - 20 条新证据全部有明确归因状态（17 attributed / 3 not_used）
+  - 27 条 EvidenceHypothesisRelation（6 supporting / 14 opposing / 7 not_used）
   - 11 条 DecisionHypothesis
   - 0 pending / 0 unattributed / 0 legacy
 - 真实 M1/M2：
