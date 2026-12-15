@@ -408,14 +408,16 @@ export async function retryTask(taskId: string) {
   if (task.status === "running") throw Errors.invalid("任务正在运行，无需重试");
   if (task.status === "succeeded") throw Errors.invalid("任务已成功完成，无需重试");
 
-  const resume = task.status === "interrupted";
+  const resume = task.status === "interrupted" || task.status === "waiting_quota" || task.status === "paused";
   await prisma.collectionTask.update({
     where: { id: taskId },
     data: resume
-      ? { status: "queued", finishedAt: null }
+      ? { status: "queued", finishedAt: null, attempts: 0, lastError: null }
       : {
           status: "queued",
           finishedAt: null,
+          attempts: 0,
+          lastError: null,
           cursor: 0,
           doneUnits: 0,
           failedUnits: 0,

@@ -55,7 +55,7 @@ export async function claimTask(workerId: string): Promise<{ id: string } | null
       SELECT id FROM "CollectionTask"
       WHERE status IN ('queued', 'waiting_quota')
         AND ("leaseUntil" IS NULL OR "leaseUntil" < now())
-        AND attempts < "maxAttempts"
+        AND (attempts < "maxAttempts" OR status = 'waiting_quota')
       ORDER BY priority DESC, "createdAt" ASC
       LIMIT 1
       FOR UPDATE SKIP LOCKED

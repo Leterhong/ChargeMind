@@ -43,7 +43,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
     if (action === "resume") {
       if (task.status !== "paused") throw Errors.invalid(`任务状态 ${task.status} 不可恢复`);
-      await prisma.collectionTask.update({ where: { id }, data: { status: "queued", stopReason: null, lastError: null } });
+      await prisma.collectionTask.update({ where: { id }, data: { status: "queued", stopReason: null, lastError: null, attempts: 0 } });
       return ok({ resumed: id });
     }
     await retryTask(id);

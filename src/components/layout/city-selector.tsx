@@ -256,7 +256,7 @@ export function CitySelector({ currentAdcode, currentName, provinceName, dataCon
       </button>
 
       {open && (
-        <div className="absolute left-0 top-[calc(100%+6px)] z-50 w-[360px] rounded-card border border-surface-border bg-surface p-3 shadow-lg">
+        <div className="absolute right-0 top-[calc(100%+6px)] z-50 w-[min(360px,calc(100vw-96px))] max-h-[calc(100vh-80px)] overflow-hidden rounded-card border border-surface-border bg-surface p-3 shadow-lg">
           {/* 搜索 */}
           <div className="relative">
             <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted" />
