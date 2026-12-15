@@ -171,11 +171,12 @@ const SYSTEM_STRATEGY = `你是 ChargeMind 的 AI 策略顾问，服务对象是
 2. 所有结论必须可以追溯到真实证据；不得编造数字、POI、设施、评分或证据 ID。
 3. 机会评分只是空间代理指标，不是收益预测；缺少运营数据时不得承诺回报。
 4. 需求 POI 存在空间偏置；数据不足时不得建议生成候选或推荐。
-5. 只输出一个 JSON 对象，不要 Markdown/解释。`;
+5. 只输出一个 JSON 对象，不要 Markdown/解释。
+6. 每个候选任务的 requiredTools 最多 3 个，且必须来自给定 tools；最多建议 5 个任务。`;
 
 const SYSTEM_HYPOTHESIS = `你是 ChargeMind 的调查假设评审顾问。基于真实证据与已有假设，提出**新的可验证假设**或指出验证重点。
 禁止编造证据 ID、数字或工具；不得声称任何假设已经成立（状态只能由服务端根据真实工具结果判定）。
-只输出一个 JSON：{"hypotheses":[...],"focusNotes":[...]}。`;
+只输出一个 JSON：{"hypotheses":[...],"focusNotes":[...]}。不要 Markdown 代码围栏，不要额外说明。`;
 
 const SYSTEM_ADJUSTMENT = `你是 ChargeMind 的调查策略调整顾问。基于当前策略、假设状态与最新真实证据，判断是否需要调整调查。
 你可以建议：继续、优先验证某假设、插入新调查任务、调整优先级、跳过任务、要求补充数据、终止调查。
@@ -395,7 +396,7 @@ export async function adviseStrategy(runtime: AdvisorRuntime): Promise<{
       goal: "string",
       focus: ["string"],
       hypotheses: [{ statement: "string", rationale: "string", requiredEvidence: ["string"], validationCriteria: ["string"], relatedHypothesisCodes: ["H1"], priority: 50, uncertainty: "string" }],
-      tasks: [{ title: "string", objective: "string", requiredTools: ["<tools 中的 name>"], dependencies: ["<已有 strategyId>"], priority: 60, successCriteria: ["string"], stopConditions: ["string"], expectedEvidence: ["string"] }],
+      tasks: [{ title: "string", objective: "string", requiredTools: ["<tools 中的 name，最多 3 个>"], dependencies: ["<已有 strategyId>"], priority: 60, successCriteria: ["string"], stopConditions: ["string"], expectedEvidence: ["string"] }],
       priorities: [{ strategyId: "S2", priority: 90 }],
       stopConditions: ["string"],
       uncertainties: ["string"],

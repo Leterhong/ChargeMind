@@ -4,6 +4,7 @@ import { Errors, AppError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { requireCity } from "@/lib/city";
 import { runTool, type ToolContext, type ToolName } from "@/lib/ai-agent/tools";
+import { rulesForTask } from "@/lib/ai-agent/rule-versions";
 import { createAgentReport } from "@/lib/ai-agent/report";
 import { finalizeCandidateLifecycle } from "@/services/candidate-lifecycle";
 import { getDataset } from "@/services/city-dataset";
@@ -1291,6 +1292,8 @@ export async function runStrategyTask(taskId: string, deps: { advisorChat?: Advi
             targetCount: requirement.targetCount,
             facilityType: requirement.facilityType,
             notes: requirement.notes,
+            // 参赛版阶段一：记录本次调查实际使用的规则版本（只登记，不改 Prompt）
+            rules: rulesForTask("strategy_investigation"),
           } as unknown as object,
           focus: [
             "数据是否足以支撑推荐",
@@ -1329,9 +1332,18 @@ export async function runStrategyTask(taskId: string, deps: { advisorChat?: Advi
       });
 
   if (resumable) {
+    const existingConstraints = (existingPlan!.constraints as Record<string, unknown> | null) ?? {};
     await prisma.strategyPlan.update({
       where: { id: plan.id },
-      data: { status: "active", blockedReason: null, finishedAt: null, startedAt, summary: null },
+      data: {
+        status: "active",
+        blockedReason: null,
+        finishedAt: null,
+        startedAt,
+        summary: null,
+        // 续跑也补齐规则版本：缺失时写入当前实际生效版本，已有则保留首次记录（不覆盖历史）
+        ...(existingConstraints.rules ? {} : { constraints: { ...existingConstraints, rules: rulesForTask("strategy_investigation") } as unknown as object }),
+      },
     });
     await prisma.strategyTask.updateMany({
       where: { planId: plan.id, status: { in: ["running", "failed", "blocked"] } },

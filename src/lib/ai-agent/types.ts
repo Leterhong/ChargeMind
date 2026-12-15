@@ -177,6 +177,8 @@ export interface AiRequirementUnderstanding {
   /** model = 真实模型解析；deterministic = 规则解析降级 */
   source: "model" | "deterministic";
   model: { configId: string; displayName: string; modelId: string } | null;
+  /** 实际使用的需求理解规则版本（服务端写入，前端只展示） */
+  ruleVersion?: string;
 }
 
 export interface AgentTaskDetailDto {

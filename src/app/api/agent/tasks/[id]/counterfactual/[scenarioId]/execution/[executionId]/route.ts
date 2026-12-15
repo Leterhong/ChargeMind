@@ -1,0 +1,17 @@
+import { ok, handleApiError } from "@/lib/errors";
+import { requireAdmin } from "@/lib/auth";
+import { getCurrentCityKey } from "@/lib/city-context";
+import { getStrategyExecution } from "@/lib/agent/execution/strategy-execution";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(req: Request, ctx: { params: Promise<{ id: string; scenarioId: string; executionId: string }> }) {
+  try {
+    await requireAdmin(req);
+    const city = await getCurrentCityKey();
+    const { id, scenarioId, executionId } = await ctx.params;
+    return ok(await getStrategyExecution({ taskId: id, cityAdcode: city, scenarioId, executionId }));
+  } catch (e) {
+    return handleApiError(e, "agent.strategy.execution.detail");
+  }
+}

@@ -1,0 +1,63 @@
+# ChargeMind 参赛材料
+
+> 项目：ChargeMind —— 首席策略家（Chief Strategist）  
+> 方向：首席AI应用  
+> 版本口径：V2.10（Stage 1 / Stage 2 / Stage 3 已完成，未部署线上）  
+> 材料日期：2026-12-15
+
+## 这套材料回答什么
+
+本目录用于赛事评审、现场演示和技术答辩，不替代项目源码与测试报告。它把“产品是什么、凭什么成立、哪些已经验证、哪些还没有验证”分开讲清楚。
+
+| 文件 | 用途 |
+|---|---|
+| `project-introduction.md` | 项目背景、问题、定位、用户、能力与场景 |
+| `product-highlights.md` | 六项产品创新及对应代码/测试证据 |
+| `technical-architecture.md` | 系统架构、Agent 流程、空间流程、审批执行流程、证据关系（Mermaid） |
+| `innovation-analysis.md` | 与普通问答、BI、大屏、单点地图工具的差异与创新边界 |
+| `demo-script.md` | 5–8 分钟现场演示脚本，含点击位置、展示数据、讲解词与边界 |
+| `demo-checklist.md` | 演示前、中、后的检查清单与故障回退 |
+| `evidence-register.md` | 能力—页面—API—真实数据—测试—限制的证据清单 |
+| `known-limitations.md` | 已知限制、未覆盖测试、未验证事项与合规边界 |
+| `README.md` | 阅读顺序、证据分级与快速事实 |
+
+## 建议阅读顺序
+
+1. **评委快速了解产品**：`project-introduction.md` → `product-highlights.md` → `innovation-analysis.md`。
+2. **技术评委核查实现**：`technical-architecture.md` → `evidence-register.md` → `known-limitations.md`。
+3. **现场演示人员**：`demo-script.md` → `demo-checklist.md` → `evidence-register.md`。
+
+## 证据分级（必须区分）
+
+本材料把证据分为四级，任何“已完成”的判断都必须能落到具体级别：
+
+| 级别 | 含义 | 示例 |
+|---|---|---|
+| A. 真实业务记录 | 真实数据库记录，可在页面/API 复核 | 深圳任务 `cmxmyf0pz0002ez4gtlbawgo7` 的 20 次调查工具调用、20 条证据、15 个策略任务 |
+| B. 真实只读执行 | 管理员真实审批后，走真实工具注册表与 Zod 校验的执行 | Execution `cmxobzzfz002rezm85tpeokin`，20/20 `ok_real`，`isSimulated=false` |
+| C. 自动化/注入测试 | 服务层或引擎测试，使用真实 PostgreSQL 或注入模型/工具结果 | Phase 1.2 服务层 53/53、Phase 1.0 引擎 24/24、Stage 3 API 28 PASS |
+| D. 计划/推断 | 尚未由真实数据证明的内容 | “策略能提升商业收益”“候选学习已 validated”均不属于已证明事实 |
+
+**规则：C 级不能冒充 A/B 级；D 级不得写成已完成。**
+
+## 快速事实
+
+- **真实案例城市**：深圳市（adcode `440300`）。
+- **真实任务**：`cmxmyf0pz0002ez4gtlbawgo7`，深圳 500 万元充电站选址调查。
+- **调查链路**：15 个 `StrategyTask`、20 个 `AgentToolCall`、20 条 `AgentEvidence`、11 个假设（3 supported / 5 inconclusive / 3 rejected）、4 次动态调整、5 条风险质疑（4 条 high）、最终决策 `further_investigation`。
+- **真实审批**：`cmxobzzcl002nezm873i2qqef`，`approved`，审批人 `admin`。
+- **真实执行**：`cmxobzzfz002rezm85tpeokin`，`completed`，20 次调用全部 `ok_real`，调用耗时合计 1346 ms。
+- **结果评估**：`cmxoc00rq003yezm8p1ifet1e`，`observed`；Effectiveness `cmxoc00rz0040ezm8ne15u0lb`，`no_measurable_improvement`。
+- **候选学习**：`cmxoc00sc0042ezm8obugigen`，`candidate`，未 validated。
+- **当前 Git**：`main`，HEAD `5991cf316bef86804d0b00cc35fe94b66e52d644`，工作区 dirty；无 commit、无 push、无线上部署。
+
+## 一句话定位
+
+**ChargeMind 不是“会聊天的选址报告生成器”，而是一个在人类审批边界内，能够规划调查、调用真实工具、组织空间证据、验证假设、比较反事实策略，并对执行结果做可追溯评估的 AI 首席策略家。**
+
+## 合规声明
+
+- 本项目不提供自动投资决策、自动资金操作或收益承诺。
+- 当前真实执行是**只读调查工具执行**，不是交易、建设或资金动作。
+- 当前候选学习是 `candidate`，不是已验证的最佳策略，也没有自动训练模型。
+- 未部署线上最终版本前，不宣称已完成线上验收。

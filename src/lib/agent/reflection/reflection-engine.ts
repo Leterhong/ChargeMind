@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { Errors } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { chatWithTools, type LlmMessage } from "@/lib/ai-agent/llm";
+import { resolveStageOutputBudget } from "@/lib/ai-agent/token-budget";
 import { buildReflectionContext, type ReflectionContext } from "./reflection-context";
 import { REFLECTION_OUTPUT_SCHEMA, type ReflectionOutput } from "./reflection-schema";
 import { REFLECTION_SYSTEM_PROMPT } from "./reflection-system-prompt";
@@ -22,11 +23,11 @@ export const REFLECTION_PROMPT_VERSION = "v210-phase1.0-reflection-v1";
 const MAX_CONTEXT_CHARS = 160000;
 const MAX_RAW_OUTPUT_CHARS = 30000;
 /**
- * 复盘输出包含结构化审查区块；普通模型配置的 4096 输出上限会把 JSON 截断。
- * 这里只提高复盘的输出上限，不改变输入 token 预算，也不改变普通任务调用配置。
+ * 复盘输出包含结构化审查区块；阶段请求 8192 tokens，但必须先尊重用户模型配置的 maxTokens。
+ * 若配置不足，调用前返回明确错误，不暗中抬高配置、不自动重试消耗额外 Token。
  */
-const REFLECTION_MIN_OUTPUT_TOKENS = 8192;
-const REFLECTION_MAX_OUTPUT_TOKENS = 12000;
+const REFLECTION_STAGE_OUTPUT_REQUEST_TOKENS = 8192;
+const REFLECTION_STAGE_MIN_OUTPUT_TOKENS = 1024;
 
 export interface GenerateAiReflectionInput {
   taskId: string;
@@ -319,6 +320,12 @@ export async function generateAiReflection(input: GenerateAiReflectionInput): Pr
   const config = await prisma.modelConfig.findUnique({ where: { id: task.modelConfigId } });
   const unavailable = modelUnavailableReason(config);
   if (unavailable || !config) throw Errors.notConfigured(`AI 复盘模型：${unavailable ?? "不可用"}`);
+  const outputBudget = resolveStageOutputBudget({
+    stageName: "AI 复盘",
+    modelMaxTokens: config.maxTokens,
+    stageRequestedTokens: REFLECTION_STAGE_OUTPUT_REQUEST_TOKENS,
+    stageMinimumTokens: REFLECTION_STAGE_MIN_OUTPUT_TOKENS,
+  });
 
   const contextJson = JSON.stringify(context);
   if (contextJson.length > MAX_CONTEXT_CHARS) {
@@ -346,7 +353,7 @@ export async function generateAiReflection(input: GenerateAiReflectionInput): Pr
     ];
     const response = await (input.chat ?? chatWithTools)(config.id, messages, [], {
       temperature: 0.2,
-      maxTokens: Math.min(Math.max(config.maxTokens || REFLECTION_MIN_OUTPUT_TOKENS, REFLECTION_MIN_OUTPUT_TOKENS), REFLECTION_MAX_OUTPUT_TOKENS),
+      maxTokens: outputBudget.effectiveMaxTokens,
       timeoutMs: Math.min(config.timeoutMs || 60000, 90000),
     });
     raw = response.content ?? "";
@@ -390,6 +397,12 @@ export async function generateAiReflection(input: GenerateAiReflectionInput): Pr
       };
     }
     const validation = validateReflectionOutput(parsedResult.data, context);
+    if (outputBudget.limitedByModelConfig) {
+      validation.warnings.push({
+        code: "OUTPUT_BUDGET_LIMITED",
+        message: `输出预算受模型配置限制：配置 ${outputBudget.modelMaxTokens} tokens，阶段请求 ${outputBudget.stageRequestedTokens} tokens；未突破用户配置`,
+      });
+    }
     if (!validation.ok) {
       logger.warn("ai_reflection_fact_validation_failed", { reflectionId: prepared.id, taskId: input.taskId, errors: validation.errors.length });
       return {

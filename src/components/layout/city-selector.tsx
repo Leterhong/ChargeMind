@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { MapPin, Search, Star, X, ChevronLeft, Loader2, AlertTriangle, Check } from "lucide-react";
 import { api, ApiClientError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
@@ -80,9 +79,7 @@ function writeEntries(key: string, entries: CityEntry[], max = MAX_RECENT) {
 }
 
 export function CitySelector({ currentAdcode, currentName, provinceName, dataConfidence, className, compact }: Props) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [pending, startTransition] = useTransition();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -216,7 +213,11 @@ export function CitySelector({ currentAdcode, currentName, provinceName, dataCon
       setRecent(next);
       setMsg(`已切换到${name}`);
       setOpen(false);
-      startTransition(() => router.refresh());
+      // 必须整页重载：Next 客户端路由缓存可能复用同一路径的旧 RSC 数据，
+      // 仅 router.refresh() 会导致页面头部城市已变、调查列表仍是旧城市。
+      const url = new URL(window.location.href);
+      url.searchParams.delete("task");
+      window.location.assign(url.toString());
     } catch (e) {
       setMsg(e instanceof ApiClientError ? e.message : "切换失败");
     } finally {
@@ -251,7 +252,7 @@ export function CitySelector({ currentAdcode, currentName, provinceName, dataCon
         <span className="font-medium text-ink">{currentName}</span>
         {!compact && <span className="text-[11px] text-ink-muted">{currentProvinceLabel}</span>}
         {dataConfidence === "partial" && <AlertTriangle size={12} className="text-warning" aria-label="该地区数据受限" />}
-        {(busy || pending) && <Loader2 size={12} className="animate-spin text-primary" />}
+        {busy && <Loader2 size={12} className="animate-spin text-primary" />}
       </button>
 
       {open && (

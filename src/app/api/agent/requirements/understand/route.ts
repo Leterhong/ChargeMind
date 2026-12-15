@@ -57,7 +57,7 @@ export async function POST(req: Request) {
     await audit("agent.requirement.understand", {
       ip: meta.ip,
       userAgent: meta.userAgent,
-      detail: { city: city.adcode, modelConfigId: body.modelConfigId, source: result.source, missing: result.missingInformation.length },
+      detail: { city: city.adcode, modelConfigId: body.modelConfigId, source: result.source, missing: result.missingInformation.length, ruleVersion: result.ruleVersion },
     });
     return ok(result);
   } catch (e) {

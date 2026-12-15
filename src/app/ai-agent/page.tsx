@@ -8,10 +8,15 @@ import { InvestmentWorkbench } from "@/features/ai-agent/investment-workbench";
 
 export const dynamic = "force-dynamic";
 
-export default async function AiAgentPage() {
+export default async function AiAgentPage({ searchParams }: { searchParams?: Promise<{ task?: string | string[] }> }) {
   await requireAdminPage();
+  const sp = searchParams ? await searchParams : {};
+  const requestedTaskId = typeof sp.task === "string" ? sp.task : null;
   const cityKey = await getCurrentCityKey();
   const city = await requireCity(cityKey);
+  const initialTaskId = requestedTaskId
+    ? (await prisma.agentTask.findFirst({ where: { id: requestedTaskId, cityAdcode: cityKey }, select: { id: true } }))?.id ?? null
+    : null;
   const [investigations, legacyTasks, unlinkedReports, models, amap] = await Promise.all([
     listInvestigations(cityKey, 10, 0),
     prisma.agentTask.findMany({
@@ -59,6 +64,7 @@ export default async function AiAgentPage() {
         createdAt: t.createdAt.toISOString(),
       }))}
       unlinkedReports={unlinkedReports.map((r) => ({ id: r.id, title: r.title, version: r.version, createdAt: r.createdAt.toISOString() }))}
+      initialTaskId={initialTaskId}
       jsapiKey={amap.key}
       securityCode={amap.securityCode}
     />

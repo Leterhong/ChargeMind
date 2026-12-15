@@ -5,6 +5,7 @@ import { requireCity } from "@/lib/city";
 import { chatWithUserModel } from "@/services/model-client";
 import { parseRequirement, mergeRequirement, finalizeRequirement } from "@/lib/ai-agent/requirements";
 import { DEMAND_CATEGORY_KEYS } from "@/services/data-quality";
+import { REQUIREMENT_RULES_VERSION } from "@/lib/ai-agent/rule-versions";
 import type { AgentRequirement, AiRequirementUnderstanding } from "@/lib/ai-agent/types";
 
 /**
@@ -274,6 +275,7 @@ export async function fallbackUnderstand(rawInput: string, cityAdcode: string, p
     warnings: ["本次使用规则解析（未调用模型）；复杂语义、隐含约束可能未被识别。"],
     source: "deterministic",
     model: null,
+    ruleVersion: REQUIREMENT_RULES_VERSION,
   };
 }
 
@@ -366,5 +368,6 @@ ${opts.rawInput}`;
     ].slice(0, 12),
     source: "model",
     model: { configId: cfg.id, displayName: cfg.displayName, modelId: cfg.modelId },
+    ruleVersion: REQUIREMENT_RULES_VERSION,
   };
 }

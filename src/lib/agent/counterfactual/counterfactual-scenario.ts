@@ -263,7 +263,7 @@ export function toScenarioDto(row: {
   id: string; taskId: string; sourceReflectionId: string; cityAdcode: string; baselineSnapshotId: string;
   baselineFingerprint: string; scenarioType: string; title: string; description: string; assumptions: unknown;
   constraints: unknown; status: string; version: number; createdAt: Date; updatedAt: Date;
-  analyses?: Array<{ id: string; status: string; version: number; comparisonResult: string | null; validationStatus: string; createdAt: Date }>;
+  analyses?: Array<{ id: string; status: string; attempt: number; version: number; comparisonResult: string | null; validationStatus: string; createdAt: Date }>;
 }) {
   return {
     id: row.id,
@@ -284,6 +284,7 @@ export function toScenarioDto(row: {
     analyses: (row.analyses ?? []).map((a) => ({
       id: a.id,
       status: a.status,
+      attempt: a.attempt,
       version: a.version,
       comparisonResult: a.comparisonResult,
       validationStatus: a.validationStatus,
@@ -293,7 +294,7 @@ export function toScenarioDto(row: {
 }
 
 export function toCounterfactualAnalysisDto(row: {
-  id: string; scenarioId: string; status: string; version: number; inputFingerprint: string;
+  id: string; scenarioId: string; status: string; attempt: number; version: number; inputFingerprint: string;
   baselineSnapshotId: string; baselineMetrics: unknown; alternativePlan: unknown;
   deterministicComparison: unknown; comparisonResult: string | null; structuredResult: unknown;
   rawModelOutput: string | null; modelConfigId: string | null; modelProvider: string | null;
@@ -306,6 +307,7 @@ export function toCounterfactualAnalysisDto(row: {
     id: row.id,
     scenarioId: row.scenarioId,
     status: row.status,
+    attempt: row.attempt,
     version: row.version,
     inputFingerprint: row.inputFingerprint,
     baselineSnapshotId: row.baselineSnapshotId,
@@ -360,7 +362,7 @@ export async function listCounterfactualAnalyses(input: { taskId: string; cityAd
   await assertScenarioScope(input);
   const rows = await prisma.counterfactualAnalysis.findMany({
     where: { scenarioId: input.scenarioId },
-    select: { id: true, version: true, status: true, comparisonResult: true, validationStatus: true, createdAt: true },
+    select: { id: true, attempt: true, version: true, status: true, comparisonResult: true, validationStatus: true, createdAt: true },
     orderBy: { version: "asc" },
   });
   return rows;
