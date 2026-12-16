@@ -8,6 +8,14 @@ export const CATEGORY_LABELS: Record<string, string> = {
   industrial_park: "产业园区",
   parking: "停车场",
   searched: "检索入库",
+  mall: "商业综合体",
+  residential: "住宅小区",
+  office: "写字楼",
+  transit_hub: "交通枢纽",
+  consumption: "消费场景",
+  gas_station: "加油站",
+  education: "教育机构",
+  sports: "运动场馆",
 };
 
 export function PoiCategoryChart({ counts }: { counts: Record<string, number> }) {

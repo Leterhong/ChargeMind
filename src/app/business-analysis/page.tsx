@@ -2,9 +2,9 @@ import { requireAdminPage } from "@/lib/page-guard";
 import { prisma } from "@/lib/prisma";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Badge } from "@/components/ui/primitives";
 import { SupplyChart } from "@/features/dashboard/supply-chart";
-import { CATEGORY_LABELS, PoiCategoryChart } from "@/features/business-analysis/category-chart";
+import { PoiCategoryChart } from "@/features/business-analysis/category-chart";
+import { PoiDetailsTable } from "@/features/business-analysis/poi-details-table";
 import { CityDataNotice } from "@/components/city-data-notice";
 
 export const dynamic = "force-dynamic";
@@ -53,40 +53,9 @@ export default async function BusinessAnalysisPage() {
         </Card>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>POI 明细（{pois.length} 条）</CardTitle>
-          <CardDescription>
-            全部来自阶段0真实调用结果；坐标 GCJ02。扩大样本请在设置页配置 Web 服务 Key 后使用取数接口。
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>名称</th>
-                <th>类别</th>
-                <th>行政区</th>
-                <th>来源</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pois.map((p) => (
-                <tr key={p.id}>
-                  <td>{p.name}</td>
-                  <td>
-                    <Badge tone={p.category === "charging_station" ? "red" : p.category === "metro_station" ? "blue" : "teal"}>
-                      {CATEGORY_LABELS[p.category] ?? p.category}
-                    </Badge>
-                  </td>
-                  <td>{p.adcode ?? "—"}</td>
-                  <td className="text-xs text-ink-muted">{p.source}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </CardContent>
-      </Card>
+      <PoiDetailsTable
+        pois={pois.map((p) => ({ id: p.id, name: p.name, category: p.category, adcode: p.adcode, source: p.source }))}
+      />
     </div>
   );
 }

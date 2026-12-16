@@ -356,20 +356,22 @@ export function SpatialWorkbench({ cityKey, cityName, center, jsapiKey, security
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-[1.25fr_1fr]">
-        <div className="rounded-card border border-surface-border bg-surface">
-          <AmapView
-            layers={layers}
-            center={center}
-            zoom={11}
-            selectedId={null}
-            spatialCells={spatialCells.length > 0 ? spatialCells : null}
-            analysisCircle={kind === "competition" ? { center, radiusM } : null}
-            onSelect={() => undefined}
-            onSpatialCellClick={setSelected}
-            jsapiKey={jsapiKey}
-            securityCode={securityCode}
-            className="h-[430px]"
-          />
+        <div className="flex min-h-[430px] flex-col rounded-card border border-surface-border bg-surface">
+          <div className="min-h-[430px] flex-1">
+            <AmapView
+              layers={layers}
+              center={center}
+              zoom={11}
+              selectedId={null}
+              spatialCells={spatialCells.length > 0 ? spatialCells : null}
+              analysisCircle={kind === "competition" ? { center, radiusM } : null}
+              onSelect={() => undefined}
+              onSpatialCellClick={setSelected}
+              jsapiKey={jsapiKey}
+              securityCode={securityCode}
+              className="h-full"
+            />
+          </div>
           <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-[10.5px] text-ink-muted">
             <span className="font-medium text-ink">图例</span>
             {kind === "density" && (
