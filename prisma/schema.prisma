@@ -121,6 +121,9 @@ model ModelConfig {
   apiKeyEnc            String
   apiKeyHint           String
   enabled              Boolean   @default(true)
+  /// V2.11：模型配置按访问者隔离；公共部署不再使用全局共享 Key
+  visitorId            String?
+  scope                String    @default("visitor")
   /// V2.5：调用超时/最大输出/是否声明支持工具调用
   timeoutMs            Int       @default(30000)
   maxTokens            Int       @default(2000)
@@ -136,6 +139,9 @@ model ModelConfig {
   notes                String?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
+
+  @@index([visitorId, enabled])
+  @@index([scope])
 }
 
 // 决策报告
@@ -1012,9 +1018,9 @@ model CounterfactualScenario {
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
 
-  analyses CounterfactualAnalysis[]
-  approvals StrategyApproval[]
-  executions StrategyExecution[]
+  analyses        CounterfactualAnalysis[]
+  approvals       StrategyApproval[]
+  executions      StrategyExecution[]
   learningRecords StrategyLearningRecord[]
 
   @@unique([taskId, inputHash])
@@ -1055,7 +1061,7 @@ model CounterfactualAnalysis {
   finishedAt              DateTime?
   createdAt               DateTime               @default(now())
 
-  approvals               StrategyApproval[]
+  approvals StrategyApproval[]
 
   @@unique([scenarioId, version])
   @@unique([scenarioId, attempt])
@@ -1090,7 +1096,7 @@ model StrategyApproval {
   createdAt                DateTime               @default(now())
   updatedAt                DateTime               @updatedAt
 
-  executions     StrategyExecution[]
+  executions      StrategyExecution[]
   learningRecords StrategyLearningRecord[]
 
   @@index([taskId, status, createdAt])
@@ -1101,35 +1107,35 @@ model StrategyApproval {
 
 /// V2.10 Phase 1.2：一次经审批的策略执行尝试
 model StrategyExecution {
-  id              String          @id @default(cuid())
-  taskId          String
-  task            AgentTask       @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  cityAdcode      String
-  scenarioId      String
-  scenario        CounterfactualScenario @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
-  approvalId      String
-  approval        StrategyApproval @relation(fields: [approvalId], references: [id], onDelete: Cascade)
-  analysisId      String
-  attempt         Int             @default(1)
+  id               String                 @id @default(cuid())
+  taskId           String
+  task             AgentTask              @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  cityAdcode       String
+  scenarioId       String
+  scenario         CounterfactualScenario @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+  approvalId       String
+  approval         StrategyApproval       @relation(fields: [approvalId], references: [id], onDelete: Cascade)
+  analysisId       String
+  attempt          Int                    @default(1)
   /// pending | queued | running | partially_completed | completed | failed | cancelled | blocked
-  status          String          @default("pending")
-  planHash        String
-  planSnapshot    Json
+  status           String                 @default("pending")
+  planHash         String
+  planSnapshot     Json
   approvalSnapshot Json
-  baselineMetrics Json
+  baselineMetrics  Json
   /// 执行前后的 AgentTask.status；用于审计，不修改任务状态
   taskStatusBefore String?
   taskStatusAfter  String?
-  startedAt       DateTime?
-  finishedAt      DateTime?
-  errorMessage    String?
-  createdBy       String
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
+  startedAt        DateTime?
+  finishedAt       DateTime?
+  errorMessage     String?
+  createdBy        String
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
 
-  calls          StrategyExecutionCall[]
-  outcome        StrategyOutcome?
-  effectiveness  StrategyEffectiveness?
+  calls           StrategyExecutionCall[]
+  outcome         StrategyOutcome?
+  effectiveness   StrategyEffectiveness?
   learningRecords StrategyLearningRecord[]
 
   @@unique([approvalId, attempt])
@@ -1140,7 +1146,7 @@ model StrategyExecution {
 
 /// V2.10 Phase 1.2：真实工具调用审计（不写历史 AgentToolCall）
 model StrategyExecutionCall {
-  id             String          @id @default(cuid())
+  id             String            @id @default(cuid())
   executionId    String
   execution      StrategyExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
   stepIndex      Int
@@ -1153,12 +1159,12 @@ model StrategyExecutionCall {
   resultData     Json?
   evidence       Json?
   sources        Json?
-  isSimulated    Boolean         @default(false)
+  isSimulated    Boolean           @default(false)
   errorMessage   String?
   durationMs     Int?
   startedAt      DateTime?
   finishedAt     DateTime?
-  createdAt      DateTime        @default(now())
+  createdAt      DateTime          @default(now())
 
   @@unique([executionId, stepIndex])
   @@index([executionId, status])
@@ -1166,61 +1172,61 @@ model StrategyExecutionCall {
 
 /// V2.10 Phase 1.2：执行结果与计划/基线的确定性比较
 model StrategyOutcome {
-  id             String          @id @default(cuid())
-  executionId    String          @unique
-  execution      StrategyExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+  id              String            @id @default(cuid())
+  executionId     String            @unique
+  execution       StrategyExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
   /// observed | partial | unknown
-  status         String
+  status          String
   baselineMetrics Json
-  plannedMetrics Json
-  actualMetrics  Json
-  differences    Json
-  resultSummary  String?
-  createdAt      DateTime        @default(now())
+  plannedMetrics  Json
+  actualMetrics   Json
+  differences     Json
+  resultSummary   String?
+  createdAt       DateTime          @default(now())
 }
 
 /// V2.10 Phase 1.2：效果验证结论（客观指标优先，AI 不能决定指标）
 model StrategyEffectiveness {
-  id                  String          @id @default(cuid())
-  executionId         String          @unique
-  execution           StrategyExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+  id                 String            @id @default(cuid())
+  executionId        String            @unique
+  execution          StrategyExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
   /// validated_improved | partially_improved | no_measurable_improvement | regressed | inconclusive | insufficient_data
-  result              String
-  dimensions          Json
-  reasons             Json
-  supportingEvidence  Json
-  createdAt           DateTime        @default(now())
+  result             String
+  dimensions         Json
+  reasons            Json
+  supportingEvidence Json
+  createdAt          DateTime          @default(now())
 }
 
 /// V2.10 Phase 1.2：只从真实执行与效果验证中沉淀的策略经验
 model StrategyLearningRecord {
-  id                    String          @id @default(cuid())
-  taskId                String
-  task                  AgentTask       @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  cityAdcode            String
-  scenarioId            String?
-  scenario              CounterfactualScenario? @relation(fields: [scenarioId], references: [id], onDelete: SetNull)
-  approvalId            String?
-  approval              StrategyApproval? @relation(fields: [approvalId], references: [id], onDelete: SetNull)
-  executionId           String?         @unique
-  execution             StrategyExecution? @relation(fields: [executionId], references: [id], onDelete: SetNull)
+  id                     String                  @id @default(cuid())
+  taskId                 String
+  task                   AgentTask               @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  cityAdcode             String
+  scenarioId             String?
+  scenario               CounterfactualScenario? @relation(fields: [scenarioId], references: [id], onDelete: SetNull)
+  approvalId             String?
+  approval               StrategyApproval?       @relation(fields: [approvalId], references: [id], onDelete: SetNull)
+  executionId            String?                 @unique
+  execution              StrategyExecution?      @relation(fields: [executionId], references: [id], onDelete: SetNull)
   /// candidate | validated | rejected | deprecated
-  status                String          @default("candidate")
-  title                 String
-  originalStrategy      Json
-  alternativeStrategy   Json
-  observedResult        Json
-  effectivenessResult   String
-  supportingEvidence    Json
-  failureReason         String?
-  applicableConditions  Json
+  status                 String                  @default("candidate")
+  title                  String
+  originalStrategy       Json
+  alternativeStrategy    Json
+  observedResult         Json
+  effectivenessResult    String
+  supportingEvidence     Json
+  failureReason          String?
+  applicableConditions   Json
   inapplicableConditions Json
-  businessScenario      String
-  dataVersion           String?
-  confidence            String          @default("unknown")
-  validationStatus      String          @default("candidate")
-  createdAt             DateTime        @default(now())
-  updatedAt             DateTime        @updatedAt
+  businessScenario       String
+  dataVersion            String?
+  confidence             String                  @default("unknown")
+  validationStatus       String                  @default("candidate")
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
 
   @@index([taskId, status, createdAt])
   @@index([cityAdcode, status])

@@ -6,6 +6,7 @@ import { requireCity } from "@/lib/city";
 import { prisma } from "@/lib/prisma";
 import { understandRequirementWithModel, fallbackUnderstand } from "@/lib/ai-agent/requirement-ai";
 import type { AgentRequirement } from "@/lib/ai-agent/types";
+import { assertOwnedModelConfig } from "@/lib/model-config-access";
 
 export const dynamic = "force-dynamic";
 
@@ -48,6 +49,7 @@ export async function POST(req: Request) {
     }
 
     if (!body.modelConfigId) throw Errors.notConfigured("AI 模型（请先在设置中配置并选择模型）");
+    await assertOwnedModelConfig(req, body.modelConfigId);
     const result = await understandRequirementWithModel({
       rawInput: body.rawInput,
       cityAdcode: city.adcode,

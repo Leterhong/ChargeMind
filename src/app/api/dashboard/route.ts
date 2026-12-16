@@ -3,6 +3,7 @@ import { ok, handleApiError } from "@/lib/errors";
 import { getServerEnv } from "@/lib/env";
 import { getAmapJsapiSetting } from "@/services/app-settings";
 import { requireAdmin } from "@/lib/auth";
+import { visitorIdFromRequest } from "@/lib/visitor";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { getCityStatus } from "@/services/city-status";
 import type { DashboardSummary } from "@/types";
@@ -22,7 +23,7 @@ export async function GET(req: Request) {
         prisma.poi.count({ where: { cityKey, category: "charging_station" } }),
         prisma.candidate.count({ where: { cityKey } }),
         prisma.supplySnapshot.count({ where: { cityKey } }),
-        prisma.modelConfig.count({ where: { enabled: true } }),
+        prisma.modelConfig.count({ where: { enabled: true, visitorId: visitorIdFromRequest(req) ?? "__none__", scope: "visitor" } }),
         prisma.supplySnapshot.findFirst({ where: { cityKey }, orderBy: { collectedAt: "desc" } }),
         getCityStatus(cityKey),
       ]);

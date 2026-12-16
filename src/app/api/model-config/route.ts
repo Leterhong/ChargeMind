@@ -5,6 +5,7 @@ import { encryptSecret, keyHint } from "@/lib/crypto";
 import { requireAdmin, audit, clientMeta } from "@/lib/auth";
 import { assertSafeUrl } from "@/lib/ssrf-guard";
 import type { ModelConfigDto } from "@/types";
+import { visitorIdFromRequest } from "@/lib/visitor";
 
 export const dynamic = "force-dynamic";
 
@@ -58,7 +59,9 @@ function toDto(c: {
 export async function GET(req: Request) {
   try {
     await requireAdmin(req);
-    const configs = await prisma.modelConfig.findMany({ orderBy: { createdAt: "asc" } });
+    const visitorId = visitorIdFromRequest(req);
+    if (!visitorId) return ok([]);
+    const configs = await prisma.modelConfig.findMany({ where: { visitorId, scope: "visitor" }, orderBy: { createdAt: "asc" } });
     return ok(configs.map(toDto));
   } catch (e) {
     return handleApiError(e, "model-config.list");
@@ -69,6 +72,8 @@ export async function POST(req: Request) {
   const meta = clientMeta(req);
   try {
     await requireAdmin(req);
+    const visitorId = visitorIdFromRequest(req);
+    if (!visitorId) throw Errors.invalid("访问者标识缺失，请刷新页面后重试");
     const body = createSchema.parse(await req.json());
     // 保存前即拦截内网/保留地址（DNS 层校验在每次实际调用时执行）
     assertSafeUrl(body.baseUrl);
@@ -82,6 +87,8 @@ export async function POST(req: Request) {
         protocol: body.protocol,
         apiKeyEnc: encryptSecret(body.apiKey),
         apiKeyHint: keyHint(body.apiKey),
+        visitorId,
+        scope: "visitor",
         timeoutMs: body.timeoutMs ?? 30000,
         maxTokens: body.maxTokens ?? 2000,
         toolCalling: body.toolCalling ?? false,
@@ -118,9 +125,13 @@ export async function PATCH(req: Request) {
   const meta = clientMeta(req);
   try {
     await requireAdmin(req);
+    const visitorId = visitorIdFromRequest(req);
     const body = patchSchema.parse(await req.json());
     const existing = await prisma.modelConfig.findUnique({ where: { id: body.id } });
     if (!existing) throw Errors.notFound("模型配置");
+    if (!visitorId || existing.visitorId !== visitorId || existing.scope !== "visitor") {
+      throw Errors.forbidden("只能修改当前浏览器自己的模型配置");
+    }
     const updated = await prisma.modelConfig.update({
       where: { id: body.id },
       data: {
@@ -150,8 +161,14 @@ export async function DELETE(req: Request) {
   const meta = clientMeta(req);
   try {
     await requireAdmin(req);
+    const visitorId = visitorIdFromRequest(req);
     const id = new URL(req.url).searchParams.get("id");
     if (!id) throw Errors.invalid("缺少 id");
+    const existing = await prisma.modelConfig.findUnique({ where: { id } });
+    if (!existing) throw Errors.notFound("模型配置");
+    if (!visitorId || existing.visitorId !== visitorId || existing.scope !== "visitor") {
+      throw Errors.forbidden("只能删除当前浏览器自己的模型配置");
+    }
     await prisma.modelConfig.delete({ where: { id } });
     await audit("model_config.delete", { ip: meta.ip, userAgent: meta.userAgent, detail: { id } });
     return ok({ deleted: id });

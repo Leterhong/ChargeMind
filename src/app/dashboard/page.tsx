@@ -12,6 +12,7 @@ import { SupplyChart } from "@/features/dashboard/supply-chart";
 import { getDataset } from "@/services/city-dataset";
 import { assessDataQuality } from "@/services/data-quality";
 import { listInvestigations } from "@/services/investigation";
+import { currentVisitorId } from "@/lib/visitor";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,7 @@ export default async function DashboardPage() {
   // 禁止未登录/已撤销会话渲染业务页面（与 API 共用同一校验）
   await requireAdminPage();
   const cityKey = await getCurrentCityKey();
+  const visitorId = await currentVisitorId();
   const cityStatus = await getCityStatus(cityKey);
   const env = getServerEnv();
   const jsapi = await getAmapJsapiSetting();
@@ -32,7 +34,7 @@ export default async function DashboardPage() {
       .findMany({ where: { candidate: { cityKey } }, select: { candidateId: true }, distinct: ["candidateId"] })
       .then((r) => r.length),
     prisma.supplySnapshot.findFirst({ where: { cityKey }, orderBy: { collectedAt: "desc" } }),
-    prisma.modelConfig.count({ where: { enabled: true } }),
+    prisma.modelConfig.count({ where: { enabled: true, visitorId: visitorId ?? "__none__", scope: "visitor" } }),
     getDataset(cityKey),
     assessDataQuality(cityKey),
     listInvestigations(cityKey, 3, 0),

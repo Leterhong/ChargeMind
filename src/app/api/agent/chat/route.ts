@@ -5,6 +5,7 @@ import { runAgent, type AgentEvent } from "@/services/agent-orchestrator";
 import { logger } from "@/lib/logger";
 import { requireAdmin } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
+import { assertOwnedModelConfig } from "@/lib/model-config-access";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -40,7 +41,7 @@ export async function POST(req: Request) {
   // 显式开启解读但未配置模型 → 不调用模型（编排器内跳过并提示）
   let modelConfigId: string | null = null;
   if (body.withAiInterpretation && body.modelConfigId) {
-    const cfg = await prisma.modelConfig.findUnique({ where: { id: body.modelConfigId } });
+    const cfg = await assertOwnedModelConfig(req, body.modelConfigId);
     if (cfg && cfg.enabled) modelConfigId = cfg.id;
   }
 

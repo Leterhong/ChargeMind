@@ -157,10 +157,13 @@ export function SettingsPanel() {
           <CardHeader>
             <CardTitle>AI 模型配置（用户自行配置）</CardTitle>
             <CardDescription>
-              无默认供应商、无内置密钥；未配置时系统不会发起任何模型调用。密钥经 AES-256-GCM 加密存储，任何接口不回传。
+              无默认供应商、无内置密钥。模型配置绑定当前浏览器访问者，其他访问者看不到、也不能使用；未配置时系统不会发起任何模型调用。密钥经 AES-256-GCM 加密存储，任何接口不回传。
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2.5">
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[12px] leading-relaxed text-amber-800">
+              公共部署提示：请使用你自己的模型 API Key。本站不提供平台共享 Key；你的模型配置只对当前浏览器生效，更换浏览器或清除 Cookie 后需要重新配置。
+            </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div className="space-y-1">
                 <Label htmlFor="mc-name">配置名称</Label>

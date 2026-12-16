@@ -5,6 +5,7 @@ import { requireCity } from "@/lib/city";
 import { getAmapJsapiSetting } from "@/services/app-settings";
 import { listInvestigations } from "@/services/investigation";
 import { InvestmentWorkbench } from "@/features/ai-agent/investment-workbench";
+import { currentVisitorId } from "@/lib/visitor";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,7 @@ export default async function AiAgentPage({ searchParams }: { searchParams?: Pro
   const requestedTaskId = typeof sp.task === "string" ? sp.task : null;
   const cityKey = await getCurrentCityKey();
   const city = await requireCity(cityKey);
+  const visitorId = await currentVisitorId();
   const initialTaskId = requestedTaskId
     ? (await prisma.agentTask.findFirst({ where: { id: requestedTaskId, cityAdcode: cityKey }, select: { id: true } }))?.id ?? null
     : null;
@@ -41,7 +43,7 @@ export default async function AiAgentPage({ searchParams }: { searchParams?: Pro
       select: { id: true, title: true, version: true, createdAt: true },
     }),
     prisma.modelConfig.findMany({
-      where: { enabled: true },
+      where: { enabled: true, visitorId: visitorId ?? "__none__", scope: "visitor" },
       orderBy: { createdAt: "asc" },
       select: { id: true, displayName: true, modelName: true, enabled: true, toolCallingSupported: true, capabilities: true, lastProbeAt: true },
     }),

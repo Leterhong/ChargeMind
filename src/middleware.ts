@@ -36,24 +36,43 @@ function harden(res: NextResponse): NextResponse {
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+  // 每个浏览器一个匿名访问者 ID；模型配置只绑定该 ID，避免公共部署共用同一把 Key。
+  const existingVisitor = req.cookies.get("cm_visitor")?.value;
+  const visitorId = existingVisitor ?? crypto.randomUUID();
+  const visitorIsNew = !existingVisitor;
+  const requestHeaders = new Headers(req.headers);
+  requestHeaders.set("x-cm-visitor", visitorId);
+  const nextWithVisitor = () => NextResponse.next({ request: { headers: requestHeaders } });
+  const finish = (res: NextResponse) => {
+    if (visitorIsNew) {
+      res.cookies.set("cm_visitor", visitorId, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.COOKIE_SECURE === "true" || shouldForceHttps(),
+        path: "/",
+        maxAge: 60 * 60 * 24 * 30,
+      });
+    }
+    return harden(res);
+  };
 
   if (shouldForceHttps()) {
     const proto = (req.headers.get("x-forwarded-proto") ?? req.nextUrl.protocol.replace(":", "")).toLowerCase();
     if (proto !== "https") {
       const host = req.headers.get("x-forwarded-host") ?? req.nextUrl.host;
       const target = new URL(`https://${host}${pathname}${req.nextUrl.search}`);
-      return harden(NextResponse.redirect(target, 308));
+      return finish(NextResponse.redirect(target, 308));
     }
   }
 
-  if (isPublic(pathname)) return harden(NextResponse.next());
+  if (isPublic(pathname)) return finish(nextWithVisitor());
 
   const token = req.cookies.get(SESSION_COOKIE)?.value;
   const session = token ? await verifySession(token) : null;
-  if (session) return harden(NextResponse.next());
+  if (session) return finish(nextWithVisitor());
 
   if (pathname.startsWith("/api/")) {
-    return harden(
+    return finish(
       NextResponse.json(
         { ok: false, error: { code: "UNAUTHORIZED", message: "未授权访问，请先登录管理员账户" } },
         { status: 401, headers: { "Cache-Control": "no-store" } },
@@ -64,7 +83,7 @@ export async function middleware(req: NextRequest) {
   const url = req.nextUrl.clone();
   url.pathname = "/login";
   url.search = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname)}`;
-  return harden(NextResponse.redirect(url));
+  return finish(NextResponse.redirect(url));
 }
 
 export const config = {

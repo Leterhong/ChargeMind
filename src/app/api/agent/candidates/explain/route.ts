@@ -4,6 +4,7 @@ import { requireAdmin, audit, clientMeta } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { getCandidateComparison } from "@/services/candidate-lifecycle";
 import { explainCandidateComparison } from "@/services/candidate-explain";
+import { assertOwnedModelConfig } from "@/lib/model-config-access";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,7 @@ export async function POST(req: Request) {
     await requireAdmin(req);
     const body = schema.parse(await req.json());
     const city = await getCurrentCityKey();
+    await assertOwnedModelConfig(req, body.modelConfigId);
     const comparison = await getCandidateComparison(body.investigationId, city, body.fromTaskId ?? undefined, body.toTaskId ?? undefined);
     if (!comparison.hasPrevious) throw Errors.invalid("当前版本没有上一版本，无法生成跨版本解释");
     const result = await explainCandidateComparison({ comparison, modelConfigId: body.modelConfigId ?? null });

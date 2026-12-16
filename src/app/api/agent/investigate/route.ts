@@ -5,6 +5,7 @@ import { getCurrentCityKey } from "@/lib/city-context";
 import { requireCity } from "@/lib/city";
 import { parseRequirement, mergeRequirement } from "@/lib/ai-agent/requirements";
 import { startAgentTask } from "@/lib/ai-agent/executor";
+import { assertOwnedModelConfig } from "@/lib/model-config-access";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +40,7 @@ export async function POST(req: Request) {
     const body = schema.parse(await req.json());
     const cityAdcode = await getCurrentCityKey();
     const city = await requireCity(cityAdcode);
+    await assertOwnedModelConfig(req, body.modelConfigId);
 
     if (body.confirmed) {
       if (!body.requirement) throw Errors.invalid("确认分析需要携带结构化需求");

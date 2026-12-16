@@ -2,6 +2,9 @@ import { z } from "zod";
 import { ok, handleApiError } from "@/lib/errors";
 import { requireAdmin, audit, clientMeta } from "@/lib/auth";
 import { probeModelCapabilities } from "@/lib/ai-agent/capabilities";
+import { prisma } from "@/lib/prisma";
+import { visitorIdFromRequest } from "@/lib/visitor";
+import { Errors } from "@/lib/errors";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +19,11 @@ export async function POST(req: Request) {
   try {
     await requireAdmin(req);
     const body = schema.parse(await req.json());
+    const visitorId = visitorIdFromRequest(req);
+    const owned = await prisma.modelConfig.findUnique({ where: { id: body.id } });
+    if (!owned || !visitorId || owned.visitorId !== visitorId || owned.scope !== "visitor") {
+      throw Errors.forbidden("只能探测当前浏览器自己的模型配置");
+    }
     const caps = await probeModelCapabilities(body.id);
     await audit("model_config.probe", {
       ip: meta.ip,
