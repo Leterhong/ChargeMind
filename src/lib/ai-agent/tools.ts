@@ -19,7 +19,7 @@ import type {
  * 安全边界：
  * - 每个工具参数由 zod 严格校验；
  * - 城市只能来自服务端上下文（ctx.cityAdcode），工具参数若显式传其他城市 → 403；
- * - 工具只读业务数据/调用 V2.4 服务；不执行 SQL、Shell，不直接写业务表（报告除外，由执行器确认后调用）。
+ * - 工具只读业务数据/调用 服务；不执行 SQL、Shell，不直接写业务表（报告除外，由执行器确认后调用）。
  */
 
 export interface ToolContext {
@@ -312,7 +312,7 @@ export const TOOL_DEFS = {
     },
   },
   analyze_coverage: {
-    description: "调用 V2.4 多半径覆盖分析（服务半径取需求中的 radiusM 档）",
+    description: "调用 多半径覆盖分析（服务半径取需求中的 radiusM 档）",
     schema: z.object({
       cityAdcode: z.string().optional(),
       radii: z.array(z.number().int().min(200).max(3000)).min(1).max(5).optional(),
@@ -340,7 +340,7 @@ export const TOOL_DEFS = {
     },
   },
   analyze_density: {
-    description: "调用 V2.4 POI 需求密度分析（按需求类别）",
+    description: "调用 POI 需求密度分析（按需求类别）",
     schema: z.object({
       cityAdcode: z.string().optional(),
       gridM: z.number().int().min(250).max(2000).optional(),
@@ -371,7 +371,7 @@ export const TOOL_DEFS = {
     },
   },
   analyze_competition: {
-    description: "调用 V2.4 竞争设施分析（目标点为城市中心或需求中心）",
+    description: "调用 竞争设施分析（目标点为城市中心或需求中心）",
     schema: z.object({
       cityAdcode: z.string().optional(),
       radii: z.array(z.number().int().min(200).max(3000)).max(5).optional(),
@@ -404,7 +404,7 @@ export const TOOL_DEFS = {
     },
   },
   analyze_blindspots: {
-    description: "调用 V2.4 服务盲区分析（保留数据不足状态）",
+    description: "调用 服务盲区分析（保留数据不足状态）",
     schema: z.object({
       cityAdcode: z.string().optional(),
       radiusM: z.number().int().min(200).max(3000).optional(),
@@ -435,7 +435,7 @@ export const TOOL_DEFS = {
     },
   },
   analyze_opportunities: {
-    description: "调用 V2.4 投资机会评分（不得改写为收益预测）",
+    description: "调用 投资机会评分（不得改写为收益预测）",
     schema: z.object({
       cityAdcode: z.string().optional(),
       radiusM: z.number().int().min(200).max(3000).optional(),

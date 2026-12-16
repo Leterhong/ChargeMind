@@ -377,7 +377,7 @@ export function buildAlternativeAndComparison(input: ComparatorInput): {
     unknowns.push({ code: "UNK_DATA", description: "基线数据不足，任何改善判断都受限制。", basis: "dataSufficiency.dataInsufficient=true。" });
   }
   if (baseline.dataSufficiency.timeliness === "unknown" || baseline.dataSufficiency.spatialCoverage === "unknown" || baseline.dataSufficiency.sourceCredibility === "unknown") {
-    unknowns.push({ code: "UNK_QUALITY", description: "时效/空间覆盖/来源可信度仍未知。", basis: "Phase 1.0 快照显式 unknown。" });
+    unknowns.push({ code: "UNK_QUALITY", description: "时效/空间覆盖/来源可信度仍未知。", basis: "基线快照显式 unknown。" });
   }
 
   const hasStructuralChange = changedItems.length > 0;
@@ -435,7 +435,7 @@ export function buildAlternativeAndComparison(input: ComparatorInput): {
     },
     {
       dimension: "objective_coverage",
-      baseline: metric("observed", baseline.plan?.goal ?? "unknown", "text", "Phase 1.0 计划目标"),
+      baseline: metric("observed", baseline.plan?.goal ?? "unknown", "text", "基线计划目标"),
       alternative: metric("planned", withinOriginalScope ? "same_scope" : "expanded_scope", "text", "替代计划范围相对原范围的声明"),
       note: "目标覆盖需要人工判断，AI 不得声称已实现。",
     },
@@ -447,7 +447,7 @@ export function buildAlternativeAndComparison(input: ComparatorInput): {
     },
     {
       dimension: "budget",
-      baseline: metric("observed", baseline.observedMetrics.investigationDurationMs.value, "ms", "Phase 1.0 实际时长"),
+      baseline: metric("observed", baseline.observedMetrics.investigationDurationMs.value, "ms", "基线实际时长"),
       alternative: metric("unknown", null, "ms", "未执行，无法预测时长/token 节省"),
       note: "不把计划调用数下降换算成时间或 token 百分比。",
     },
@@ -459,7 +459,7 @@ export function buildAlternativeAndComparison(input: ComparatorInput): {
     },
     {
       dimension: "decision_support",
-      baseline: metric("observed", baseline.decision?.type ?? "unknown", "text", "Phase 1.0 最终决策类型"),
+      baseline: metric("observed", baseline.decision?.type ?? "unknown", "text", "基线最终决策类型"),
       alternative: metric("unknown", null, "text", "替代策略未执行，不能改变历史决策"),
       note: "历史决策不可改写；替代分析只能评估支持度。",
     },

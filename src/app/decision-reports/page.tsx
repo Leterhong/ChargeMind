@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { ReportsPanel } from "@/features/decision-reports/panel";
 import { CityDataNotice } from "@/components/city-data-notice";
+import { cleanReportContent } from "@/lib/version";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,7 @@ export default async function DecisionReportsPage() {
           id: r.id,
           title: r.title,
           candidateId: r.candidateId,
-          content: r.content as Record<string, unknown>,
+          content: cleanReportContent(r.content as Record<string, unknown>),
           status: r.status,
           createdAt: r.createdAt.toISOString(),
         }))}

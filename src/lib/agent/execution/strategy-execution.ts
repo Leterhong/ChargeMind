@@ -229,7 +229,7 @@ async function recordOutcomeAndLearning(executionId: string) {
     hypothesisValidationGain: "unknown",
     decisionChanged: "unknown",
     newRisks: "unknown",
-    note: "actual 来自 StrategyExecutionCall；planned 来自批准计划；baseline 来自 Phase 1.0 真实调查；没有真实执行数据时保持 unknown。",
+    note: "actual 来自 StrategyExecutionCall；planned 来自批准计划；baseline 来自基线真实调查；没有真实执行数据时保持 unknown。",
   };
 
   await prisma.strategyOutcome.upsert({

@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { ok, handleApiError, Errors } from "@/lib/errors";
 import { requireAdmin } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
+import { cleanReportContent } from "@/lib/version";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       version: report.version,
       supersedesId: report.supersedesId,
       status: report.status,
-      content: report.content,
+      content: cleanReportContent(report.content),
       createdAt: report.createdAt.toISOString(),
     });
   } catch (e) {

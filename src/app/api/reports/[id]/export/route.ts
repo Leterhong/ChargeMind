@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { handleApiError, Errors } from "@/lib/errors";
 import { renderReportHtml, type ReportContent } from "@/services/report";
 import { requireAdmin } from "@/lib/auth";
+import { cleanReportContent } from "@/lib/version";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const { id } = await ctx.params;
     const report = await prisma.report.findUnique({ where: { id } });
     if (!report) throw Errors.notFound("报告");
-    const content = report.content as unknown as ReportContent;
+    const content = cleanReportContent(report.content as unknown as ReportContent);
     const html = renderReportHtml(report.title, content);
     const url = new URL(req.url);
     const download = url.searchParams.get("download") === "1";

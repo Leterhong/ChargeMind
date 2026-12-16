@@ -6,7 +6,7 @@ import type { AgentRequirement } from "@/lib/ai-agent/types";
 import { getCandidateChangesForTask } from "@/services/candidate-lifecycle";
 
 const DISCLAIMER =
-  "本报告由 ChargeMind V2.5 AI 选址智能体依据真实工具调用结果生成；" +
+  "本报告由 ChargeMind AI 选址智能体依据真实工具调用结果生成；" +
   "机会评分只反映空间代理指标（需求 POI 密度、服务缺口、竞争分布、数据完整度），不代表投资收益、回本周期或盈利能力；" +
   "需求 POI 存在空间偏置，数据不足的区域不参与推荐；所有关键数值可在证据清单中回溯到分析结果 ID。";
 
@@ -60,9 +60,8 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
         ["调查版本", task.revision > 0 ? `V${task.revision}` : "legacy"],
         ["原始输入", (task.rawInput ?? "未保存").slice(0, 120)],
         ["候选区域数", String(task.candidates.length)],
-        ["数据处理", "V2.4 空间引擎（并集覆盖 / 需求密度 / 竞争 / 盲区 / 机会评分）"],
-        ["报告版本", "V2.7 Phase 1"],
-      ],
+        ["数据处理", "空间引擎（并集覆盖 / 需求密度 / 竞争 / 盲区 / 机会评分）"],
+              ],
     },
   });
 
@@ -141,7 +140,7 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
   const plan = task.strategyPlan;
   if (plan) {
     sections.push({
-      heading: "AI 策略计划（V2.9）",
+      heading: "AI 策略计划",
       body:
         `决策目标：${plan.goal}\n` +
         `计划状态：${plan.status}${plan.blockedReason ? `（${plan.blockedReason}）` : ""}；` +
@@ -162,7 +161,7 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
     });
 
     sections.push({
-      heading: "AI 策略建议与服务端审核（V2.9 Phase 2）",
+      heading: "AI 策略建议与服务端审核",
       body:
         `执行驱动：${plan.driver === "model_tools" ? "模型 Tool Calling（统一策略结构）" : "确定性策略 + AI 建议" }；` +
         `AI 调用：策略 ${plan.strategyCalls}/${plan.maxStrategyCalls}、假设 ${plan.hypothesisCalls}/${plan.maxHypothesisCalls}、` +
@@ -239,7 +238,7 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
     | null;
   if (risk) {
     sections.push({
-      heading: "风险研判与反向质疑（V2.9）",
+      heading: "风险研判与反向质疑",
       body:
         `决策类型：${task.decision?.decisionType ?? "insufficient_data"}。` +
         `整体风险：${(risk.overallRisks ?? []).map((r) => `${r.label}（${r.severity}）`).join("；") || "无"}。\n` +
@@ -290,7 +289,7 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
   sections.push({
     heading: "空间分析方法",
     body:
-      "多半径覆盖（并集/重叠/未覆盖）、需求密度（9 类需求权重）、竞争设施（多半径/最近站/重叠）、服务盲区（高/中/低/数据不足）、投资机会评分（需求 0.35 / 缺口 0.30 / 竞争 0.20 / 完整度 0.15）。全部由 V2.4 空间引擎计算，AI 不修改原始结果。",
+      "多半径覆盖（并集/重叠/未覆盖）、需求密度（9 类需求权重）、竞争设施（多半径/最近站/重叠）、服务盲区（高/中/低/数据不足）、投资机会评分（需求 0.35 / 缺口 0.30 / 竞争 0.20 / 完整度 0.15）。全部由 空间引擎计算，AI 不修改原始结果。",
     note: "机会评分公式与参数见证据清单中的 SpatialAnalysisResult；评分不是收益预测。",
   });
 
@@ -481,7 +480,7 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
       { item: "建设/运营成本", reason: "未接入", impact: "无法测算回报" },
       { item: "枪数/功率/价格", reason: "数据源未提供", impact: "竞争只反映空间分布" },
     ],
-    dataSources: ["高德 POI（amap_webservice / amap_cache）", "V2.4 空间分析结果", "城市数据集统计"],
+    dataSources: ["高德 POI（amap_webservice / amap_cache）", "空间分析结果", "城市数据集统计"],
     disclaimer: DISCLAIMER,
   };
 

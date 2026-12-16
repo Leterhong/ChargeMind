@@ -6,6 +6,7 @@ import { Zap } from "lucide-react";
 import { NAV_ITEMS } from "@/config/navigation";
 import { useUiStore } from "@/stores/ui-store";
 import { cn } from "@/lib/utils";
+import { APP_VERSION } from "@/lib/version";
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -50,6 +51,7 @@ export function Sidebar() {
       </nav>
       {open && (
         <div className="hidden border-t border-surface-border p-3 text-[11px] leading-relaxed text-ink-muted md:block">
+          <div className="mb-1 font-medium text-ink">ChargeMind {APP_VERSION}</div>
           数据来源：高德开放平台
           <br />
           坐标系统一 GCJ02

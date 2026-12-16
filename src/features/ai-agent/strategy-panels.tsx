@@ -84,8 +84,8 @@ const RULE_LABEL: Record<string, string> = {
 };
 
 const PROFILE_LABEL: Record<string, string> = {
-  strategy_investigation: "V2.9 策略调查",
-  legacy_model_tools: "V2.6 模型工具（兼容）",
+  strategy_investigation: "策略调查",
+  legacy_model_tools: "模型工具（兼容）",
   deterministic_legacy: "历史确定性任务（兼容）",
 };
 
@@ -547,7 +547,7 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
               <div className="border-t border-surface-border pt-2">
                 <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-ink">
                   工具调用建议（{toolInvocations.length}）
-                  <span className="text-[10px] font-normal text-ink-muted">模型驱动旧任务（V2.6 兼容）；不等同于策略改变</span>
+                  <span className="text-[10px] font-normal text-ink-muted">模型驱动旧任务（兼容）；不等同于策略改变</span>
                 </div>
                 <div className="space-y-1">
                   {toolInvocations.slice(-6).map((a) => (

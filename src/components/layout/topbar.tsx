@@ -6,7 +6,6 @@ import { LogOut, PanelLeft, AlertTriangle } from "lucide-react";
 import { NAV_ITEMS } from "@/config/navigation";
 import { useUiStore } from "@/stores/ui-store";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/primitives";
 import { api } from "@/lib/api-client";
 import { CitySelector } from "@/components/layout/city-selector";
 import type { ShellCity } from "@/app/layout";
@@ -52,9 +51,6 @@ export function Topbar({ city }: { city: ShellCity }) {
             <AlertTriangle size={12} /> 城市已回退
           </span>
         )}
-        <Badge tone="teal" className="hidden sm:inline-flex">
-          {pathname.startsWith("/ai-agent") ? "V2.10 · 首席策略家" : "V2.7 · 投资调查"}
-        </Badge>
         <Button variant="ghost" size="sm" onClick={logout} disabled={busy} aria-label="退出登录">
           <LogOut size={14} />
           <span className="hidden sm:inline">退出</span>

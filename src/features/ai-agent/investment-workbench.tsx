@@ -202,7 +202,7 @@ export function InvestmentWorkbench({
   const [messages, setMessages] = useState<Array<{ role: "user" | "assistant"; text: string }>>([
     {
       role: "assistant",
-      text: `你好，我是 ChargeMind 选址智能体。当前城市：${city.name}。\n我会先理解你的投资需求，再调用 V2.4 空间分析工具（覆盖/密度/竞争/盲区/机会）分析真实数据，最后生成可追溯的决策报告。\n请描述：预算、候选数量、偏好场景（住宅/办公/商业/交通等）。我不会编造数据，也不会承诺投资回报。`,
+      text: `你好，我是 ChargeMind 选址智能体。当前城市：${city.name}。\n我会先理解你的投资需求，再调用空间分析工具（覆盖/密度/竞争/盲区/机会）分析真实数据，最后生成可追溯的决策报告。\n请描述：预算、候选数量、偏好场景（住宅/办公/商业/交通等）。我不会编造数据，也不会承诺投资回报。`,
     },
   ]);
   const [input, setInput] = useState(EXAMPLE);
@@ -810,7 +810,7 @@ export function InvestmentWorkbench({
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-base font-semibold text-primary-deep">ChargeMind 空间智能工作台</h1>
               <Badge tone="blue">首席策略家</Badge>
-              <Badge tone="teal">V2.10 策略闭环</Badge>
+              <Badge tone="teal">策略闭环</Badge>
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-muted">
               <span className="flex items-center gap-1"><MapPin className="h-3 w-3 text-brand-blue" /> {city.name}（{city.adcode}）</span>
@@ -907,7 +907,7 @@ export function InvestmentWorkbench({
             )}
             {tasks.length > 0 && (
               <div className="space-y-1 border-t border-slate-100 pt-2">
-                <div className="text-[11px] font-medium text-ink-muted">未归档任务（V2.6 历史兼容，不参与参赛主流程）</div>
+                <div className="text-[11px] font-medium text-ink-muted">未归档任务（历史兼容，不参与参赛主流程）</div>
                 {tasks.map((t) => (
                   <button
                     key={t.id}
@@ -1021,7 +1021,7 @@ export function InvestmentWorkbench({
                 <CardTitle className="text-base">AI 城市新能源投资决策工作台</CardTitle>
                 <CardDescription>需求理解 → 策略计划 → 工具取证 → 假设验证 → 动态调整 → 证据决策</CardDescription>
               </div>
-              <Badge tone="blue">V2.9 策略智能体 · 首席策略家</Badge>
+                <Badge tone="blue">策略智能体 · 首席策略家</Badge>
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -1234,7 +1234,7 @@ export function InvestmentWorkbench({
                 <CardTitle className="text-sm">
                   调查版本 {task.revision > 0 ? `V${task.revision}` : "legacy"}
                 </CardTitle>
-                <Badge tone={task.investigationId ? "blue" : "gray"}>{task.investigationId ? "已关联调查" : "历史兼容任务（V2.6）"}</Badge>
+                <Badge tone={task.investigationId ? "blue" : "gray"}>{task.investigationId ? "已关联调查" : "历史兼容任务"}</Badge>
               </div>
             </CardHeader>
             <CardContent className="space-y-2 text-xs">

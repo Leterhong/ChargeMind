@@ -247,7 +247,6 @@ export function SpatialWorkbench({ cityKey, cityName, center, jsapiKey, security
         <CardHeader className="pb-2">
           <CardTitle className="flex flex-wrap items-center gap-2">
             空间智能分析 · {cityName}
-            <Badge tone="blue">V2.4 引擎</Badge>
             {payload?.cached && <Badge tone="gray">缓存命中</Badge>}
             {loading && <Loader2 size={14} className="animate-spin text-primary" />}
           </CardTitle>

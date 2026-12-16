@@ -4,6 +4,7 @@ import { ok, handleApiError, Errors } from "@/lib/errors";
 import { buildReportContent } from "@/services/report";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { requireAdmin } from "@/lib/auth";
+import { cleanReportContent } from "@/lib/version";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -66,7 +67,7 @@ export async function GET(req: Request) {
         id: r.id,
         title: r.title,
         candidateId: r.candidateId,
-        content: r.content,
+        content: cleanReportContent(r.content),
         status: r.status,
         createdAt: r.createdAt.toISOString(),
       });

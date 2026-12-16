@@ -68,7 +68,7 @@ export const MODEL_TOOLS: ModelToolDef[] = [
     type: "function",
     function: {
       name: "analyze_coverage",
-      description: "调用 V2.4 多半径覆盖分析（并集覆盖/重叠/未覆盖）。返回各半径覆盖率与面积，不返回收益。",
+      description: "调用 多半径覆盖分析（并集覆盖/重叠/未覆盖）。返回各半径覆盖率与面积，不返回收益。",
       parameters: obj({
         radii: { type: "array", items: { type: "integer", minimum: 200, maximum: 3000 }, maxItems: 5, description: "半径档位（米）" },
         gridM: { type: "integer", minimum: 250, maximum: 2000, description: "格网边长（米）" },
@@ -79,7 +79,7 @@ export const MODEL_TOOLS: ModelToolDef[] = [
     type: "function",
     function: {
       name: "analyze_density",
-      description: "调用 V2.4 需求密度分析（POI 类别加权）。可指定类别以匹配住宅/商业/枢纽等策略。",
+      description: "调用 需求密度分析（POI 类别加权）。可指定类别以匹配住宅/商业/枢纽等策略。",
       parameters: obj({
         gridM: { type: "integer", minimum: 250, maximum: 2000 },
         categories: { type: "array", items: { type: "string" }, maxItems: 9, description: "需求类别 key" },
@@ -90,7 +90,7 @@ export const MODEL_TOOLS: ModelToolDef[] = [
     type: "function",
     function: {
       name: "analyze_competition",
-      description: "调用 V2.4 竞争设施分析（多半径设施数/密度/最近站/重叠）。",
+      description: "调用 竞争设施分析（多半径设施数/密度/最近站/重叠）。",
       parameters: obj({
         radii: { type: "array", items: { type: "integer", minimum: 200, maximum: 3000 }, maxItems: 5 },
         lng: { type: "number", minimum: -180, maximum: 180 },
@@ -102,7 +102,7 @@ export const MODEL_TOOLS: ModelToolDef[] = [
     type: "function",
     function: {
       name: "analyze_blindspots",
-      description: "调用 V2.4 服务盲区分析（高/中/低/数据不足）。数据不足必须保留，不得当作低潜力。",
+      description: "调用 服务盲区分析（高/中/低/数据不足）。数据不足必须保留，不得当作低潜力。",
       parameters: obj({
         radiusM: { type: "integer", minimum: 200, maximum: 3000 },
         gridM: { type: "integer", minimum: 250, maximum: 2000 },
@@ -113,7 +113,7 @@ export const MODEL_TOOLS: ModelToolDef[] = [
     type: "function",
     function: {
       name: "analyze_opportunities",
-      description: "调用 V2.4 投资机会评分（需求/供给缺口/竞争/完整度）。评分仅空间代理，不是收益预测。",
+      description: "调用 投资机会评分（需求/供给缺口/竞争/完整度）。评分仅空间代理，不是收益预测。",
       parameters: obj({
         radiusM: { type: "integer", minimum: 200, maximum: 3000 },
         gridM: { type: "integer", minimum: 250, maximum: 2000 },
