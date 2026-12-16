@@ -1,4 +1,4 @@
-import { requireCity } from "@/lib/city";
+import { resolveCity } from "@/lib/city";
 import { getCityStatus } from "@/services/city-status";
 
 /**
@@ -8,7 +8,22 @@ import { getCityStatus } from "@/services/city-status";
  * 杜绝"无数据却生成看似真实的选址结论"。
  */
 export async function CityDataNotice({ cityKey }: { cityKey: string }) {
-  const city = await requireCity(cityKey);
+  const city = await resolveCity(cityKey);
+  if (!city) {
+    // 首次部署未配置 AMAP_WEBSERVICE_KEY 时，启动脚本不会导入全国行政区划；
+    // 此时页面不应 500，而是明确告诉管理员如何完成初始化。
+    const hasKey = Boolean(process.env.AMAP_WEBSERVICE_KEY);
+    return (
+      <div className="rounded-card border border-amber-200 bg-amber-50 px-3 py-2.5 text-[12.5px] leading-relaxed text-warning" role="status">
+        <span className="font-semibold">行政区划数据尚未初始化</span>
+        <span className="ml-1">
+          {hasKey
+            ? "已检测到 AMAP_WEBSERVICE_KEY，但全国行政区划尚未导入：请执行 npm run db:seed:regions，或重启服务后等待自动导入。"
+            : "未配置 AMAP_WEBSERVICE_KEY，首次启动无法自动导入全国行政区划：请在 .env 配置该 Key 后重启，或手动执行 npm run db:seed:regions。"}
+        </span>
+      </div>
+    );
+  }
   const status = await getCityStatus(cityKey);
 
   // 有数据且可做充电站分析时不打扰

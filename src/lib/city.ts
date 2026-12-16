@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { AppError } from "@/lib/errors";
 
 /**
  * 城市归属解析（V2.3：adcode 为唯一权威标识）。
@@ -192,7 +193,13 @@ export async function resolveCity(input: string | null | undefined): Promise<Cit
 /** 解析城市，失败即抛错（禁止调用方拿 undefined 继续跑） */
 export async function requireCity(input: string | null | undefined): Promise<CityInfo> {
   const city = await resolveCity(input);
-  if (!city) throw new Error(`未知城市或该行政区划未启用：${input ?? "(空)"}`);
+  if (!city) {
+    throw new AppError(
+      "CITY_NOT_CONFIGURED",
+      `未知城市或该行政区划未启用：${input ?? "(空)"}。若为首次部署，请先配置 AMAP_WEBSERVICE_KEY 并重启（自动导入全国行政区划），或执行 npm run db:seed:regions。`,
+      409,
+    );
+  }
   return city;
 }
 

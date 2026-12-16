@@ -1,5 +1,5 @@
 #!/bin/sh
-# 启动流程：等待数据库 → 应用版本化迁移（失败回落 db push）→ 导入种子（幂等）→ 启动 Web
+# 启动流程：等待数据库 → 应用版本化迁移（失败即退出，禁止运行期 schema 漂移）→ 导入种子（幂等）→ 启动 Web
 set -e
 
 echo "[entrypoint] waiting for database..."
@@ -14,18 +14,13 @@ for i in $(seq 1 30); do
     fi
     echo "[entrypoint] migrate deploy not applicable (retry $i/30), see /tmp/migrate.log"
   fi
-  # 兜底：既有未基线化的库或迁移不可用时，用 db push 保证结构一致
-  if npx prisma db push --skip-generate >/dev/null 2>&1; then
-    echo "[entrypoint] schema synced via db push (fallback)"
-    SCHEMA_OK=1
-    break
-  fi
   echo "[entrypoint] db not ready, retry $i/30"
   sleep 2
 done
 
 if [ "$SCHEMA_OK" != "1" ]; then
-  echo "[entrypoint] WARN: schema sync did not succeed after 30 retries; starting anyway"
+  echo "[entrypoint] ERROR: prisma migrate deploy did not succeed after 30 retries; refusing to start" >&2
+  exit 1
 fi
 
 # 种子幂等（已存在则更新），失败不阻塞启动
@@ -37,6 +32,9 @@ REGION_COUNT=$(npx tsx prisma/region-count.ts 2>/dev/null || echo 0)
 if [ "$REGION_COUNT" = "0" ] && [ -n "$AMAP_WEBSERVICE_KEY" ]; then
   echo "[entrypoint] administrative regions empty, importing (one upstream call)..."
   npx tsx prisma/seed-regions.ts || echo "[entrypoint] WARN: region import failed (check key/quota); city selector will be empty"
+elif [ "$REGION_COUNT" = "0" ]; then
+  echo "[entrypoint] WARN: AMAP_WEBSERVICE_KEY is not configured and administrative regions are empty."
+  echo "[entrypoint]        The app will start with a setup notice. Configure AMAP_WEBSERVICE_KEY and restart, or run: npm run db:seed:regions"
 else
   echo "[entrypoint] administrative regions: $REGION_COUNT (skip import)"
 fi

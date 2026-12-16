@@ -1,28 +1,31 @@
 import { requireAdminPage } from "@/lib/page-guard";
 import { prisma } from "@/lib/prisma";
 import { getCurrentCityKey } from "@/lib/city-context";
-import { requireCity } from "@/lib/city";
+import { resolveCity } from "@/lib/city";
 import { getAmapJsapiSetting } from "@/services/app-settings";
 import { listInvestigations } from "@/services/investigation";
 import { InvestmentWorkbench } from "@/features/ai-agent/investment-workbench";
 import { currentVisitorId } from "@/lib/visitor";
+import { isAdminSession, ownerScope } from "@/lib/access-control";
 
 export const dynamic = "force-dynamic";
 
 export default async function AiAgentPage({ searchParams }: { searchParams?: Promise<{ task?: string | string[] }> }) {
-  await requireAdminPage();
+  const session = await requireAdminPage();
   const sp = searchParams ? await searchParams : {};
   const requestedTaskId = typeof sp.task === "string" ? sp.task : null;
   const cityKey = await getCurrentCityKey();
-  const city = await requireCity(cityKey);
+  // 行政区划未初始化（例如首次启动未配置 AMAP_WEBSERVICE_KEY）时不能让整页 500：
+  // 回退为展示城市码，数据区域由空态/提示承担。
+  const city = (await resolveCity(cityKey)) ?? { adcode: cityKey, name: cityKey };
   const visitorId = await currentVisitorId();
   const initialTaskId = requestedTaskId
-    ? (await prisma.agentTask.findFirst({ where: { id: requestedTaskId, cityAdcode: cityKey }, select: { id: true } }))?.id ?? null
+    ? (await prisma.agentTask.findFirst({ where: { id: requestedTaskId, cityAdcode: cityKey, ...ownerScope(session, visitorId) }, select: { id: true } }))?.id ?? null
     : null;
   const [investigations, legacyTasks, unlinkedReports, models, amap] = await Promise.all([
-    listInvestigations(cityKey, 10, 0),
+    listInvestigations(cityKey, 10, 0, visitorId, isAdminSession(session)),
     prisma.agentTask.findMany({
-      where: { cityAdcode: cityKey, investigationId: null },
+      where: { cityAdcode: cityKey, investigationId: null, ...ownerScope(session, visitorId) },
       orderBy: { createdAt: "desc" },
       take: 20,
       select: {
@@ -37,7 +40,7 @@ export default async function AiAgentPage({ searchParams }: { searchParams?: Pro
       },
     }),
     prisma.report.findMany({
-      where: { cityKey, taskId: null },
+      where: { cityKey, taskId: null, ...ownerScope(session, visitorId) },
       orderBy: { createdAt: "desc" },
       take: 20,
       select: { id: true, title: true, version: true, createdAt: true },
