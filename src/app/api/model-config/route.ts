@@ -2,7 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ok, handleApiError, Errors } from "@/lib/errors";
 import { encryptSecret, keyHint } from "@/lib/crypto";
-import { requireAdmin, audit, clientMeta } from "@/lib/auth";
+import { requireAdmin, audit, clientMeta, actorOf } from "@/lib/auth";
 import { assertSafeUrl } from "@/lib/ssrf-guard";
 import type { ModelConfigDto } from "@/types";
 import { visitorIdFromRequest } from "@/lib/visitor";
@@ -58,8 +58,8 @@ function toDto(c: {
 /** 列表（含 baseUrl 等拓扑信息，仅管理员可见）。 */
 export async function GET(req: Request) {
   try {
-    await requireAdmin(req);
-    const visitorId = visitorIdFromRequest(req);
+    const session = await requireAdmin(req);
+    const visitorId = await visitorIdFromRequest(req);
     if (!visitorId) return ok([]);
     const configs = await prisma.modelConfig.findMany({ where: { visitorId, scope: "visitor" }, orderBy: { createdAt: "asc" } });
     return ok(configs.map(toDto));
@@ -71,8 +71,8 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const meta = clientMeta(req);
   try {
-    await requireAdmin(req);
-    const visitorId = visitorIdFromRequest(req);
+    const session = await requireAdmin(req);
+    const visitorId = await visitorIdFromRequest(req);
     if (!visitorId) throw Errors.invalid("访问者标识缺失，请刷新页面后重试");
     const body = createSchema.parse(await req.json());
     // 保存前即拦截内网/保留地址（DNS 层校验在每次实际调用时执行）
@@ -100,6 +100,7 @@ export async function POST(req: Request) {
     await audit("model_config.create", {
       ip: meta.ip,
       userAgent: meta.userAgent,
+      actor: actorOf(session),
       detail: { id: created.id, modelId: created.modelId, host: (() => { try { return new URL(body.baseUrl).host; } catch { return null; } })() },
     });
     return ok(toDto(created), { status: 201 });
@@ -124,8 +125,8 @@ const patchSchema = z.object({
 export async function PATCH(req: Request) {
   const meta = clientMeta(req);
   try {
-    await requireAdmin(req);
-    const visitorId = visitorIdFromRequest(req);
+    const session = await requireAdmin(req);
+    const visitorId = await visitorIdFromRequest(req);
     const body = patchSchema.parse(await req.json());
     const existing = await prisma.modelConfig.findUnique({ where: { id: body.id } });
     if (!existing) throw Errors.notFound("模型配置");
@@ -149,6 +150,7 @@ export async function PATCH(req: Request) {
     await audit("model_config.update", {
       ip: meta.ip,
       userAgent: meta.userAgent,
+      actor: actorOf(session),
       detail: { id: body.id, changed: Object.keys(body).filter((k) => k !== "id") },
     });
     return ok(toDto(updated));
@@ -160,8 +162,8 @@ export async function PATCH(req: Request) {
 export async function DELETE(req: Request) {
   const meta = clientMeta(req);
   try {
-    await requireAdmin(req);
-    const visitorId = visitorIdFromRequest(req);
+    const session = await requireAdmin(req);
+    const visitorId = await visitorIdFromRequest(req);
     const id = new URL(req.url).searchParams.get("id");
     if (!id) throw Errors.invalid("缺少 id");
     const existing = await prisma.modelConfig.findUnique({ where: { id } });
@@ -170,7 +172,7 @@ export async function DELETE(req: Request) {
       throw Errors.forbidden("只能删除当前浏览器自己的模型配置");
     }
     await prisma.modelConfig.delete({ where: { id } });
-    await audit("model_config.delete", { ip: meta.ip, userAgent: meta.userAgent, detail: { id } });
+    await audit("model_config.delete", { ip: meta.ip, userAgent: meta.userAgent, actor: actorOf(session), detail: { id } });
     return ok({ deleted: id });
   } catch (e) {
     return handleApiError(e, "model-config.delete");

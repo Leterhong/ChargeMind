@@ -159,8 +159,9 @@ export async function decideStrategyApproval(input: {
   // 当前权限系统只有单一管理员身份；审批路由只接受 requireAdmin 的真实会话，
   // AI/服务身份无法直接调用。审批人与申请人分别落库，供后续多角色模型迁移；
   // 引入多角色后应在此改为角色权限检查，而不是信任客户端字段。
-  const updated = await prisma.strategyApproval.update({
-    where: { id: row.id },
+  // 并发决策只能有一个成功（条件更新）；另一个返回当前状态、不产生二次副作用
+  const claimed = await prisma.strategyApproval.updateMany({
+    where: { id: row.id, status: "pending" },
     data: {
       status: input.action === "approve" ? "approved" : "rejected",
       decidedBy: input.decidedBy,
@@ -168,13 +169,21 @@ export async function decideStrategyApproval(input: {
       decisionNote: input.note?.slice(0, 2000) ?? null,
     },
   });
+  if (claimed.count !== 1) {
+    const latest = await prisma.strategyApproval.findUnique({ where: { id: row.id } });
+    if (!latest) throw Errors.notFound("策略审批");
+    return { approval: toStrategyApprovalDto(latest), changed: false };
+  }
+  const updated = await prisma.strategyApproval.findUniqueOrThrow({ where: { id: row.id } });
   return { approval: toStrategyApprovalDto(updated), changed: true };
 }
 
 export async function cancelStrategyApproval(input: { taskId: string; cityAdcode: string; scenarioId: string; approvalId: string }) {
   const row = await getStrategyApproval(input);
   if (row.status !== "pending") throw Errors.invalid(`审批状态 ${row.status} 不可取消`);
-  const updated = await prisma.strategyApproval.update({ where: { id: row.id }, data: { status: "cancelled" } });
+  const claimed = await prisma.strategyApproval.updateMany({ where: { id: row.id, status: "pending" }, data: { status: "cancelled" } });
+  if (claimed.count !== 1) throw Errors.invalid("审批状态已变化，不可取消");
+  const updated = await prisma.strategyApproval.findUniqueOrThrow({ where: { id: row.id } });
   return toStrategyApprovalDto(updated);
 }
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ok, handleApiError, Errors } from "@/lib/errors";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdminOnly } from "@/lib/auth";
 import { getTask, retryTask } from "@/services/collection";
 import { prisma } from "@/lib/prisma";
 
@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 /** 任务详情：检查点/尝试/日志/Worker/配额。 */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    await requireAdmin(req);
+    await requireAdminOnly(req);
     const { id } = await params;
     const task = await getTask(id);
     if (!task) throw Errors.notFound("采集任务");
@@ -30,7 +30,7 @@ const actionSchema = z.object({ action: z.enum(["retry", "pause", "resume"]).def
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    await requireAdmin(req);
+    await requireAdminOnly(req);
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
     const { action } = actionSchema.parse(body);
@@ -55,7 +55,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    await requireAdmin(req);
+    await requireAdminOnly(req);
     const { id } = await params;
     const task = await getTask(id);
     if (!task) throw Errors.notFound("采集任务");

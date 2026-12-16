@@ -5,7 +5,7 @@ import { requireAdmin } from "@/lib/auth";
 import { CITY_COOKIE } from "@/lib/city-context";
 import { resolveCity } from "@/lib/city";
 import { getCityStatus } from "@/services/city-status";
-import { audit, clientMeta } from "@/lib/auth";
+import { audit, clientMeta, actorOf } from "@/lib/auth";
 import { getCookieOptions } from "@/lib/cookie-options";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +18,7 @@ const schema = z.object({ cityKey: z.string().min(1).max(40) });
  */
 export async function POST(req: Request) {
   try {
-    await requireAdmin(req);
+    const session = await requireAdmin(req);
     const body = schema.parse(await req.json());
 
     // 存在性校验走行政区划表：格式对但库里没有的码一律拒绝（不再"格式过就放行"）
@@ -33,6 +33,7 @@ export async function POST(req: Request) {
     await audit("city.switch", {
       ip: meta.ip,
       userAgent: meta.userAgent,
+      actor: actorOf(session),
       detail: { adcode: city.adcode, cityName: city.name, province: city.provinceName },
     });
 

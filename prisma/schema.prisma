@@ -103,11 +103,14 @@ model Simulation {
   candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
   /// 分析城市（V2.3：6 位市级 adcode）
   cityKey     String?
+  /// 归属访问者（NULL = 历史/管理员共享数据）
+  ownerKey    String?
   params      Json
   result      Json
   createdAt   DateTime  @default(now())
 
   @@index([cityKey])
+  @@index([ownerKey])
 }
 
 // 用户自配置 AI 模型（密钥 AES-256-GCM 加密，任何接口不回传明文/密文）
@@ -161,11 +164,14 @@ model Report {
   supersededBy Report[]   @relation("ReportVersions")
   content      Json
   status       String     @default("draft")
+  /// 归属访问者（NULL = 历史/管理员共享数据）
+  ownerKey     String?
   createdAt    DateTime   @default(now())
 
   @@unique([taskId, version])
   @@index([cityKey])
   @@index([taskId, version])
+  @@index([ownerKey])
 }
 
 // 应用设置（非敏感项）
@@ -282,11 +288,15 @@ model AuditLog {
 model ChatSession {
   id        String          @id @default(cuid())
   title     String
+  /// 归属访问者（NULL = 历史/管理员共享数据）
+  ownerKey  String?
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
   messages  ChatMessage[]
   toolCalls AgentToolCall[]
   tasks     AgentTask[]
+
+  @@index([ownerKey])
 }
 
 model ChatMessage {
@@ -338,6 +348,8 @@ model AgentToolCall {
 
 model AgentTask {
   id                 String         @id @default(cuid())
+  /// 归属访问者（NULL = 历史/管理员共享数据）
+  ownerKey           String?
   conversationId     String?
   conversation       ChatSession?   @relation(fields: [conversationId], references: [id], onDelete: SetNull)
   /// V2.7：所属投资调查（历史任务可为空）
@@ -396,6 +408,7 @@ model AgentTask {
 
   @@unique([investigationId, revision])
   @@index([cityAdcode, createdAt])
+  @@index([ownerKey])
   @@index([status])
   @@index([conversationId])
   @@index([investigationId, revision])
@@ -407,6 +420,8 @@ model AgentTask {
 model Investigation {
   id              String   @id @default(cuid())
   title           String
+  /// 归属访问者（NULL = 历史/管理员共享数据）
+  ownerKey        String?
   cityAdcode      String
   cityName        String
   status          String   @default("active")
@@ -422,6 +437,7 @@ model Investigation {
   reflections         StrategyReflection[]
 
   @@index([cityAdcode, updatedAt])
+  @@index([ownerKey])
 }
 
 model AgentRequirementRevision {
@@ -1491,6 +1507,8 @@ model AnalysisRun {
 /// 空间分析任务（可异步、可取消；结果落 SpatialAnalysisResult）
 model SpatialAnalysisTask {
   id               String    @id @default(cuid())
+  /// 归属访问者（NULL = 历史/管理员共享数据）
+  ownerKey         String?
   cityAdcode       String
   /// coverage | density | competition | blindspots | opportunity
   kind             String
@@ -1511,6 +1529,7 @@ model SpatialAnalysisTask {
   createdAt        DateTime  @default(now())
 
   @@index([cityAdcode, kind])
+  @@index([ownerKey])
   @@index([status])
   @@index([cacheKey])
 }

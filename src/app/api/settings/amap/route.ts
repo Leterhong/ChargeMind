@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ok, handleApiError, Errors } from "@/lib/errors";
-import { requireAdmin, audit, clientMeta } from "@/lib/auth";
+import { requireAdminOnly, audit, clientMeta } from "@/lib/auth";
 import { getAmapJsapiSetting, saveAmapJsapiSetting, toPublicSetting } from "@/services/app-settings";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +23,7 @@ const putSchema = z.object({
  */
 export async function GET(req: Request) {
   try {
-    await requireAdmin(req);
+    await requireAdminOnly(req);
     const s = await getAmapJsapiSetting();
     return ok(toPublicSetting(s));
   } catch (e) {
@@ -40,7 +40,7 @@ export async function GET(req: Request) {
 export async function PUT(req: Request) {
   const meta = clientMeta(req);
   try {
-    await requireAdmin(req);
+    await requireAdminOnly(req);
     const body = putSchema.parse(await req.json());
 
     if (body.clear) {

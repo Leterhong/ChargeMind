@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { ok, handleApiError, Errors } from "@/lib/errors";
-import { requireAdmin, audit, clientMeta } from "@/lib/auth";
+import { requireAdmin, audit, clientMeta, actorOf } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { requireCity } from "@/lib/city";
 import { prisma } from "@/lib/prisma";
 import { understandRequirementWithModel, fallbackUnderstand } from "@/lib/ai-agent/requirement-ai";
 import type { AgentRequirement } from "@/lib/ai-agent/types";
 import { assertOwnedModelConfig } from "@/lib/model-config-access";
+import { assertInvestigationAccess, isAdminSession, requireOwnerKey } from "@/lib/access-control";
 
 export const dynamic = "force-dynamic";
 
@@ -25,15 +26,13 @@ const schema = z.object({
 export async function POST(req: Request) {
   const meta = clientMeta(req);
   try {
-    await requireAdmin(req);
+    const session = await requireAdmin(req);
     const body = schema.parse(await req.json());
     const city = await requireCity(await getCurrentCityKey());
 
     let previous: AgentRequirement | null = null;
     if (body.investigationId) {
-      const inv = await prisma.investigation.findUnique({ where: { id: body.investigationId }, select: { cityAdcode: true } });
-      if (!inv) throw Errors.notFound("投资调查");
-      if (inv.cityAdcode !== city.adcode) throw Errors.forbidden("调查不属于当前城市");
+      await assertInvestigationAccess(req, body.investigationId, city.adcode);
       const latest = await prisma.agentTask.findFirst({
         where: { investigationId: body.investigationId },
         orderBy: { revision: "desc" },
@@ -44,7 +43,7 @@ export async function POST(req: Request) {
 
     if (body.fallback) {
       const result = await fallbackUnderstand(body.rawInput, city.adcode, previous);
-      await audit("agent.requirement.fallback", { ip: meta.ip, userAgent: meta.userAgent, detail: { city: city.adcode } });
+      await audit("agent.requirement.fallback", { ip: meta.ip, userAgent: meta.userAgent, actor: actorOf(session), detail: { city: city.adcode } });
       return ok(result);
     }
 
@@ -59,6 +58,7 @@ export async function POST(req: Request) {
     await audit("agent.requirement.understand", {
       ip: meta.ip,
       userAgent: meta.userAgent,
+      actor: actorOf(session),
       detail: { city: city.adcode, modelConfigId: body.modelConfigId, source: result.source, missing: result.missingInformation.length, ruleVersion: result.ruleVersion },
     });
     return ok(result);

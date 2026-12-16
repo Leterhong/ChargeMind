@@ -7,18 +7,29 @@ function level(): Level {
   return "info";
 }
 
-/** 结构化日志：单行 JSON，敏感字段脱敏。 */
+const SENSITIVE_KEY = /key|secret|password|passwd|token|authorization|cookie|session/i;
+
+function redact(value: unknown, depth = 0): unknown {
+  if (depth > 5) return "[TRUNCATED]";
+  if (value instanceof Error) return { name: value.name, message: value.message };
+  if (Array.isArray(value)) return value.map((v) => redact(v, depth + 1));
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = SENSITIVE_KEY.test(k) ? "[REDACTED]" : redact(v, depth + 1);
+    }
+    return out;
+  }
+  if (typeof value === "string" && value.length > 4000) return `${value.slice(0, 4000)}…`;
+  return value;
+}
+
+/** 结构化日志：单行 JSON，敏感字段递归脱敏。 */
 function emit(lv: Level, msg: string, ctx?: Record<string, unknown>) {
   if (ORDER[lv] < ORDER[level()]) return;
   const safe: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(ctx ?? {})) {
-    if (/key|secret|password|token|authorization/i.test(k)) {
-      safe[k] = "[REDACTED]";
-    } else if (v instanceof Error) {
-      safe[k] = { name: v.name, message: v.message };
-    } else {
-      safe[k] = v;
-    }
+    safe[k] = SENSITIVE_KEY.test(k) ? "[REDACTED]" : redact(v);
   }
   const line = JSON.stringify({ ts: new Date().toISOString(), level: lv, msg, ...safe });
   if (lv === "error") console.error(line);

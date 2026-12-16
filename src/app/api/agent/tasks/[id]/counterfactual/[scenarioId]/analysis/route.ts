@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ok, handleApiError } from "@/lib/errors";
 import { requireAdmin } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
+import { assertTaskAccess } from "@/lib/access-control";
 import {
   getCounterfactualAnalysis,
   listCounterfactualAnalyses,
@@ -18,6 +19,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string; sce
     await requireAdmin(req);
     const city = await getCurrentCityKey();
     const { id, scenarioId } = await ctx.params;
+    await assertTaskAccess(req, id);
     const parsed = querySchema.safeParse(Object.fromEntries(new URL(req.url).searchParams.entries()));
     if (!parsed.success) {
       const msg = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");

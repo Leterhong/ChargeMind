@@ -3,6 +3,7 @@ import { ok, handleApiError } from "@/lib/errors";
 import { requireAdmin } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { COUNTERFACTUAL_SCENARIO_TYPES } from "@/lib/agent/counterfactual/counterfactual-types";
+import { assertTaskAccess } from "@/lib/access-control";
 import {
   createCounterfactualScenario,
   listCounterfactualScenarios,
@@ -25,6 +26,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     await requireAdmin(req);
     const city = await getCurrentCityKey();
     const { id } = await ctx.params;
+    await assertTaskAccess(req, id);
     const rows = await listCounterfactualScenarios({ taskId: id, cityAdcode: city });
     return ok({ taskId: id, cityAdcode: city, scenarios: rows.map(toScenarioDto) });
   } catch (e) {
@@ -37,6 +39,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     await requireAdmin(req);
     const city = await getCurrentCityKey();
     const { id } = await ctx.params;
+    await assertTaskAccess(req, id);
     let body: unknown = {};
     try {
       body = await req.json();

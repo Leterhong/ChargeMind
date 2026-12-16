@@ -5,6 +5,7 @@ import { buildReportContent } from "@/services/report";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { requireAdmin } from "@/lib/auth";
 import { cleanReportContent } from "@/lib/version";
+import { assertOwned, isAdminSession, ownerScope, requireOwnerKey } from "@/lib/access-control";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -20,7 +21,7 @@ const createSchema = z.object({
  */
 export async function POST(req: Request) {
   try {
-    await requireAdmin(req);
+    const session = await requireAdmin(req);
     const body = createSchema.parse(await req.json());
     const cityKey = await getCurrentCityKey();
     // 候选级报告：候选必须属于当前城市（V2.2 隔离），报告继承候选城市
@@ -36,6 +37,7 @@ export async function POST(req: Request) {
         title: body.title,
         candidateId: body.candidateId ?? null,
         cityKey,
+        ownerKey: await requireOwnerKey(req),
         content: JSON.parse(JSON.stringify(content)) as object,
       },
     });
@@ -57,12 +59,13 @@ export async function POST(req: Request) {
 
 export async function GET(req: Request) {
   try {
-    await requireAdmin(req);
+    const session = await requireAdmin(req);
     const url = new URL(req.url);
     const id = url.searchParams.get("id");
     if (id) {
       const r = await prisma.report.findUnique({ where: { id } });
       if (!r) return ok(null);
+      assertOwned(session, await requireOwnerKey(req), r.ownerKey, "无权读取该报告");
       return ok({
         id: r.id,
         title: r.title,
@@ -73,7 +76,8 @@ export async function GET(req: Request) {
       });
     }
     const cityKey = await getCurrentCityKey();
-    const reports = await prisma.report.findMany({ where: { cityKey }, orderBy: { createdAt: "desc" }, take: 50 });
+    const ownerKey = await requireOwnerKey(req);
+    const reports = await prisma.report.findMany({ where: { cityKey, ...ownerScope(session, ownerKey) }, orderBy: { createdAt: "desc" }, take: 50 });
     return ok(
       reports.map((r) => ({
         id: r.id,
@@ -92,11 +96,17 @@ export async function GET(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
-    await requireAdmin(req);
+    const session = await requireAdmin(req);
     const url = new URL(req.url);
     const id = url.searchParams.get("id");
     if (!id) return ok({ deleted: false });
-    await prisma.report.delete({ where: { id } });
+    const ownerKey = await requireOwnerKey(req);
+    const result = await prisma.report.deleteMany({ where: { id, ...ownerScope(session, ownerKey) } });
+    if (result.count === 0) {
+      const exists = await prisma.report.findUnique({ where: { id }, select: { id: true } });
+      if (exists) throw Errors.forbidden("无权删除该报告");
+      throw Errors.notFound("报告");
+    }
     return ok({ id, deleted: true });
   } catch (e) {
     return handleApiError(e, "reports.delete");

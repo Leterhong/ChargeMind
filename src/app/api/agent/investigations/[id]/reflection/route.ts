@@ -2,6 +2,7 @@ import { ok, handleApiError } from "@/lib/errors";
 import { requireAdmin } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { generateDeterministicReflection, getLatestReflection, listReflectionVersions } from "@/services/strategy-reflection";
+import { assertInvestigationAccess } from "@/lib/access-control";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +12,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     await requireAdmin(req);
     const { id } = await ctx.params;
     const city = await getCurrentCityKey();
+    await assertInvestigationAccess(req, id, city);
     const [reflection, versions] = await Promise.all([
       getLatestReflection({ investigationId: id, cityAdcode: city }),
       listReflectionVersions({ investigationId: id, cityAdcode: city }),
@@ -27,6 +29,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     await requireAdmin(req);
     const { id } = await ctx.params;
     const city = await getCurrentCityKey();
+    await assertInvestigationAccess(req, id, city);
     const result = await generateDeterministicReflection({ investigationId: id, cityAdcode: city, kind: "investigation_complete" });
     return ok(result);
   } catch (e) {

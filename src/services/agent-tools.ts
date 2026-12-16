@@ -32,7 +32,12 @@ export interface ToolDef {
   label: string;
   description: string;
   schema: z.ZodTypeAny;
-  execute: (args: never) => Promise<ToolResult>;
+  execute: (args: never, ctx?: ToolContext) => Promise<ToolResult>;
+}
+
+export interface ToolContext {
+  ownerKey: string | null;
+  sessionId?: string;
 }
 
 const locSchema = z.string().regex(/^\d+(\.\d+)?,\d+(\.\d+)?$/);
@@ -359,7 +364,7 @@ const reportGenerate = {
   label: "决策报告生成",
   description: "由库内真实评分与证据链生成结构化决策报告并落库（正文不含 AI 生成内容）。",
   schema: z.object({ title: z.string().min(1).max(120), candidateId: z.string().optional(), cityKey: z.string().max(40).optional() }),
-  execute: async (args: { title: string; candidateId?: string; cityKey?: string }): Promise<ToolResult> => {
+  execute: async (args: { title: string; candidateId?: string; cityKey?: string }, ctx?: ToolContext): Promise<ToolResult> => {
     // 城市必须来自候选点或显式入参：不允许在缺省时默认归入深圳（会把别城报告标成深圳）
     let cityKey = args.cityKey;
     if (!cityKey && args.candidateId) {
@@ -377,6 +382,7 @@ const reportGenerate = {
         title: args.title,
         candidateId: args.candidateId ?? null,
         cityKey,
+        ownerKey: ctx?.ownerKey ?? null,
         content: JSON.parse(JSON.stringify(content)) as object,
       },
     });
@@ -401,7 +407,7 @@ export const AGENT_TOOLS: ToolDef[] = [
 export const TOOL_MAP = new Map(AGENT_TOOLS.map((t) => [t.name, t]));
 
 /** 执行工具并落库调用记录（成功与失败都记录）。 */
-export async function executeTool(name: string, rawArgs: unknown, sessionId?: string): Promise<{ result: ToolResult | null; error: string | null; callId: string; durationMs: number }> {
+export async function executeTool(name: string, rawArgs: unknown, sessionId?: string, ownerKey: string | null = null): Promise<{ result: ToolResult | null; error: string | null; callId: string; durationMs: number }> {
   const tool = TOOL_MAP.get(name);
   const t0 = Date.now();
   if (!tool) {
@@ -412,7 +418,7 @@ export async function executeTool(name: string, rawArgs: unknown, sessionId?: st
   }
   try {
     const args = tool.schema.parse(rawArgs);
-    const result = await (tool.execute as (a: unknown) => Promise<ToolResult>)(args);
+    const result = await (tool.execute as (a: unknown, ctx?: ToolContext) => Promise<ToolResult>)(args, { ownerKey, sessionId });
     const durationMs = Date.now() - t0;
     const call = await prisma.agentToolCall.create({
       data: { sessionId: sessionId ?? null, tool: name, args: args as object, status: "ok", resultSummary: result.summary, evidence: result.evidence, sources: result.sources, isSimulated: result.isSimulated, durationMs },

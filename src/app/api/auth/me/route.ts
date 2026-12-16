@@ -1,6 +1,6 @@
-import { ok, handleApiError } from "@/lib/errors";
-import { readCookie } from "@/lib/auth";
-import { SESSION_COOKIE, verifySession } from "@/lib/auth-token";
+import { ok, handleApiError, AppError } from "@/lib/errors";
+import { readCookie, validateSessionToken } from "@/lib/auth";
+import { SESSION_COOKIE, type SessionPayload } from "@/lib/auth-token";
 
 export const dynamic = "force-dynamic";
 
@@ -8,9 +8,19 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   try {
     const token = readCookie(req, SESSION_COOKIE);
-    const session = token ? await verifySession(token) : null;
+    let session: SessionPayload | null = null;
+    if (token) {
+      try {
+        // 与业务 API 共用权威校验：查库确认未撤销、未过期；失败关闭
+        session = await validateSessionToken(token);
+      } catch (e) {
+        if (e instanceof AppError && e.code === "AUTH_UNAVAILABLE") throw e;
+        session = null;
+      }
+    }
     return ok({
       authenticated: Boolean(session),
+      role: session ? (session.role ?? "admin") : null,
       expiresAt: session ? new Date(session.exp * 1000).toISOString() : null,
       passwordConfigured: Boolean(process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSWORD_HASH),
     });

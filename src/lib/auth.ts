@@ -1,4 +1,4 @@
-import { scrypt as scryptCb, timingSafeEqual, createHash } from "node:crypto";
+import { scrypt as scryptCb, timingSafeEqual, createHash, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { prisma } from "@/lib/prisma";
 import { AppError, Errors } from "@/lib/errors";
@@ -64,7 +64,8 @@ export function hashToken(token: string): string {
 export async function issueSession(meta: { ip?: string; userAgent?: string }, role: "admin" | "visitor" = "admin"): Promise<{ token: string; expiresAt: Date }> {
   const iat = Math.floor(Date.now() / 1000);
   const exp = iat + SESSION_TTL_S;
-  const token = await signSession({ sub: role === "admin" ? "admin" : "visitor", role, iat, exp });
+  // jti 保证同秒并发登录不会生成完全相同的令牌（否则 AdminSession.tokenHash 唯一约束冲突 → 503）
+  const token = await signSession({ sub: role === "admin" ? "admin" : "visitor", role, iat, exp, jti: randomUUID() });
   const expiresAt = new Date(exp * 1000);
   try {
     await prisma.adminSession.create({
@@ -212,15 +213,20 @@ function stripPort(value: string): string {
 /** 安全审计留痕：任何敏感写操作都应记录（detail 不含密钥明文）。 */
 export async function audit(
   action: string,
-  meta: { ip?: string; userAgent?: string; detail?: Record<string, unknown> },
+  meta: { ip?: string; userAgent?: string; detail?: Record<string, unknown>; actor?: string },
 ): Promise<void> {
   try {
     await prisma.auditLog.create({
-      data: { action, actor: "admin", ip: meta.ip ?? null, userAgent: meta.userAgent ?? null, detail: (meta.detail ?? {}) as object },
+      data: { action, actor: meta.actor ?? "admin", ip: meta.ip ?? null, userAgent: meta.userAgent ?? null, detail: (meta.detail ?? {}) as object },
     });
   } catch (e) {
     logger.warn("audit_write_failed", { action, err: e });
   }
+}
+
+/** 审计主体：管理员 → admin，访客 → visitor（不再把所有操作记为 admin）。 */
+export function actorOf(session: Pick<SessionPayload, "role">): string {
+  return (session.role ?? "admin") === "admin" ? "admin" : "visitor";
 }
 
 export { SESSION_COOKIE, SESSION_TTL_S };

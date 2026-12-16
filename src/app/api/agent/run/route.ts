@@ -6,6 +6,7 @@ import { scoreCandidate } from "@/services/scoring";
 import { logger } from "@/lib/logger";
 import { requireAdmin } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
+import { assertOwnedModelConfig } from "@/lib/model-config-access";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -60,6 +61,9 @@ export async function POST(req: Request) {
     let aiInterpretation: string | null = null;
     if (body.withAiInterpretation) {
       if (!body.configId) throw Errors.notConfigured("AI 解读（请先在设置中选择模型配置）");
+      // 公共部署 BYOK 边界：只能使用当前浏览器自己的模型配置
+      const owned = await assertOwnedModelConfig(req, body.configId);
+      if (!owned) throw Errors.notConfigured("AI 解读（请先在设置中选择模型配置）");
       const messages: ChatMessage[] = [
         {
           role: "system",

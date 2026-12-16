@@ -6,6 +6,7 @@ import { api, ApiClientError } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/primitives";
+import { safeNextPath } from "@/lib/safe-redirect";
 
 interface Me {
   authenticated: boolean;
@@ -34,7 +35,7 @@ export function LoginForm({ next }: { next: string }) {
     try {
       await api.post<{ expiresAt: string }>("/api/auth/login", { password });
       // 全页跳转：确保 middleware 与 Server Component 都拿到新会话
-      window.location.assign(next || "/dashboard");
+      window.location.assign(safeNextPath(next));
     } catch (e) {
       if (e instanceof ApiClientError) {
         if (e.code === "RATE_LIMITED") setErr("登录尝试过于频繁，请稍后再试");

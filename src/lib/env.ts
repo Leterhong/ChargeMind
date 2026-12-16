@@ -157,7 +157,7 @@ export function collectSecurityIssues(): SecurityIssue[] {
 export function assertProductionSafety(): void {
   if (!isProduction() || insecureDefaultsAllowed()) return;
   const blocking = collectSecurityIssues().filter((i) =>
-    ["weak_db_password", "admin_password_missing", "cookie_not_secure", "https_not_enforced"].includes(i.key),
+    ["weak_db_password", "admin_password_missing", "weak_admin_password", "cookie_not_secure", "https_not_enforced"].includes(i.key),
   );
   if (blocking.length === 0) return;
   throw new AppError(

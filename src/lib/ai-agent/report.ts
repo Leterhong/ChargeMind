@@ -495,6 +495,7 @@ export async function createAgentReport(taskId: string): Promise<{ id: string; t
         title,
         cityKey: req.cityKey,
         taskId,
+        ownerKey: task.ownerKey ?? null,
         version: (previous?.version ?? 0) + 1,
         supersedesId: task.reportId ?? previous?.id ?? null,
         content: content as unknown as object,

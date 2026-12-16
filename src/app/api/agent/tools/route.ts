@@ -11,7 +11,7 @@ export async function GET(req: Request) {
   try {
     await requireAdmin(req);
     const city = await getCurrentCityKey();
-    const visitorId = visitorIdFromRequest(req);
+    const visitorId = await visitorIdFromRequest(req);
     const configs = await prisma.modelConfig.findMany({
       where: { enabled: true, visitorId: visitorId ?? "__none__", scope: "visitor" },
       select: { id: true, displayName: true, modelName: true, toolCalling: true, toolCallingSupported: true },

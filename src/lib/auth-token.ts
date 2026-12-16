@@ -13,6 +13,8 @@ export interface SessionPayload {
   role?: "admin" | "visitor";
   iat: number;
   exp: number;
+  /** 随机令牌标识：避免同一秒为同一角色签发的令牌完全相同 */
+  jti?: string;
 }
 
 const enc = new TextEncoder();

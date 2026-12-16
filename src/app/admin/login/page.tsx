@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { LoginForm } from "@/features/auth/login-form";
+import { safeNextPath } from "@/lib/safe-redirect";
 
 export const metadata: Metadata = {
   title: "管理员登录 · 电策",
@@ -14,6 +15,6 @@ export default async function AdminLoginPage({
   searchParams: Promise<{ next?: string }>;
 }) {
   const sp = await searchParams;
-  const next = typeof sp.next === "string" && sp.next.startsWith("/") ? sp.next : "/dashboard";
+  const next = typeof sp.next === "string" ? safeNextPath(sp.next) : "/dashboard";
   return <LoginForm next={next} />;
 }

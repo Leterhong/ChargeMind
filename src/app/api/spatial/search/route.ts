@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { ok, handleApiError, Errors } from "@/lib/errors";
 import { searchText, parseLocation } from "@/services/amap-poi";
 import { categoryByCode } from "@/config/poi-categories";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdmin, requireAdminOnly } from "@/lib/auth";
 import { cityFromAdcode, cityFromCoords } from "@/lib/city";
 
 export const dynamic = "force-dynamic";
@@ -53,11 +53,18 @@ const saveSchema = z.object({
 /** 搜索/选点结果入库（来源标记 amap_webservice；V2.2：必须能归属到城市）。 */
 export async function PUT(req: Request) {
   try {
-    await requireAdmin(req);
+    await requireAdminOnly(req);
     const body = saveSchema.parse(await req.json());
 
     // 城市归属：优先 adcode 推导，其次按坐标推断；两者都得不到则拒绝（避免脏数据）
-    const derived = (await cityFromAdcode(body.adcode)) ?? (await cityFromCoords(body.lng, body.lat));
+    // 显式传入的 adcode 必须存在于行政区划表且能归到可分析城市，防止写入 999999 这类脏值。
+    let derived: string | null = null;
+    if (body.adcode) {
+      derived = await cityFromAdcode(body.adcode);
+      if (!derived) throw Errors.invalid(`adcode ${body.adcode} 不存在或不属于可分析城市`);
+    } else {
+      derived = await cityFromCoords(body.lng, body.lat);
+    }
     if (!derived) throw Errors.invalid("无法确定该 POI 所属城市（缺少 adcode 且坐标不在已注册城市范围）");
 
     const poi = await prisma.poi.upsert({

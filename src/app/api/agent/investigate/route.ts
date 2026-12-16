@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { ok, handleApiError, Errors } from "@/lib/errors";
-import { requireAdmin, audit, clientMeta } from "@/lib/auth";
+import { requireAdmin, audit, clientMeta, actorOf } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { requireCity } from "@/lib/city";
 import { parseRequirement, mergeRequirement } from "@/lib/ai-agent/requirements";
 import { startAgentTask } from "@/lib/ai-agent/executor";
 import { assertOwnedModelConfig } from "@/lib/model-config-access";
+import { isAdminSession, requireOwnerKey } from "@/lib/access-control";
 
 export const dynamic = "force-dynamic";
 
@@ -36,10 +37,12 @@ const schema = z.object({
 export async function POST(req: Request) {
   const meta = clientMeta(req);
   try {
-    await requireAdmin(req);
+    const session = await requireAdmin(req);
     const body = schema.parse(await req.json());
     const cityAdcode = await getCurrentCityKey();
     const city = await requireCity(cityAdcode);
+    const ownerKey = await requireOwnerKey(req);
+    const admin = isAdminSession(session);
     await assertOwnedModelConfig(req, body.modelConfigId);
 
     if (body.confirmed) {
@@ -52,8 +55,10 @@ export async function POST(req: Request) {
         budget: body.budget ?? null,
         investigationId: body.investigationId ?? null,
         rawInput: body.rawInput ?? body.message,
+        ownerKey,
+        isAdmin: admin,
       });
-      await audit("agent_task.start", { ip: meta.ip, userAgent: meta.userAgent, detail: { taskId: started.taskId ?? null, investigationId: started.investigationId ?? null, revision: started.revision ?? null, city: cityAdcode } });
+      await audit("agent_task.start", { ip: meta.ip, userAgent: meta.userAgent, actor: actorOf(session), detail: { taskId: started.taskId ?? null, investigationId: started.investigationId ?? null, revision: started.revision ?? null, city: cityAdcode } });
       return ok(started, { status: 201 });
     }
 

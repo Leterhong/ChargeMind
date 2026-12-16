@@ -4,6 +4,7 @@ import { getCurrentCityKey } from "@/lib/city-context";
 import { prisma } from "@/lib/prisma";
 import { retryAgentTask } from "@/lib/ai-agent/executor";
 import { getStrategyDetail } from "@/services/strategy-read";
+import { assertTaskAccess } from "@/lib/access-control";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   try {
     await requireAdmin(req);
     const { id } = await ctx.params;
+    await assertTaskAccess(req, id);
     const city = await getCurrentCityKey();
     return ok(await getStrategyDetail(id, city));
   } catch (e) {
@@ -29,6 +31,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   try {
     await requireAdmin(req);
     const { id } = await ctx.params;
+    await assertTaskAccess(req, id);
     const city = await getCurrentCityKey();
     const task = await prisma.agentTask.findUnique({ where: { id }, select: { id: true, cityAdcode: true, status: true } });
     if (!task) throw Errors.notFound("智能体任务");

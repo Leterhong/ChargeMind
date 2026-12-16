@@ -4,6 +4,7 @@ import { ok, handleApiError, Errors } from "@/lib/errors";
 import { runSingleCandidateScenario } from "@/services/scenario";
 import { requireAdmin } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
+import { isAdminSession, ownerScope, requireOwnerKey } from "@/lib/access-control";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -20,7 +21,7 @@ const simSchema = z.object({
 
 export async function POST(req: Request) {
   try {
-    await requireAdmin(req);
+    const session = await requireAdmin(req);
     const body = simSchema.parse(await req.json());
     const cityKey = await getCurrentCityKey();
     const result = await runSingleCandidateScenario({
@@ -28,6 +29,7 @@ export async function POST(req: Request) {
       cityKey,
       excludeCompetitorIds: body.excludeCompetitorIds,
       weights: body.weights,
+      ownerKey: await requireOwnerKey(req),
     });
     return ok(result, { status: 201 });
   } catch (e) {
@@ -37,10 +39,11 @@ export async function POST(req: Request) {
 
 export async function GET(req: Request) {
   try {
-    await requireAdmin(req);
+    const session = await requireAdmin(req);
     const cityKey = await getCurrentCityKey();
+    const ownerKey = await requireOwnerKey(req);
     const sims = await prisma.simulation.findMany({
-      where: { candidate: { cityKey } },
+      where: { candidate: { cityKey }, ...ownerScope(session, ownerKey) },
       orderBy: { createdAt: "desc" },
       take: 50,
       include: { candidate: { select: { name: true } } },
@@ -62,11 +65,17 @@ export async function GET(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
-    await requireAdmin(req);
+    const session = await requireAdmin(req);
     const url = new URL(req.url);
     const id = url.searchParams.get("id");
     if (!id) throw Errors.invalid("缺少 id");
-    await prisma.simulation.delete({ where: { id } });
+    const ownerKey = await requireOwnerKey(req);
+    const result = await prisma.simulation.deleteMany({ where: { id, ...ownerScope(session, ownerKey) } });
+    if (result.count === 0) {
+      const exists = await prisma.simulation.findUnique({ where: { id }, select: { id: true } });
+      if (exists) throw Errors.forbidden("无权删除该模拟记录");
+      throw Errors.notFound("模拟记录");
+    }
     return ok({ id, deleted: true });
   } catch (e) {
     return handleApiError(e, "simulation.delete");

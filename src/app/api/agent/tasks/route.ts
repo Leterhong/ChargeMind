@@ -2,15 +2,16 @@ import { ok, handleApiError } from "@/lib/errors";
 import { requireAdmin } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { listAgentTasks } from "@/lib/ai-agent/executor";
+import { isAdminSession, requireOwnerKey } from "@/lib/access-control";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   try {
-    await requireAdmin(req);
+    const session = await requireAdmin(req);
     const city = await getCurrentCityKey();
     const limit = Math.min(50, Math.max(1, Number(new URL(req.url).searchParams.get("limit") ?? 20) || 20));
-    const tasks = await listAgentTasks(city, limit);
+    const tasks = await listAgentTasks(city, limit, await requireOwnerKey(req), isAdminSession(session));
     return ok(
       tasks.map((t) => ({
         id: t.id,

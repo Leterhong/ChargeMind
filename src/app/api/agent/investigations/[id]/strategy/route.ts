@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { prisma } from "@/lib/prisma";
 import { getStrategyDetail } from "@/services/strategy-read";
+import { assertInvestigationAccess } from "@/lib/access-control";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     await requireAdmin(req);
     const { id } = await ctx.params;
     const city = await getCurrentCityKey();
+    await assertInvestigationAccess(req, id, city);
     const inv = await prisma.investigation.findUnique({ where: { id }, select: { cityAdcode: true } });
     if (!inv) throw Errors.notFound("投资调查");
     if (inv.cityAdcode !== city) throw Errors.forbidden("调查不属于当前城市");

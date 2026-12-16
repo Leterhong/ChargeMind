@@ -22,6 +22,7 @@ import type {
   SpatialOpportunityAnalysis,
   SpatialQualityInfo,
 } from "@/lib/ai-agent/spatial-context";
+import { assertTaskAccess } from "@/lib/access-control";
 
 export const dynamic = "force-dynamic";
 
@@ -123,6 +124,7 @@ export async function GET(req: Request) {
     const url = new URL(req.url);
     const taskId = url.searchParams.get("taskId");
     if (!taskId) throw Errors.invalid("缺少 taskId");
+    await assertTaskAccess(req, taskId);
 
     const task = await prisma.agentTask.findUnique({
       where: { id: taskId },

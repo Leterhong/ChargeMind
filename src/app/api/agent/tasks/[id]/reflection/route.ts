@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { generateDeterministicReflection } from "@/services/strategy-reflection";
 import { generateAiReflection } from "@/lib/agent/reflection/reflection-engine";
+import { assertTaskAccess } from "@/lib/access-control";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -24,6 +25,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   try {
     await requireAdmin(req);
     const { id } = await ctx.params;
+    await assertTaskAccess(req, id);
     const city = await getCurrentCityKey();
     const requestedEngine = new URL(req.url).searchParams.get("engine");
     const { getLatestReflection, listReflectionVersions } = await import("@/services/strategy-reflection");
@@ -51,6 +53,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   try {
     await requireAdmin(req);
     const { id } = await ctx.params;
+    await assertTaskAccess(req, id);
     const city = await getCurrentCityKey();
     const rawBody = await req.json().catch(() => ({}));
     const parsed = bodySchema.safeParse(rawBody ?? {});

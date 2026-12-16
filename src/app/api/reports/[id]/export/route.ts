@@ -3,6 +3,7 @@ import { handleApiError, Errors } from "@/lib/errors";
 import { renderReportHtml, type ReportContent } from "@/services/report";
 import { requireAdmin } from "@/lib/auth";
 import { cleanReportContent } from "@/lib/version";
+import { assertOwned, requireOwnerKey } from "@/lib/access-control";
 
 export const dynamic = "force-dynamic";
 
@@ -12,10 +13,11 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
-    await requireAdmin(req);
+    const session = await requireAdmin(req);
     const { id } = await ctx.params;
     const report = await prisma.report.findUnique({ where: { id } });
     if (!report) throw Errors.notFound("报告");
+    assertOwned(session, await requireOwnerKey(req), report.ownerKey, "无权导出该报告");
     const content = cleanReportContent(report.content as unknown as ReportContent);
     const html = renderReportHtml(report.title, content);
     const url = new URL(req.url);

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ok, handleApiError, Errors } from "@/lib/errors";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdmin, requireAdminOnly } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { cityFromAdcode, cityFromCoords, normalizeCityKey } from "@/lib/city";
 import { haversineM } from "@/services/scoring";
@@ -67,7 +67,7 @@ export async function GET(req: Request) {
  */
 export async function POST(req: Request) {
   try {
-    await requireAdmin(req);
+    await requireAdminOnly(req);
     const body = createSchema.parse(await req.json());
 
     const currentCity = await getCurrentCityKey();

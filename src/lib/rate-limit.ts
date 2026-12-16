@@ -23,7 +23,15 @@ export interface RateLimitResult {
 
 export function rateLimit(key: string, limit: number, windowMs: number): RateLimitResult {
   const now = Date.now();
-  sweep(now);
+  if (!buckets.has(key) && buckets.size >= MAX_BUCKETS) {
+    sweep(now);
+    // 硬上限：即使全部桶都未过期，也淘汰最旧条目，避免 Map 无界增长
+    while (buckets.size >= MAX_BUCKETS) {
+      const oldest = buckets.keys().next().value;
+      if (oldest === undefined) break;
+      buckets.delete(oldest);
+    }
+  }
   const cur = buckets.get(key);
   if (!cur || cur.resetAt <= now) {
     buckets.set(key, { count: 1, resetAt: now + windowMs });

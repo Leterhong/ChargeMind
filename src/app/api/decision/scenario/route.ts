@@ -4,6 +4,7 @@ import { SCENARIO_PRESETS, runScenarioSimulation } from "@/services/scenario";
 import { MODEL_VERSION } from "@/services/decision-engine";
 import { requireAdmin } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
+import { requireOwnerKey } from "@/lib/access-control";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -46,6 +47,7 @@ export async function POST(req: Request) {
       presetKeys: body.presetKeys,
       adjustments: body.adjustments,
       sensitivityDeltaPoints: body.sensitivityDeltaPoints,
+      ownerKey: await requireOwnerKey(req),
     });
     return ok(result, { status: 201 });
   } catch (e) {

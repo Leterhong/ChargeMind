@@ -35,29 +35,29 @@ export async function POST(req: Request) {
 
     const globalGate = rateLimit("login:global", GLOBAL_LIMIT, GLOBAL_WINDOW_MS);
     if (!globalGate.ok) {
-      await audit("login.rate_limited", { ip: meta.ip, userAgent: meta.userAgent, detail: { scope: "global" } });
+      await audit("login.rate_limited", { ip: meta.ip, userAgent: meta.userAgent, actor: "anonymous", detail: { scope: "global" } });
       throw Errors.rateLimited(globalGate.retryAfterS);
     }
 
     const perIp = rateLimit(`login:ip:${meta.ip}`, IP_LIMIT, IP_WINDOW_MS);
     if (!perIp.ok) {
-      await audit("login.rate_limited", { ip: meta.ip, userAgent: meta.userAgent, detail: { scope: "ip" } });
+      await audit("login.rate_limited", { ip: meta.ip, userAgent: meta.userAgent, actor: "anonymous", detail: { scope: "ip" } });
       throw Errors.rateLimited(perIp.retryAfterS);
     }
 
     const body = schema.parse(await req.json());
     const passed = await verifyAdminPassword(body.password);
     if (!passed) {
-      await audit("login.fail", { ip: meta.ip, userAgent: meta.userAgent, detail: { reason: "bad_password" } });
+      await audit("login.fail", { ip: meta.ip, userAgent: meta.userAgent, actor: "anonymous", detail: { reason: "bad_password" } });
       throw Errors.unauthorized("密码错误");
     }
 
-    // 成功即清零：避免正常管理员被自己之前的失败次数牵连
+    // 成功仅清当前 IP 桶：避免正常管理员被自己之前的失败次数牵连；
+    // 全局桶不因一次成功登录清空，否则会重置攻击者的全局失败计数。
     rateLimitReset(`login:ip:${meta.ip}`);
-    rateLimitReset("login:global");
 
     const { token, expiresAt } = await issueSession(meta);
-    await audit("login.success", { ip: meta.ip, userAgent: meta.userAgent });
+    await audit("login.success", { ip: meta.ip, userAgent: meta.userAgent, actor: "admin" });
 
     const res = NextResponse.json({
       ok: true,

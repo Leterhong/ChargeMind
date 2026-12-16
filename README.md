@@ -67,6 +67,8 @@ Prisma / PostgreSQL
 cp .env.example .env
 # 编辑 .env：至少配置 POSTGRES_PASSWORD、CONFIG_ENCRYPTION_KEY、ADMIN_PASSWORD
 # 可选：AMAP_WEBSERVICE_KEY、NEXT_PUBLIC_AMAP_JSAPI_KEY、NEXT_PUBLIC_AMAP_SECURITY_CODE
+# 首次部署若暂不配置 AMAP_WEBSERVICE_KEY，服务仍可启动，但全国行政区划不会自动导入；
+# 页面会提示配置后重启或执行 npm run db:seed:regions
 docker compose up -d --build
 # Web: http://localhost:8080  Worker: chargemind-worker-1
 ```
@@ -89,6 +91,7 @@ npm run dev
 - 访客入口：`/login`，输入 `VISITOR_ACCESS_CODE` 访客邀请码；
 - 管理员入口：`/admin/login`，继续使用 `ADMIN_PASSWORD`，不要公开给访客；
 - 每位访客的模型配置只绑定自己的浏览器，需自行填写模型 API Key。
+- 访客的个人调查、任务、会话、报告与模拟记录只对自己可见；共享城市 POI/候选/可行性数据由管理员维护，访客只读。
 
 ### 必需环境变量
 

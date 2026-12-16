@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ok, handleApiError, Errors } from "@/lib/errors";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdmin, requireAdminOnly } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +16,7 @@ const schema = z.object({
 /** 建设可行性台账回填（踏勘结果）；null=未核实，评分中该维度不可评估。 */
 export async function PUT(req: Request) {
   try {
-    await requireAdmin(req);
+    await requireAdminOnly(req);
     const body = schema.parse(await req.json());
     const candidate = await prisma.candidate.findUnique({ where: { id: body.candidateId } });
     if (!candidate) throw Errors.notFound("候选点");

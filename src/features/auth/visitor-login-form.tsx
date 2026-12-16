@@ -5,6 +5,7 @@ import { api, ApiClientError } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/primitives";
+import { safeNextPath } from "@/lib/safe-redirect";
 
 /** 公开访客入口：邀请码登录；管理员密码入口独立在 /admin/login。 */
 export function VisitorLoginForm({ next }: { next: string }) {
@@ -19,7 +20,7 @@ export function VisitorLoginForm({ next }: { next: string }) {
     setErr(null);
     try {
       await api.post("/api/auth/visitor", { code: code.trim() });
-      window.location.assign(next || "/dashboard");
+      window.location.assign(safeNextPath(next));
     } catch (e) {
       if (e instanceof ApiClientError) {
         if (e.code === "RATE_LIMITED") setErr("尝试过于频繁，请稍后再试");

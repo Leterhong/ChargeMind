@@ -64,12 +64,14 @@ export async function createInvestigation(opts: {
   title?: string | null;
   rawInput: string;
   requirement: AgentRequirement;
+  ownerKey?: string | null;
 }): Promise<{ id: string; title: string; currentRevision: number }> {
   const city = await requireCity(opts.cityAdcode);
   const title = (opts.title?.trim() || titleFor(city.name, opts.rawInput)).slice(0, 120);
   const inv = await prisma.investigation.create({
     data: {
       title,
+      ownerKey: opts.ownerKey ?? null,
       cityAdcode: city.adcode,
       cityName: city.name,
       rootRequirement: opts.requirement as unknown as object,
@@ -91,6 +93,8 @@ export async function createTaskVersion(opts: {
   investigationId?: string | null;
   modelConfigId?: string | null;
   budget?: unknown;
+  ownerKey?: string | null;
+  isAdmin?: boolean;
 }): Promise<{ taskId: string; investigationId: string; revision: number; parentTaskId: string | null }> {
   const city = await requireCity(opts.cityAdcode);
   if (opts.requirement.cityKey !== city.adcode) {
@@ -104,8 +108,8 @@ export async function createTaskVersion(opts: {
 
     if (investigationId) {
       // 行锁：同一调查的版本号串行生成
-      const rows = await tx.$queryRaw<Array<{ id: string; cityAdcode: string; currentRevision: number; title: string }>>`
-        SELECT "id", "cityAdcode", "currentRevision", "title"
+      const rows = await tx.$queryRaw<Array<{ id: string; cityAdcode: string; currentRevision: number; title: string; ownerKey: string | null }>>`
+        SELECT "id", "cityAdcode", "currentRevision", "title", "ownerKey"
         FROM "Investigation"
         WHERE "id" = ${investigationId}
         FOR UPDATE
@@ -113,6 +117,9 @@ export async function createTaskVersion(opts: {
       const inv = rows[0];
       if (!inv) throw Errors.notFound("投资调查");
       if (inv.cityAdcode !== city.adcode) throw Errors.forbidden("调查不属于当前城市");
+      if (!opts.isAdmin && (!opts.ownerKey || inv.ownerKey !== opts.ownerKey)) {
+        throw Errors.forbidden("调查不属于当前访问者");
+      }
       previousTask = await tx.agentTask.findFirst({
         where: { investigationId },
         orderBy: { revision: "desc" },
@@ -124,6 +131,7 @@ export async function createTaskVersion(opts: {
       const inv = await tx.investigation.create({
         data: {
           title: titleFor(city.name, opts.rawInput),
+          ownerKey: opts.ownerKey ?? null,
           cityAdcode: city.adcode,
           cityName: city.name,
           rootRequirement: opts.requirement as unknown as object,
@@ -139,6 +147,7 @@ export async function createTaskVersion(opts: {
 
     const task = await tx.agentTask.create({
       data: {
+        ownerKey: opts.ownerKey ?? null,
         conversationId: opts.conversationId,
         investigationId,
         parentTaskId: previousTask?.id ?? null,
@@ -180,10 +189,11 @@ function reportSummary(rows: Array<{ id: string; title: string; version: number;
   }));
 }
 
-export async function getInvestigationDetail(id: string, cityAdcode: string, opts: { versionLimit?: number; revisionLimit?: number } = {}): Promise<InvestigationDetail> {
+export async function getInvestigationDetail(id: string, cityAdcode: string, opts: { versionLimit?: number; revisionLimit?: number; ownerKey?: string | null; isAdmin?: boolean } = {}): Promise<InvestigationDetail> {
   const inv = await prisma.investigation.findUnique({ where: { id } });
   if (!inv) throw Errors.notFound("投资调查");
   if (inv.cityAdcode !== cityAdcode) throw Errors.forbidden("调查不属于当前城市");
+  if (!opts.isAdmin && (!opts.ownerKey || inv.ownerKey !== opts.ownerKey)) throw Errors.forbidden("调查不属于当前访问者");
 
   const [tasks, revisions] = await Promise.all([
     prisma.agentTask.findMany({
@@ -246,9 +256,9 @@ export async function getInvestigationDetail(id: string, cityAdcode: string, opt
   };
 }
 
-export async function listInvestigations(cityAdcode: string, limit = 20, offset = 0) {
+export async function listInvestigations(cityAdcode: string, limit = 20, offset = 0, ownerKey?: string | null, admin = false) {
   const rows = await prisma.investigation.findMany({
-    where: { cityAdcode },
+    where: { cityAdcode, ...(admin ? {} : { ownerKey: ownerKey ?? "__no_owner__" }) },
     orderBy: { updatedAt: "desc" },
     take: Math.min(50, Math.max(1, limit)),
     skip: Math.max(0, offset),
@@ -293,10 +303,11 @@ export async function listInvestigations(cityAdcode: string, limit = 20, offset 
   }));
 }
 
-export async function listRevisions(investigationId: string, cityAdcode: string, limit = 20, offset = 0) {
-  const inv = await prisma.investigation.findUnique({ where: { id: investigationId }, select: { cityAdcode: true } });
+export async function listRevisions(investigationId: string, cityAdcode: string, limit = 20, offset = 0, ownerKey?: string | null, admin = false) {
+  const inv = await prisma.investigation.findUnique({ where: { id: investigationId }, select: { cityAdcode: true, ownerKey: true } });
   if (!inv) throw Errors.notFound("投资调查");
   if (inv.cityAdcode !== cityAdcode) throw Errors.forbidden("调查不属于当前城市");
+  if (!admin && (!ownerKey || inv.ownerKey !== ownerKey)) throw Errors.forbidden("调查不属于当前访问者");
   const [total, rows] = await Promise.all([
     prisma.agentRequirementRevision.count({ where: { investigationId } }),
     prisma.agentRequirementRevision.findMany({

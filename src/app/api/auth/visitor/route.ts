@@ -33,13 +33,13 @@ export async function POST(req: Request) {
 
     const body = schema.parse(await req.json());
     if (!codeMatches(body.code, expected)) {
-      await audit("visitor.login.fail", { ip: meta.ip, userAgent: meta.userAgent, detail: { reason: "bad_code" } });
+      await audit("visitor.login.fail", { ip: meta.ip, userAgent: meta.userAgent, actor: "anonymous", detail: { reason: "bad_code" } });
       throw Errors.unauthorized("邀请码错误");
     }
 
     rateLimitReset(`visitor-login:ip:${meta.ip}`);
     const { token, expiresAt } = await issueSession(meta, "visitor");
-    await audit("visitor.login.success", { ip: meta.ip, userAgent: meta.userAgent });
+    await audit("visitor.login.success", { ip: meta.ip, userAgent: meta.userAgent, actor: "visitor" });
 
     const res = NextResponse.json({
       ok: true,

@@ -82,14 +82,14 @@ async function main() {
     must(r.status === 200, `status=${r.status}`);
   });
 
-  await check("健康检查不泄露数据库原始错误，且回传安全状态", async () => {
+  await check("匿名健康检查仅返回最小存活状态，不泄露配置/安全诊断", async () => {
     const r = await req("/api/health");
     const d = r.json?.data;
-    must(d?.database && "errorCode" in d.database, "缺少 database.errorCode");
-    must(!JSON.stringify(d.database).toLowerCase().includes("password"), "健康检查疑似泄露口令信息");
-    must(d?.security && typeof d.security.httpsEnforced === "boolean", "缺少 security 状态块");
-    must(Array.isArray(d.security.issues), "缺少 security.issues");
-    return `issues=${JSON.stringify(d.security.issues)}`;
+    must(d?.database && typeof d.database.connected === "boolean", "缺少 database.connected");
+    must(!JSON.stringify(d).toLowerCase().includes("password"), "健康检查疑似泄露口令信息");
+    must(!d?.security, "匿名请求不应返回 security 状态块");
+    must(d?.config?.encryptionKey === undefined && d?.config?.adminPasswordConfigured === undefined, "匿名请求不应返回密钥/口令配置状态");
+    return `connected=${d.database.connected}`;
   });
 
   await check("安全响应头齐全（nosniff / DENY / referrer）", async () => {

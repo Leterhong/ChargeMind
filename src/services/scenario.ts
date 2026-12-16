@@ -198,6 +198,7 @@ export async function runScenarioSimulation(opts: {
   presetKeys?: string[];
   adjustments?: ScenarioAdjustments;
   sensitivityDeltaPoints?: number;
+  ownerKey?: string | null;
 }): Promise<ScenarioRunResult> {
   const candidateIds = [...new Set(opts.candidateIds)].slice(0, 6);
   if (candidateIds.length < 2) throw Errors.invalid("情景模拟至少需要 2 个候选点，才能比较排序差异");
@@ -413,6 +414,7 @@ export async function runScenarioSimulation(opts: {
       await prisma.simulation.create({
         data: {
           candidateId: c.id,
+          ownerKey: opts.ownerKey ?? null,
           params: {
             runId,
             presets: presets.map((p) => p.key),
@@ -448,6 +450,7 @@ export async function runSingleCandidateScenario(opts: {
   cityKey: string;
   excludeCompetitorIds?: string[];
   weights?: Partial<Weights>;
+  ownerKey?: string | null;
 }) {
   const candidate = await prisma.candidate.findUnique({
     where: { id: opts.candidateId },
@@ -484,6 +487,7 @@ export async function runSingleCandidateScenario(opts: {
   const sim = await prisma.simulation.create({
     data: {
       candidateId: candidate.id,
+      ownerKey: opts.ownerKey ?? null,
       params: { excludeCompetitorIds: opts.excludeCompetitorIds ?? [], weights, modelVersion: MODEL_VERSION },
       result: JSON.parse(
         JSON.stringify({

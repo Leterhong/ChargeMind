@@ -2,6 +2,7 @@ import { ok, handleApiError } from "@/lib/errors";
 import { requireAdmin } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { getAgentTaskDetail, cancelAgentTask, retryAgentTask } from "@/lib/ai-agent/executor";
+import { assertTaskAccess } from "@/lib/access-control";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +10,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   try {
     await requireAdmin(req);
     const { id } = await ctx.params;
+    await assertTaskAccess(req, id);
     const city = await getCurrentCityKey();
     const detail = await getAgentTaskDetail(id, city);
     return ok(detail);
@@ -22,6 +24,7 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
   try {
     await requireAdmin(req);
     const { id } = await ctx.params;
+    await assertTaskAccess(req, id);
     const city = await getCurrentCityKey();
     const detail = await getAgentTaskDetail(id, city);
     if (detail.cityAdcode !== city) throw new Error("unreachable");
@@ -37,6 +40,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   try {
     await requireAdmin(req);
     const { id } = await ctx.params;
+    await assertTaskAccess(req, id);
     const city = await getCurrentCityKey();
     await getAgentTaskDetail(id, city);
     const r = await retryAgentTask(id);

@@ -43,20 +43,21 @@ export const DEFAULT_BUDGET: AgentBudget = { maxModelCalls: 6, maxToolCalls: 16,
 
 const judgementSchema = z.object({
   summary: z.string().min(1).max(6000),
+  // 数组项也必须有长度上限：模型输出可能被提示注入放大，不能无限写入/展示
+  overallRisks: z.array(z.string().max(2000)).max(12).default([]),
   candidates: z
     .array(
       z.object({
         rank: z.number().int().min(1).max(20),
-        strengths: z.array(z.string()).max(8).default([]),
-        weaknesses: z.array(z.string()).max(8).default([]),
-        risks: z.array(z.string()).max(8).default([]),
-        counterQuestions: z.array(z.string()).max(8).default([]),
+        strengths: z.array(z.string().max(2000)).max(8).default([]),
+        weaknesses: z.array(z.string().max(2000)).max(8).default([]),
+        risks: z.array(z.string().max(2000)).max(8).default([]),
+        counterQuestions: z.array(z.string().max(2000)).max(8).default([]),
         recommendation: z.enum(["recommend_visit", "next_round", "not_priority", "insufficient"]).default("insufficient"),
       }),
     )
     .max(10)
     .default([]),
-  overallRisks: z.array(z.string()).max(12).default([]),
   confidence: z.enum(["high", "medium", "low"]).default("low"),
 });
 

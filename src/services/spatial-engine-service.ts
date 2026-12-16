@@ -358,6 +358,7 @@ export interface SpatialTaskInput {
   cityAdcode: string;
   kind: SpatialKind;
   params: SpatialParams;
+  ownerKey?: string | null;
 }
 
 /** 创建任务（同缓存键的 queued/running 任务直接复用，避免重复计算） */
@@ -371,7 +372,7 @@ export async function createSpatialTask(input: SpatialTaskInput) {
   const cacheKey = buildCacheKey(city.adcode, input.kind, params, data.fingerprint);
 
   const running = await prisma.spatialAnalysisTask.findFirst({
-    where: { cacheKey, status: { in: ["queued", "running"] } },
+    where: { cacheKey, status: { in: ["queued", "running"] }, ownerKey: input.ownerKey ?? null },
     orderBy: { createdAt: "desc" },
   });
   if (running) return running;
@@ -379,6 +380,7 @@ export async function createSpatialTask(input: SpatialTaskInput) {
   const task = await prisma.spatialAnalysisTask.create({
     data: {
       cityAdcode: city.adcode,
+      ownerKey: input.ownerKey ?? null,
       kind: input.kind,
       params: params as unknown as object,
       status: "queued",
@@ -437,28 +439,35 @@ export async function processSpatialTask(taskId: string): Promise<void> {
 export async function retrySpatialTask(taskId: string) {
   const task = await prisma.spatialAnalysisTask.findUnique({ where: { id: taskId } });
   if (!task) throw Errors.notFound("空间分析任务");
-  if (task.status === "running") throw Errors.invalid("任务正在运行，无需重试");
-  if (task.status === "succeeded") throw Errors.invalid("任务已成功，无需重试");
-  const updated = await prisma.spatialAnalysisTask.update({
-    where: { id: taskId },
+  // CAS：只有失败/取消的任务能被抢占重试，并发请求不会重复入队
+  const claimed = await prisma.spatialAnalysisTask.updateMany({
+    where: { id: taskId, status: { in: ["failed", "cancelled"] } },
     data: { status: "queued", error: null, finishedAt: null, progress: 0 },
   });
+  if (claimed.count !== 1) throw Errors.invalid(`任务状态 ${task.status} 不可重试`);
   void processSpatialTask(taskId);
-  return updated;
+  return prisma.spatialAnalysisTask.findUniqueOrThrow({ where: { id: taskId } });
 }
 
 export async function cancelSpatialTask(taskId: string) {
   const task = await prisma.spatialAnalysisTask.findUnique({ where: { id: taskId } });
   if (!task) throw Errors.notFound("空间分析任务");
   if (!["queued", "running"].includes(task.status)) throw Errors.invalid(`任务状态 ${task.status} 不可取消`);
-  return prisma.spatialAnalysisTask.update({ where: { id: taskId }, data: { status: "cancelled", finishedAt: new Date() } });
+  const claimed = await prisma.spatialAnalysisTask.updateMany({
+    where: { id: taskId, status: { in: ["queued", "running"] } },
+    data: { status: "cancelled", finishedAt: new Date() },
+  });
+  if (claimed.count !== 1) throw Errors.invalid("任务状态已变化，不可取消");
+  return prisma.spatialAnalysisTask.findUniqueOrThrow({ where: { id: taskId } });
 }
 
 // ===== 导出 =====
 
 function csvEscape(v: unknown): string {
-  const s = v === null || v === undefined ? "" : String(v);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  let s = v === null || v === undefined ? "" : String(v);
+  // 防 CSV 公式注入：以 = + - @ 或制表/回车开头的单元格加前导单引号，Excel 等按文本处理
+  if (/^[=+\-@]/.test(s) || /^[\t\r]/.test(s)) s = `'${s}`;
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 /** 结果转 CSV（带 BOM，Excel 直接打开不乱码） */

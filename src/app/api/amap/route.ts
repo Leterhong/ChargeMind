@@ -2,7 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ok, handleApiError } from "@/lib/errors";
 import { searchPoi, searchAround, geocode, drivingRoute } from "@/services/amap-webservice";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdminOnly } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +31,7 @@ const bodySchema = z.discriminatedUnion("action", [
 /** 服务端高德取数入口：Key 只存服务端；未配置返回 NOT_CONFIGURED。 */
 export async function POST(req: Request) {
   try {
-    await requireAdmin(req);
+    await requireAdminOnly(req);
     const body = bodySchema.parse(await req.json());
     if (body.action === "search") {
       const pois = await searchPoi(body.keywords, body.city);

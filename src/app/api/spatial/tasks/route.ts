@@ -4,6 +4,7 @@ import { ok, handleApiError } from "@/lib/errors";
 import { requireAdmin } from "@/lib/auth";
 import { requireCurrentCity } from "@/lib/spatial-api-helpers";
 import { createSpatialTask, SPATIAL_KINDS, type SpatialKind } from "@/services/spatial-engine-service";
+import { isAdminSession, requireOwnerKey } from "@/lib/access-control";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -29,7 +30,7 @@ const bodySchema = z.object({
 /** 任务列表（仅当前城市） */
 export async function GET(req: Request) {
   try {
-    await requireAdmin(req);
+    const session = await requireAdmin(req);
     const current = await requireCurrentCity(null);
     const url = new URL(req.url);
     const kind = url.searchParams.get("kind");
@@ -37,6 +38,7 @@ export async function GET(req: Request) {
     const items = await prisma.spatialAnalysisTask.findMany({
       where: {
         cityAdcode: current,
+        ...(isAdminSession(session) ? {} : { ownerKey: (await requireOwnerKey(req)) ?? "__no_owner__" }),
         ...(kind ? { kind } : {}),
         ...(status ? { status } : {}),
       },
@@ -52,10 +54,10 @@ export async function GET(req: Request) {
 /** 创建异步分析任务（同一缓存键的排队/运行任务会复用，避免重复计算） */
 export async function POST(req: Request) {
   try {
-    await requireAdmin(req);
+    const session = await requireAdmin(req);
     const body = bodySchema.parse(await req.json());
     const current = await requireCurrentCity(body.cityAdcode);
-    const task = await createSpatialTask({ cityAdcode: current, kind: body.kind, params: body.params ?? {} });
+    const task = await createSpatialTask({ cityAdcode: current, kind: body.kind, params: body.params ?? {}, ownerKey: isAdminSession(session) ? null : await requireOwnerKey(req) });
     return ok({ task }, { status: 201 });
   } catch (e) {
     return handleApiError(e, "spatial.tasks.create");

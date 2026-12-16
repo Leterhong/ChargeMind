@@ -46,9 +46,10 @@ services:
       # 内网/纯 HTTP 演示部署需显式置 true，否则生产闸门会拒绝启动服务
       ALLOW_INSECURE_DEFAULTS: ${ALLOW_INSECURE_DEFAULTS:-false}
     ports:
-      - "8080:3000"
+      # 仅绑定本机回环：外部流量必须经 Nginx/TLS 反代进入，避免绕过代理直连应用
+      - "127.0.0.1:8080:3000"
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health',{headers:{'x-forwarded-proto':'https','x-forwarded-host':'chargemind.lethehong.top'}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ok, handleApiError, Errors } from "@/lib/errors";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdminOnly } from "@/lib/auth";
 import { resolveCity } from "@/lib/city";
 import { createTask, listTasks, recoverInterrupted } from "@/services/collection";
 
@@ -15,7 +15,7 @@ const createSchema = z.object({
 /** 采集任务列表 / 创建。每次访问先惰性恢复中断任务。 */
 export async function GET(req: Request) {
   try {
-    await requireAdmin(req);
+    await requireAdminOnly(req);
     await recoverInterrupted();
     const url = new URL(req.url);
     const cityAdcode = url.searchParams.get("cityAdcode") ?? undefined;
@@ -28,7 +28,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    await requireAdmin(req);
+    await requireAdminOnly(req);
     const body = createSchema.parse(await req.json());
 
     const city = await resolveCity(body.cityAdcode);

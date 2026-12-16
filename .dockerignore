@@ -4,3 +4,12 @@ node_modules
 *.tsbuildinfo
 next-env.d.ts
 .git
+.github
+.local
+.workbuddy
+security-audit
+competition
+docs
+*.log
+*.zip
+*.tsbuildinfo

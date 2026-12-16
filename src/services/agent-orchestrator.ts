@@ -98,6 +98,8 @@ export interface RunOptions {
   modelConfigId?: string | null;
   withAiInterpretation: boolean;
   emit: (e: AgentEvent) => void;
+  /** 资源归属（访客 ID）；用于工具生成的报告等落库数据 */
+  ownerKey?: string | null;
 }
 
 const PLAN_STEPS = [
@@ -131,7 +133,7 @@ export async function runAgent(opts: RunOptions): Promise<void> {
   async function callTool(name: string, args: unknown): Promise<ToolResult | null> {
     const tool = TOOL_MAP.get(name)!;
     emit({ type: "tool_call", tool: { name, label: tool.label, args } });
-    const { result, error, callId, durationMs } = await executeTool(name, args, sessionId);
+    const { result, error, callId, durationMs } = await executeTool(name, args, sessionId, opts.ownerKey ?? null);
     emit({
       type: "tool_result",
       result: {

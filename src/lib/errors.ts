@@ -36,9 +36,10 @@ export function ok<T>(data: T, init?: ResponseInit) {
 /** API Route 统一错误出口：业务错误透出 code，未知错误脱敏。 */
 export function handleApiError(err: unknown, scope: string) {
   if (err instanceof AppError) {
-    logger.warn("api_error", { scope, code: err.code, message: err.message });
+    // detail 可能包含上游地址/内部原因，只写服务端日志，不回传客户端
+    logger.warn("api_error", { scope, code: err.code, message: err.message, detail: err.detail });
     return NextResponse.json(
-      { ok: false, error: { code: err.code, message: err.message, detail: err.detail ?? null } },
+      { ok: false, error: { code: err.code, message: err.message } },
       { status: err.status },
     );
   }
@@ -47,6 +48,27 @@ export function handleApiError(err: unknown, scope: string) {
     return NextResponse.json(
       { ok: false, error: { code: "INVALID_INPUT", message: msg } },
       { status: 422 },
+    );
+  }
+  if (err instanceof SyntaxError) {
+    logger.warn("api_bad_json", { scope, message: err.message });
+    return NextResponse.json(
+      { ok: false, error: { code: "INVALID_INPUT", message: "请求体不是合法的 JSON" } },
+      { status: 400 },
+    );
+  }
+  const prismaCode =
+    typeof err === "object" && err !== null && "code" in err ? (err as { code?: unknown }).code : undefined;
+  if (prismaCode === "P2025") {
+    return NextResponse.json(
+      { ok: false, error: { code: "NOT_FOUND", message: "目标记录不存在或已被删除" } },
+      { status: 404 },
+    );
+  }
+  if (prismaCode === "P2002") {
+    return NextResponse.json(
+      { ok: false, error: { code: "CONFLICT", message: "记录已存在，请勿重复提交" } },
+      { status: 409 },
     );
   }
   logger.error("api_unexpected_error", { scope, err });

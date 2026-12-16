@@ -3,6 +3,7 @@ import { ok, handleApiError } from "@/lib/errors";
 import { requireAdmin } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { generateCounterfactualAnalysis } from "@/lib/agent/counterfactual/counterfactual-engine";
+import { assertTaskAccess } from "@/lib/access-control";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string; sc
     await requireAdmin(req);
     const city = await getCurrentCityKey();
     const { id, scenarioId } = await ctx.params;
+    await assertTaskAccess(req, id);
     let body: unknown = {};
     try {
       body = await req.json();

@@ -1,6 +1,7 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import type { LookupFunction } from "node:net";
 import { request as httpsRequest } from "node:https";
+import { isBlockedIp } from "@/lib/ssrf-guard";
 
 /**
  * 服务端出站 HTTP 客户端（仅 Node 运行时使用，禁止被客户端组件引用）。
@@ -46,6 +47,10 @@ export interface GetJsonResult<T> {
 
 /** 只解析 IPv4（A 记录），并按稳定顺序取第一条。 */
 async function resolveIpv4(host: string): Promise<{ address: string; family: 4 }> {
+  const lower = host.toLowerCase().replace(/\.$/, "");
+  if (lower === "localhost" || lower.endsWith(".localhost") || lower.endsWith(".local") || lower.endsWith(".internal")) {
+    throw new OutboundError(`禁止访问内部主机：${host}`, "BLOCKED_TARGET", { host });
+  }
   let records: Array<{ address: string; family: number }>;
   try {
     records = await dnsLookup(host, { all: true, family: 4 });
@@ -55,6 +60,9 @@ async function resolveIpv4(host: string): Promise<{ address: string; family: 4 }
   }
   const v4 = records.find((r) => r.family === 4);
   if (!v4) throw new OutboundError(`目标主机没有可用的 IPv4 地址：${host}`, "NO_IPV4", { host });
+  if (isBlockedIp(v4.address)) {
+    throw new OutboundError(`目标主机解析到内网或保留地址（${v4.address}），已阻断`, "BLOCKED_TARGET", { host });
+  }
   return { address: v4.address, family: 4 };
 }
 

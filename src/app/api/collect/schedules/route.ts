@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ok, handleApiError, Errors } from "@/lib/errors";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdminOnly } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { resolveCity } from "@/lib/city";
 import { resolveCategories } from "@/services/collection";
@@ -17,7 +17,7 @@ const schema = z.object({
 
 export async function GET(req: Request) {
   try {
-    await requireAdmin(req);
+    await requireAdminOnly(req);
     const items = await prisma.collectionSchedule.findMany({ orderBy: { nextRunAt: "asc" }, take: 100 });
     return ok(items);
   } catch (e) { return handleApiError(e, "collect.schedules.list"); }
@@ -25,7 +25,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    await requireAdmin(req);
+    await requireAdminOnly(req);
     const body = schema.parse(await req.json());
     const city = await resolveCity(body.cityAdcode);
     if (!city) throw Errors.invalid(`城市 ${body.cityAdcode} 不存在`);
@@ -42,7 +42,7 @@ export async function POST(req: Request) {
 
 export async function PATCH(req: Request) {
   try {
-    await requireAdmin(req);
+    await requireAdminOnly(req);
     const body = z.object({ id: z.string(), enabled: z.boolean().optional(), cadence: z.enum(["daily", "weekly"]).optional() }).parse(await req.json());
     const next = new Date();
     next.setDate(next.getDate() + 1);
@@ -54,7 +54,7 @@ export async function PATCH(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
-    await requireAdmin(req);
+    await requireAdminOnly(req);
     const id = new URL(req.url).searchParams.get("id");
     if (!id) throw Errors.invalid("缺少 id");
     await prisma.collectionSchedule.delete({ where: { id } });

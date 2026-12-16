@@ -40,9 +40,14 @@ export async function startAgentTask(opts: {
   investigationId?: string | null;
   /** V2.7：用户本次原始自然语言输入（不丢失） */
   rawInput?: string | null;
+  /** 资源归属：当前访问者 ID（admin 会话同样传入自身 visitorId） */
+  ownerKey?: string | null;
+  isAdmin?: boolean;
 }): Promise<{ taskId?: string; conversationId: string; investigationId?: string; revision?: number; parentTaskId?: string | null; needsConfirmation?: boolean; requirement?: AgentRequirement; questions?: string[]; parse?: RequirementParseResult }> {
   const currentCity = await getCurrentCityKey();
   const city = await requireCity(currentCity);
+  const ownerKey = opts.ownerKey ?? null;
+  const admin = Boolean(opts.isAdmin);
 
   let req: AgentRequirement;
   if (opts.requirement) {
@@ -62,12 +67,21 @@ export async function startAgentTask(opts: {
 
   let conversationId = opts.conversationId ?? null;
   if (conversationId) {
-    const exists = await prisma.chatSession.findUnique({ where: { id: conversationId }, select: { id: true } });
+    const exists = await prisma.chatSession.findUnique({ where: { id: conversationId }, select: { id: true, ownerKey: true } });
     if (!exists) conversationId = null;
+    else if (!admin && (!ownerKey || exists.ownerKey !== ownerKey)) {
+      throw Errors.forbidden("会话不属于当前访问者");
+    }
   }
   if (!conversationId) {
-    const session = await prisma.chatSession.create({ data: { title: opts.message.slice(0, 40) || "AI 选址任务" } });
+    const session = await prisma.chatSession.create({ data: { title: opts.message.slice(0, 40) || "AI 选址任务", ownerKey } });
     conversationId = session.id;
+  }
+
+  if (opts.investigationId) {
+    const inv = await prisma.investigation.findUnique({ where: { id: opts.investigationId }, select: { id: true, ownerKey: true } });
+    if (!inv) throw Errors.notFound("投资调查");
+    if (!admin && (!ownerKey || inv.ownerKey !== ownerKey)) throw Errors.forbidden("调查不属于当前访问者");
   }
 
   // 防止重复任务：同调查/同会话 + 同需求 + 活跃状态 → 复用
@@ -76,6 +90,7 @@ export async function startAgentTask(opts: {
       cityAdcode: city.adcode,
       status: { in: ["queued", "running"] },
       ...(opts.investigationId ? { investigationId: opts.investigationId } : { conversationId }),
+      ...(admin ? {} : { ownerKey: ownerKey ?? "__no_owner__" }),
     },
     orderBy: { createdAt: "desc" },
     take: 5,
@@ -85,8 +100,11 @@ export async function startAgentTask(opts: {
   if (dup) return { taskId: dup.id, conversationId, investigationId: dup.investigationId ?? undefined, revision: dup.revision, parentTaskId: dup.parentTaskId };
 
   if (opts.modelConfigId) {
-    const cfg = await prisma.modelConfig.findUnique({ where: { id: opts.modelConfigId }, select: { id: true } });
+    const cfg = await prisma.modelConfig.findUnique({ where: { id: opts.modelConfigId }, select: { id: true, visitorId: true, scope: true } });
     if (!cfg) throw Errors.notFound("模型配置");
+    if (cfg.scope !== "visitor" || !ownerKey || cfg.visitorId !== ownerKey) {
+      throw Errors.forbidden("模型配置不属于当前浏览器，请重新选择或配置自己的模型");
+    }
   }
 
   const created = await createTaskVersion({
@@ -97,6 +115,8 @@ export async function startAgentTask(opts: {
     investigationId: opts.investigationId ?? null,
     modelConfigId: opts.modelConfigId ?? null,
     budget: opts.budget ?? null,
+    ownerKey,
+    isAdmin: admin,
   });
 
   await prisma.chatMessage.create({
@@ -180,35 +200,36 @@ export async function cancelAgentTask(taskId: string): Promise<{ status: string 
   if (!task) throw Errors.notFound("智能体任务");
   if (!["queued", "running"].includes(task.status)) throw Errors.invalid(`任务状态 ${task.status} 不可取消`);
   const updated = await prisma.$transaction(async (tx) => {
-    const row = await tx.agentTask.update({
-      where: { id: taskId },
+    // 条件更新（CAS）：并发取消/完成时只有一个请求能成功
+    const claimed = await tx.agentTask.updateMany({
+      where: { id: taskId, status: { in: ["queued", "running"] } },
       data: { status: "cancelled", finishedAt: new Date(), summary: "用户已取消任务；未写入候选/报告结果。", reportId: null },
     });
+    if (claimed.count !== 1) throw Errors.invalid("任务状态已变化，不可取消");
     if (task.reportId) await tx.report.deleteMany({ where: { id: task.reportId } });
     // 归档与删除必须同一事务：归档失败则取消事务整体回滚，旧决策不会被删除。
     await deleteDecisionGuarded(tx, taskId, "cancel");
     await tx.agentCandidate.deleteMany({ where: { taskId } });
-    return row;
+    return { status: "cancelled" };
   });
   await clearCandidateLifecycleForTask(taskId).catch(() => undefined);
   return { status: updated.status };
 }
 
 export async function retryAgentTask(taskId: string): Promise<{ status: string }> {
-  const task = await prisma.agentTask.findUnique({ where: { id: taskId }, select: { status: true } });
-  if (!task) throw Errors.notFound("智能体任务");
-  if (!["failed", "cancelled"].includes(task.status)) throw Errors.invalid(`任务状态 ${task.status} 不可重试`);
   // 策略引擎重试优先保留已物化候选；模型路径（driver=model_tools）仍按旧逻辑重建。
   const plan = await prisma.strategyPlan.findUnique({ where: { taskId }, select: { driver: true } });
   const preserveCandidates = plan?.driver === "deterministic";
   await prisma.$transaction(async (tx) => {
+    // 条件更新（CAS）：并发重试只有一个请求能抢占，避免同一任务并行执行两次。
+    const claimed = await tx.agentTask.updateMany({
+      where: { id: taskId, status: { in: ["failed", "cancelled"] } },
+      data: { status: "queued", progress: 0, error: null, summary: null, finishedAt: null, reportId: null, plan: buildPlan() as unknown as object },
+    });
+    if (claimed.count !== 1) throw Errors.invalid("任务状态已变化，不可重试");
     // 归档旧决策与删除必须同一事务；归档失败则整个重试准备回滚。
     await deleteDecisionGuarded(tx, taskId, "retry");
     if (!preserveCandidates) await tx.agentCandidate.deleteMany({ where: { taskId } });
-    await tx.agentTask.update({
-      where: { id: taskId },
-      data: { status: "queued", progress: 0, error: null, summary: null, finishedAt: null, reportId: null, plan: buildPlan() as unknown as object },
-    });
   });
   if (!preserveCandidates) await clearCandidateLifecycleForTask(taskId).catch(() => undefined);
   setTimeout(() => {
@@ -218,10 +239,14 @@ export async function retryAgentTask(taskId: string): Promise<{ status: string }
 }
 
 /** 服务器重启/进程崩溃后的状态恢复：把僵死任务标记失败，不伪装成功。 */
-export async function recoverStaleAgentTasks(): Promise<number> {
+export async function recoverStaleAgentTasks(ownerKey?: string | null, admin = false): Promise<number> {
   const cutoff = new Date(Date.now() - 10 * 60 * 1000);
   const res = await prisma.agentTask.updateMany({
-    where: { status: { in: ["queued", "running"] }, updatedAt: { lt: cutoff } },
+    where: {
+      status: { in: ["queued", "running"] },
+      updatedAt: { lt: cutoff },
+      ...(admin ? {} : { ownerKey: ownerKey ?? "__no_owner__" }),
+    },
     data: { status: "failed", error: "服务重启或任务中断，已标记失败，可重试", finishedAt: new Date() },
   });
   return res.count;
@@ -353,10 +378,10 @@ export async function getAgentTaskDetail(taskId: string, cityAdcode?: string): P
   };
 }
 
-export async function listAgentTasks(cityAdcode: string, limit = 20) {
-  await recoverStaleAgentTasks();
+export async function listAgentTasks(cityAdcode: string, limit = 20, ownerKey?: string | null, admin = false) {
+  await recoverStaleAgentTasks(ownerKey, admin);
   return prisma.agentTask.findMany({
-    where: { cityAdcode },
+    where: { cityAdcode, ...(admin ? {} : { ownerKey: ownerKey ?? "__no_owner__" }) },
     orderBy: { createdAt: "desc" },
     take: limit,
     select: {
