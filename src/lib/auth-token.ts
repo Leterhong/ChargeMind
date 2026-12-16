@@ -10,6 +10,7 @@ export const SESSION_TTL_S = 60 * 60 * 8; // 8 小时
 
 export interface SessionPayload {
   sub: string;
+  role?: "admin" | "visitor";
   iat: number;
   exp: number;
 }
@@ -86,8 +87,10 @@ export async function verifySession(token: string): Promise<SessionPayload | nul
     if (!valid) return null;
     const payload = JSON.parse(new TextDecoder().decode(fromB64Url(body))) as SessionPayload;
     if (typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now()) return null;
-    if (payload.sub !== "admin") return null;
-    return payload;
+    if (payload.sub !== "admin" && !payload.sub.startsWith("visitor")) return null;
+    const role = payload.role ?? (payload.sub === "admin" ? "admin" : "visitor");
+    if (role !== "admin" && role !== "visitor") return null;
+    return { ...payload, role };
   } catch {
     return null;
   }

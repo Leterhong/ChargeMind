@@ -61,10 +61,10 @@ export function hashToken(token: string): string {
  * 原因：会话撤销依赖 AdminSession 记录，若记录缺失则令牌无法被撤销，
  * 等于发放了一个永久有效的凭证（V2.2 S1 修复）。
  */
-export async function issueSession(meta: { ip?: string; userAgent?: string }): Promise<{ token: string; expiresAt: Date }> {
+export async function issueSession(meta: { ip?: string; userAgent?: string }, role: "admin" | "visitor" = "admin"): Promise<{ token: string; expiresAt: Date }> {
   const iat = Math.floor(Date.now() / 1000);
   const exp = iat + SESSION_TTL_S;
-  const token = await signSession({ sub: "admin", iat, exp });
+  const token = await signSession({ sub: role === "admin" ? "admin" : "visitor", role, iat, exp });
   const expiresAt = new Date(exp * 1000);
   try {
     await prisma.adminSession.create({
@@ -122,6 +122,13 @@ export async function requireAdmin(req: Request): Promise<SessionPayload> {
   const token = readCookie(req, SESSION_COOKIE);
   if (!token) throw Errors.unauthorized("请先登录管理员账户");
   return validateSessionToken(token);
+}
+
+/** 管理员专属操作：模型费用/后台采集/系统设置等。普通访客不可调用。 */
+export async function requireAdminOnly(req: Request): Promise<SessionPayload> {
+  const session = await requireAdmin(req);
+  if ((session.role ?? "admin") !== "admin") throw Errors.forbidden("该操作仅管理员可用");
+  return session;
 }
 
 /** 撤销当前请求对应的令牌（登出）。 */

@@ -25,7 +25,7 @@ const STATUS_LABEL: Record<string, string> = {
 const CATEGORY_LABEL = new Map(POI_CATEGORIES.map((c) => [c.key, c.label]));
 
 export default async function CityDetailPage({ params }: { params: Promise<{ adcode: string }> }) {
-  await requireAdminPage();
+  const session = await requireAdminPage();
   const { adcode } = await params;
 
   const region = await getRegion(adcode);
@@ -133,8 +133,8 @@ export default async function CityDetailPage({ params }: { params: Promise<{ adc
         </div>
       </div>
 
-      {/* 采集任务管理（创建 / 进度 / 失败原因 / 重试 / 取消） */}
-      <CollectionPanel
+      {/* 采集任务管理（创建 / 进度 / 失败原因 / 重试 / 取消；仅管理员） */}
+      {session.role === "admin" && <CollectionPanel
         cityAdcode={city.adcode}
         cityName={city.name}
         districts={districts.map((d) => ({ adcode: d.adcode, name: d.name }))}
@@ -156,8 +156,7 @@ export default async function CityDetailPage({ params }: { params: Promise<{ adc
           startedAt: t.startedAt?.toISOString() ?? null,
           finishedAt: t.finishedAt?.toISOString() ?? null,
         }))}
-      />
+      />}
     </div>
   );
 }
-

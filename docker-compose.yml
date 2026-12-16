@@ -31,6 +31,7 @@ services:
       AMAP_WEBSERVICE_KEY: ${AMAP_WEBSERVICE_KEY:-}
       # 管理员密码必须设置，否则无法登录（无默认密码）
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      VISITOR_ACCESS_CODE: ${VISITOR_ACCESS_CODE:-}
       SESSION_SECRET: ${SESSION_SECRET:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
 

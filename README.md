@@ -84,6 +84,12 @@ npm run dev
 
 访问 `http://localhost:3000`，使用 `ADMIN_PASSWORD` 登录。
 
+公共部署模式下：
+
+- 访客入口：`/login`，输入 `VISITOR_ACCESS_CODE` 访客邀请码；
+- 管理员入口：`/admin/login`，继续使用 `ADMIN_PASSWORD`，不要公开给访客；
+- 每位访客的模型配置只绑定自己的浏览器，需自行填写模型 API Key。
+
 ### 必需环境变量
 
 | 变量 | 说明 |

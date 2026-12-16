@@ -42,7 +42,7 @@ const EMPTY_FORM = {
   notes: "",
 };
 
-export function SettingsPanel() {
+export function SettingsPanel({ role = "admin" }: { role?: "admin" | "visitor" }) {
   const { configs, loaded, load } = useModelStore();
   const health = useApi<Health>("/api/health");
   const [form, setForm] = useState(EMPTY_FORM);
@@ -314,7 +314,7 @@ export function SettingsPanel() {
           </CardContent>
         </Card>
 
-        <AmapJsapiCard />
+        {role === "admin" && <AmapJsapiCard />}
 
         <Card>
           <CardHeader>

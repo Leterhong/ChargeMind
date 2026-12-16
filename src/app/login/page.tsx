@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { LoginForm } from "@/features/auth/login-form";
+import { VisitorLoginForm } from "@/features/auth/visitor-login-form";
 
 export const metadata: Metadata = {
-  title: "管理员登录 · 电策",
+  title: "访客体验 · 电策",
   robots: { index: false, follow: false },
 };
 
@@ -15,5 +15,5 @@ export default async function LoginPage({
 }) {
   const sp = await searchParams;
   const next = typeof sp.next === "string" && sp.next.startsWith("/") ? sp.next : "/dashboard";
-  return <LoginForm next={next} />;
+  return <VisitorLoginForm next={next} />;
 }

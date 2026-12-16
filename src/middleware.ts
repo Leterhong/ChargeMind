@@ -13,7 +13,7 @@ import { SESSION_COOKIE, verifySession } from "@/lib/auth-token";
  * API 走 `requireAdmin`，页面走 `requireAdminPage`，两者共用 `validateSessionToken`，
  * 因此"登出后签名仍有效"的旧令牌不会渲染页面（V2.2 S4 修复）。
  */
-const PUBLIC_EXACT = new Set(["/login", "/api/auth/login", "/api/auth/me", "/api/health"]);
+const PUBLIC_EXACT = new Set(["/login", "/admin/login", "/api/auth/login", "/api/auth/visitor", "/api/auth/me", "/api/health"]);
 
 function isPublic(pathname: string): boolean {
   return PUBLIC_EXACT.has(pathname);
@@ -69,7 +69,19 @@ export async function middleware(req: NextRequest) {
 
   const token = req.cookies.get(SESSION_COOKIE)?.value;
   const session = token ? await verifySession(token) : null;
-  if (session) return finish(nextWithVisitor());
+  if (session) {
+    const role = session.role ?? "admin";
+    const adminApi = ["/api/collect", "/api/settings", "/api/call-logs", "/api/amap"].some((p) => pathname.startsWith(p));
+    if (role !== "admin" && adminApi) {
+      return finish(
+        NextResponse.json(
+          { ok: false, error: { code: "FORBIDDEN", message: "该操作仅管理员可用，访客请使用公开演示功能" } },
+          { status: 403, headers: { "Cache-Control": "no-store" } },
+        ),
+      );
+    }
+    return finish(nextWithVisitor());
+  }
 
   if (pathname.startsWith("/api/")) {
     return finish(

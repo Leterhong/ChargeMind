@@ -12,7 +12,7 @@ import type { ShellCity } from "@/app/layout";
  * V2.3：当前城市由根布局（服务端）解析后传入，顶栏据此渲染全局城市选择器 ——
  * 城市上下文只有一个来源，不允许各页面各自持有。
  */
-const BARE_ROUTES = ["/login"];
+const BARE_ROUTES = ["/login", "/admin/login"];
 
 export function AppShell({ children, city }: { children: React.ReactNode; city: ShellCity }) {
   const pathname = usePathname();
