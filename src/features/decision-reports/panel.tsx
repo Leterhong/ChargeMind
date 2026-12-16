@@ -34,7 +34,6 @@ export function ReportsPanel({
 
   const active = reports.find((r) => r.id === activeId) ?? null;
   const sections = (active?.content?.sections ?? []) as Section[];
-  const modelVersion = (active?.content?.modelVersion as string | undefined) ?? "—";
 
   async function generate() {
     if (!title.trim()) {
@@ -129,7 +128,7 @@ export function ReportsPanel({
               <CardTitle>{active?.title ?? "报告内容"}</CardTitle>
               {active && (
                 <CardDescription>
-                  <Badge tone="gray">{active.status}</Badge> · {formatDate(active.createdAt)} · 模型 {modelVersion} · 数据来源：
+                  <Badge tone="gray">{active.status}</Badge> · {formatDate(active.createdAt)} · 数据来源：
                   {((active.content?.dataSources ?? []) as string[]).join("、")}
                 </CardDescription>
               )}
