@@ -4,8 +4,8 @@
 
 ## 一、演示前一天
 
-- [ ] 确认代码版本：`git rev-parse HEAD` 为 `5991cf316bef86804d0b00cc35fe94b66e52d644`，分支 `main`。
-- [ ] 确认工作区改动仍在，未被其他人覆盖：`git status --short` 应包含 Stage 1/2/3 未提交文件。
+- [ ] 确认代码版本：分支 `main`，最新提交以 `git log -1` 为准；赛前确认投资测算与竞赛材料已提交。
+- [ ] 确认工作区干净或仅有预期的本地材料；不要在现场临时修改代码。
 - [ ] 确认数据库可用：本地 PostgreSQL `127.0.0.1:55432/chargemind`。
 - [ ] 确认 Migration 状态：`npx prisma migrate status` 显示 “Database schema is up to date!”。
 - [ ] 确认真实链路仍存在：运行只读脚本 `npx tsx --env-file=.env .local/query-stage3-final.ts`。
@@ -16,6 +16,7 @@
   - [ ] 原调查计数仍为 `AgentToolCall=20 / AgentEvidence=20 / StrategyTask=15`。
 - [ ] 确认模型配置存在且启用，但**演示前不点击模型测试/探测**。
 - [ ] 确认高德 JSAPI Key 可用；如果现场网络受限，准备地图截图作为备选。
+- [ ] 确认投资示范案例存在：`npm run db:seed` 后有 `pilot-shenzhen-c1` / `pilot-shenzhen-c2`；演示前不要在线上现场运行 seed，若缺失改用页面“运行测算”回退。
 
 ## 二、演示前 30 分钟
 
@@ -38,6 +39,7 @@ npm start
 - [ ] 打开 `http://127.0.0.1:3000/ai-agent?task=cmxmyf0pz0002ez4gtlbawgo7`。
 - [ ] 页面顶部显示“V2.10 策略闭环”。
 - [ ] 地图、3 个候选、底部 5 个 tab 都可见。
+- [ ] 打开 `http://127.0.0.1:3000/investment-analysis`，确认候选下拉框有候选，已保存案例中有两个示范案例。
 
 ### 2.2 只读预检（不触发模型/执行）
 
@@ -48,14 +50,18 @@ npm start
 - [ ] 点击“策略闭环”，六个模块按钮都在，顶部链路 ID 不截断。
 - [ ] 点击“结果评估”，能看到 `no_measurable_improvement`。
 - [ ] 点击“学习记录”，能看到 `candidate`，不是 validated。
+- [ ] 在投资测算页点击 `pilot-shenzhen-c2`，确认 NPV、IRR、回收期、利用率情景和敏感性表可见。
+- [ ] 在投资测算页点击一次“运行测算”（不保存），确认不调用外部模型、不刷外部接口；不保存也没关系。
 - [ ] 浏览器开发者工具 Console 无红色报错。
 - [ ] 1280×800 与 1440×1000 分辨率下无横向滚动条（`document.documentElement.scrollWidth === innerWidth`）。
 
 ### 2.3 故障回退准备
 
 - [ ] 保存关键截图到本地：地图、候选详情、策略与决策、策略闭环六模块、结果评估、学习记录。
+- [ ] 保存投资测算页截图：KPI、现金流图、利用率情景、敏感性表和风险提示。
 - [ ] 保存 `query-stage3-final.ts` 的输出文本，评委质疑时可展示真实 ID。
 - [ ] 准备离线版材料：本目录 `README.md`、`demo-script.md`、`evidence-register.md`。
+- [ ] 准备 `demo-script-5min.md` 与 `pilot-case.md` 作为 5 分钟版和投资案例说明。
 - [ ] 如果地图加载失败：明确说“地图依赖高德 JSAPI，当前网络不可用；证据列表与详情仍是真实数据”，不要假装地图正常。
 - [ ] 如果页面 500：检查 `.env` 数据库连接、`npm start` 日志；不要在现场执行 Migration 或删除数据。
 
@@ -82,6 +88,9 @@ npm start
 | 评委可能问 | 建议回答 |
 |---|---|
 | “这是不是写死的演示数据？” | 打开任务 ID、执行 ID、Outcome ID；说明可用只读脚本复核；展示 20 次调用与 20 条证据。 |
+| “投资测算的利用率哪来的？” | 示范案例的利用率是显式假设，不是订单实测；真实试点需用当地订单/车流校准。 |
+| “C1/C2 的 NPV 能信吗？” | 它是确定性模型的输入输出，不是承诺；页面展示敏感性、保本利用率和“可行性未核实”提示。 |
+| “这些是真实客户吗？” | 不是。项目是半真实示范案例 + 真实历史调查记录；真实客户试点尚未发生，正在寻找合作方。 |
 | “AI 真的调用了模型吗？” | 展示 5 次 `StrategyModelCall`（DeepSeek Chat，accepted=true）；说明本次演示不重新调用，避免 Token 消耗。 |
 | “执行是真的吗？” | 展示 Execution `cmxobzzfz002rezm85tpeokin`，20/20 `ok_real`，`isSimulated=false`；说明是只读工具，不是资金操作。 |
 | “策略有效吗？” | 如实回答：当前 `no_measurable_improvement`，20 次 vs 20 次，6 次重复；没有证明商业收益。 |

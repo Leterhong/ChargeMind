@@ -2,8 +2,8 @@
 
 > 项目：ChargeMind —— 首席策略家（Chief Strategist）  
 > 方向：首席AI应用  
-> 版本口径：V2.10（Stage 1 / Stage 2 / Stage 3 已完成，未部署线上）  
-> 材料日期：2026-12-15
+> 版本口径：V2.10 参赛版（Stage 1 / Stage 2 / Stage 3）+ V2.12 投资测算与示范案例<br>
+> 材料日期：2026-12-16
 
 ## 这套材料回答什么
 
@@ -16,8 +16,10 @@
 | `technical-architecture.md` | 系统架构、Agent 流程、空间流程、审批执行流程、证据关系（Mermaid） |
 | `innovation-analysis.md` | 与普通问答、BI、大屏、单点地图工具的差异与创新边界 |
 | `demo-script.md` | 5–8 分钟现场演示脚本，含点击位置、展示数据、讲解词与边界 |
+| `demo-script-5min.md` | **5 分钟快速演示主线**：真实调查 → 投资测算 → 审批与边界 |
 | `demo-checklist.md` | 演示前、中、后的检查清单与故障回退 |
 | `evidence-register.md` | 能力—页面—API—真实数据—测试—限制的证据清单 |
+| `pilot-case.md` | **半真实示范案例**：深圳两个候选的空间样本 + 投资测算 + 敏感性 + 真实试点数据清单 |
 | `known-limitations.md` | 已知限制、未覆盖测试、未验证事项与合规边界 |
 | `README.md` | 阅读顺序、证据分级与快速事实 |
 
@@ -40,6 +42,8 @@
 
 **规则：C 级不能冒充 A/B 级；D 级不得写成已完成。**
 
+**补充说明**：`pilot-case.md` 中的投资测算属于“半真实示范案例”——空间候选与 POI 来自深圳阶段0真实样本，利用率/成本/服务费等投资假设由案例显式设定；不是真实客户订单数据，也不属于 A 或 B 级证据。
+
 ## 快速事实
 
 - **真实案例城市**：深圳市（adcode `440300`）。
@@ -49,7 +53,9 @@
 - **真实执行**：`cmxobzzfz002rezm85tpeokin`，`completed`，20 次调用全部 `ok_real`，调用耗时合计 1346 ms。
 - **结果评估**：`cmxoc00rq003yezm8p1ifet1e`，`observed`；Effectiveness `cmxoc00rz0040ezm8ne15u0lb`，`no_measurable_improvement`。
 - **候选学习**：`cmxoc00sc0042ezm8obugigen`，`candidate`，未 validated。
-- **当前 Git**：`main`，HEAD `5991cf316bef86804d0b00cc35fe94b66e52d644`，工作区 dirty；无 commit、无 push、无线上部署。
+- **当前 Git**：`main`；最新提交以 `git log -1` 为准，演示前确认工作区与线上版本一致。
+- **投资测算**：`investment_v1`；输入假设 + 确定性输出；保存为 `InvestmentCase`，访客只能看到自己的案例；深圳示范案例 `pilot-shenzhen-c1` / `pilot-shenzhen-c2` 由 seed 生成。
+- **重要口径**：投资测算与示范案例不是真实客户试点；没有真实订单、车流、电价合同、土地/电力/消防踏勘数据，不能宣称真实商业收益。
 
 ## 一句话定位
 

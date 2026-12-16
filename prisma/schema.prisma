@@ -174,6 +174,25 @@ model Report {
   @@index([ownerKey])
 }
 
+// 投资测算案例（V2.12）：每次保存都保留假设计与结果快照，供复核、对比与演示回溯
+model InvestmentCase {
+  id               String   @id @default(cuid())
+  candidateId      String
+  cityKey          String
+  /// 归属访问者（NULL = 历史/管理员共享数据）
+  ownerKey         String?
+  title            String
+  modelVersion     String   @default("investment_v1")
+  assumptions      Json
+  result           Json
+  assumptionsHash  String
+  createdAt        DateTime @default(now())
+
+  @@index([candidateId])
+  @@index([cityKey, createdAt])
+  @@index([ownerKey])
+}
+
 // 应用设置（非敏感项）
 model AppSetting {
   key       String   @id
@@ -257,15 +276,41 @@ model FeasibilityRecord {
 // ===== V2.1：管理员认证与安全审计 =====
 
 // 管理员会话（服务端可撤销记录；Cookie 本身为 HMAC 签名令牌，校验不依赖本表）
+// 邮箱用户库（V2.13）。passwordHash 可空，为后续切换邮箱验证码/无密码登录保留；
+// 邮箱唯一绑定账号，未来改验证码只需替换登录凭证校验，不需要重新注册用户。
+model User {
+  id              String         @id @default(cuid())
+  email           String         @unique
+  name            String?
+  /// scrypt:<saltHex>:<hashHex>；NULL 表示该用户尚未设置密码（未来邮箱验证码登录）
+  passwordHash    String?
+  /// user | admin
+  role            String         @default("user")
+  /// active | disabled
+  status          String         @default("active")
+  emailVerifiedAt DateTime?
+  lastLoginAt     DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  sessions        AdminSession[]
+
+  @@index([role])
+  @@index([status])
+  @@index([createdAt])
+}
+
 model AdminSession {
   id        String    @id @default(cuid())
   tokenHash String    @unique
   ip        String?
   userAgent String?
+  userId    String?
+  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
   expiresAt DateTime
   revokedAt DateTime?
   createdAt DateTime  @default(now())
 
+  @@index([userId])
   @@index([expiresAt])
 }
 

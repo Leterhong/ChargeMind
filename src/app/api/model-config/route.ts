@@ -5,7 +5,7 @@ import { encryptSecret, keyHint } from "@/lib/crypto";
 import { requireAdmin, audit, clientMeta, actorOf } from "@/lib/auth";
 import { assertSafeUrl } from "@/lib/ssrf-guard";
 import type { ModelConfigDto } from "@/types";
-import { visitorIdFromRequest } from "@/lib/visitor";
+import { requireOwnerKey } from "@/lib/access-control";
 
 export const dynamic = "force-dynamic";
 
@@ -59,7 +59,7 @@ function toDto(c: {
 export async function GET(req: Request) {
   try {
     const session = await requireAdmin(req);
-    const visitorId = await visitorIdFromRequest(req);
+    const visitorId = await requireOwnerKey(req);
     if (!visitorId) return ok([]);
     const configs = await prisma.modelConfig.findMany({ where: { visitorId, scope: "visitor" }, orderBy: { createdAt: "asc" } });
     return ok(configs.map(toDto));
@@ -72,7 +72,7 @@ export async function POST(req: Request) {
   const meta = clientMeta(req);
   try {
     const session = await requireAdmin(req);
-    const visitorId = await visitorIdFromRequest(req);
+    const visitorId = await requireOwnerKey(req);
     if (!visitorId) throw Errors.invalid("访问者标识缺失，请刷新页面后重试");
     const body = createSchema.parse(await req.json());
     // 保存前即拦截内网/保留地址（DNS 层校验在每次实际调用时执行）
@@ -126,7 +126,7 @@ export async function PATCH(req: Request) {
   const meta = clientMeta(req);
   try {
     const session = await requireAdmin(req);
-    const visitorId = await visitorIdFromRequest(req);
+    const visitorId = await requireOwnerKey(req);
     const body = patchSchema.parse(await req.json());
     const existing = await prisma.modelConfig.findUnique({ where: { id: body.id } });
     if (!existing) throw Errors.notFound("模型配置");
@@ -163,7 +163,7 @@ export async function DELETE(req: Request) {
   const meta = clientMeta(req);
   try {
     const session = await requireAdmin(req);
-    const visitorId = await visitorIdFromRequest(req);
+    const visitorId = await requireOwnerKey(req);
     const id = new URL(req.url).searchParams.get("id");
     if (!id) throw Errors.invalid("缺少 id");
     const existing = await prisma.modelConfig.findUnique({ where: { id } });

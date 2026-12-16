@@ -5,7 +5,7 @@ import { resolveCity } from "@/lib/city";
 import { getAmapJsapiSetting } from "@/services/app-settings";
 import { listInvestigations } from "@/services/investigation";
 import { InvestmentWorkbench } from "@/features/ai-agent/investment-workbench";
-import { currentVisitorId } from "@/lib/visitor";
+import { currentOwnerKey } from "@/lib/visitor";
 import { isAdminSession, ownerScope } from "@/lib/access-control";
 
 export const dynamic = "force-dynamic";
@@ -18,14 +18,14 @@ export default async function AiAgentPage({ searchParams }: { searchParams?: Pro
   // 行政区划未初始化（例如首次启动未配置 AMAP_WEBSERVICE_KEY）时不能让整页 500：
   // 回退为展示城市码，数据区域由空态/提示承担。
   const city = (await resolveCity(cityKey)) ?? { adcode: cityKey, name: cityKey };
-  const visitorId = await currentVisitorId();
+  const ownerKey = await currentOwnerKey();
   const initialTaskId = requestedTaskId
-    ? (await prisma.agentTask.findFirst({ where: { id: requestedTaskId, cityAdcode: cityKey, ...ownerScope(session, visitorId) }, select: { id: true } }))?.id ?? null
+    ? (await prisma.agentTask.findFirst({ where: { id: requestedTaskId, cityAdcode: cityKey, ...ownerScope(session, ownerKey) }, select: { id: true } }))?.id ?? null
     : null;
   const [investigations, legacyTasks, unlinkedReports, models, amap] = await Promise.all([
-    listInvestigations(cityKey, 10, 0, visitorId, isAdminSession(session)),
+    listInvestigations(cityKey, 10, 0, ownerKey, isAdminSession(session)),
     prisma.agentTask.findMany({
-      where: { cityAdcode: cityKey, investigationId: null, ...ownerScope(session, visitorId) },
+      where: { cityAdcode: cityKey, investigationId: null, ...ownerScope(session, ownerKey) },
       orderBy: { createdAt: "desc" },
       take: 20,
       select: {
@@ -40,13 +40,13 @@ export default async function AiAgentPage({ searchParams }: { searchParams?: Pro
       },
     }),
     prisma.report.findMany({
-      where: { cityKey, taskId: null, ...ownerScope(session, visitorId) },
+      where: { cityKey, taskId: null, ...ownerScope(session, ownerKey) },
       orderBy: { createdAt: "desc" },
       take: 20,
       select: { id: true, title: true, version: true, createdAt: true },
     }),
     prisma.modelConfig.findMany({
-      where: { enabled: true, visitorId: visitorId ?? "__none__", scope: "visitor" },
+      where: { enabled: true, visitorId: ownerKey ?? "__none__", scope: "visitor" },
       orderBy: { createdAt: "asc" },
       select: { id: true, displayName: true, modelName: true, enabled: true, toolCallingSupported: true, capabilities: true, lastProbeAt: true },
     }),

@@ -61,21 +61,39 @@ export function hashToken(token: string): string {
  * 原因：会话撤销依赖 AdminSession 记录，若记录缺失则令牌无法被撤销，
  * 等于发放了一个永久有效的凭证（V2.2 S1 修复）。
  */
-export async function issueSession(meta: { ip?: string; userAgent?: string }, role: "admin" | "visitor" = "admin"): Promise<{ token: string; expiresAt: Date }> {
+export async function issueSession(
+  meta: { ip?: string; userAgent?: string },
+  role: "admin" | "visitor" = "admin",
+  opts: { userId?: string } = {},
+): Promise<{ token: string; expiresAt: Date }> {
   const iat = Math.floor(Date.now() / 1000);
   const exp = iat + SESSION_TTL_S;
+  const userId = opts.userId;
+  const sub = userId ?? (role === "admin" ? "admin" : "visitor");
   // jti 保证同秒并发登录不会生成完全相同的令牌（否则 AdminSession.tokenHash 唯一约束冲突 → 503）
-  const token = await signSession({ sub: role === "admin" ? "admin" : "visitor", role, iat, exp, jti: randomUUID() });
+  const token = await signSession({ sub, role, iat, exp, jti: randomUUID(), ...(userId ? { userId } : {}) });
   const expiresAt = new Date(exp * 1000);
   try {
     await prisma.adminSession.create({
-      data: { tokenHash: hashToken(token), ip: meta.ip ?? null, userAgent: meta.userAgent ?? null, expiresAt },
+      data: { tokenHash: hashToken(token), ip: meta.ip ?? null, userAgent: meta.userAgent ?? null, userId: userId ?? null, expiresAt },
     });
   } catch (e) {
     logger.error("admin_session_persist_failed", { err: e });
     throw new AppError("AUTH_UNAVAILABLE", "会话签发失败（会话存储不可用），请稍后重试", 503);
   }
   return { token, expiresAt };
+}
+
+export function sessionRoleForUser(user: { role: string }): "admin" | "visitor" {
+  return user.role === "admin" ? "admin" : "visitor";
+}
+
+/** 邮箱账号签发会话；未来邮箱验证码登录也复用此入口。 */
+export async function issueUserSession(
+  meta: { ip?: string; userAgent?: string },
+  user: { id: string; role: string },
+): Promise<{ token: string; expiresAt: Date }> {
+  return issueSession(meta, sessionRoleForUser(user), { userId: user.id });
 }
 
 export function readCookie(req: Request, name: string): string | null {
@@ -101,11 +119,16 @@ export async function validateSessionToken(token: string): Promise<SessionPayloa
   const payload = await verifySession(token);
   if (!payload) throw Errors.unauthorized("登录已过期，请重新登录");
 
-  let rec: { revokedAt: Date | null; expiresAt: Date } | null;
+  let rec: {
+    revokedAt: Date | null;
+    expiresAt: Date;
+    userId: string | null;
+    user: { status: string; role: string } | null;
+  } | null;
   try {
     rec = await prisma.adminSession.findUnique({
       where: { tokenHash: hashToken(token) },
-      select: { revokedAt: true, expiresAt: true },
+      select: { revokedAt: true, expiresAt: true, userId: true, user: { select: { status: true, role: true } } },
     });
   } catch (e) {
     logger.error("admin_session_check_failed", { err: e });
@@ -115,13 +138,19 @@ export async function validateSessionToken(token: string): Promise<SessionPayloa
   if (!rec) throw Errors.unauthorized("会话不存在或已被清理，请重新登录");
   if (rec.revokedAt) throw Errors.unauthorized("会话已退出，请重新登录");
   if (rec.expiresAt.getTime() <= Date.now()) throw Errors.unauthorized("会话已过期，请重新登录");
+  if (payload.userId) {
+    if (rec.userId !== payload.userId || !rec.user) throw Errors.unauthorized("会话账号不存在，请重新登录");
+    if (rec.user.status !== "active") throw Errors.forbidden("账号已停用，请联系管理员");
+    return { ...payload, role: sessionRoleForUser(rec.user) };
+  }
+  if (rec.userId) throw Errors.unauthorized("会话无效，请重新登录");
   return payload;
 }
 
 /** 校验当前请求的管理员身份；失败抛 401/503（失败关闭）。 */
 export async function requireAdmin(req: Request): Promise<SessionPayload> {
   const token = readCookie(req, SESSION_COOKIE);
-  if (!token) throw Errors.unauthorized("请先登录管理员账户");
+  if (!token) throw Errors.unauthorized("请先登录");
   return validateSessionToken(token);
 }
 
@@ -225,8 +254,9 @@ export async function audit(
 }
 
 /** 审计主体：管理员 → admin，访客 → visitor（不再把所有操作记为 admin）。 */
-export function actorOf(session: Pick<SessionPayload, "role">): string {
-  return (session.role ?? "admin") === "admin" ? "admin" : "visitor";
+export function actorOf(session: Pick<SessionPayload, "role" | "userId">): string {
+  if ((session.role ?? "admin") === "admin") return "admin";
+  return session.userId ? "user" : "visitor";
 }
 
 export { SESSION_COOKIE, SESSION_TTL_S };

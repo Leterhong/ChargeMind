@@ -14,9 +14,19 @@ import { rateLimit } from "@/lib/rate-limit";
  * 反向代理头只在 TRUST_PROXY=true 时信任；重定向目标使用服务端配置的 APP_BASE_URL，
  * 绝不使用客户端可控的 X-Forwarded-Host。
  */
-const PUBLIC_EXACT = new Set(["/login", "/admin/login", "/api/auth/login", "/api/auth/visitor", "/api/auth/me", "/api/health"]);
+const PUBLIC_EXACT = new Set([
+  "/login",
+  "/admin/login",
+  "/api/auth/login",
+  "/api/auth/register",
+  "/api/auth/email/login",
+  "/api/auth/visitor",
+  "/api/auth/me",
+  "/api/health",
+]);
 /** 无需登录的公开静态资源（页面中直接引用的图片等） */
 const PUBLIC_ASSETS = new Set(["/mascot.svg", "/icon.svg"]);
+const OWNER_HEADER = "x-cm-owner";
 
 const MAX_JSON_BODY_BYTES = 256 * 1024;
 
@@ -79,6 +89,8 @@ export async function middleware(req: NextRequest) {
   const visitorIsNew = !verifiedVisitor;
   const requestHeaders = new Headers(req.headers);
   requestHeaders.set("x-cm-visitor", visitorId);
+  // 默认归属键为旧访客 UUID；邮箱账号会话验证后会覆盖为账号 userId。
+  requestHeaders.set(OWNER_HEADER, visitorId);
   const nextWithVisitor = () => NextResponse.next({ request: { headers: requestHeaders } });
   const finish = (res: NextResponse) => {
     if (visitorIsNew) {
@@ -107,8 +119,6 @@ export async function middleware(req: NextRequest) {
     }
   }
 
-  if (isPublic(pathname)) return finish(nextWithVisitor());
-
   // 写接口只接受 JSON 请求体，并限制体积；防止超大请求/表单类型绕过简单校验。
   if (pathname.startsWith("/api/") && ["POST", "PUT", "PATCH"].includes(req.method)) {
     const length = Number(req.headers.get("content-length") ?? "0");
@@ -133,9 +143,13 @@ export async function middleware(req: NextRequest) {
     }
   }
 
+  if (isPublic(pathname)) return finish(nextWithVisitor());
+
   const token = req.cookies.get(SESSION_COOKIE)?.value;
   const session = token ? await verifySession(token) : null;
   if (session) {
+    // 邮箱账号的数据归属是 userId（跨设备一致）；旧管理员/旧邀请码访客仍使用浏览器 visitorId。
+    requestHeaders.set(OWNER_HEADER, session.userId ?? visitorId);
     // 跨站请求的明确拒绝（SameSite=Lax 之外的纵深防御）；保留对无该头客户端的兼容。
     const site = req.headers.get("sec-fetch-site");
     if (site === "cross-site" && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
@@ -160,6 +174,7 @@ export async function middleware(req: NextRequest) {
       "/api/spatial/tasks",
       "/api/decision/score",
       "/api/decision/scenario",
+      "/api/investment/analyze",
     ].some((p) => pathname === p || pathname.startsWith(`${p}/`));
     if (heavy && req.method !== "GET") {
       const bucket = rateLimit(`heavy:${token ? token.slice(-16) : visitorId}`, 20, 60 * 1000);
@@ -189,7 +204,7 @@ export async function middleware(req: NextRequest) {
   if (pathname.startsWith("/api/")) {
     return finish(
       NextResponse.json(
-        { ok: false, error: { code: "UNAUTHORIZED", message: "未授权访问，请先登录管理员账户" } },
+        { ok: false, error: { code: "UNAUTHORIZED", message: "未授权访问，请先登录" } },
         { status: 401, headers: { "Cache-Control": "no-store" } },
       ),
     );

@@ -10,6 +10,7 @@
 | `NEXT_PUBLIC_AMAP_JSAPI_KEY` | ⭕ | 前端公开 | 高德「Web端 JS API」类型 Key。地图页面渲染。未配置时地图区显示配置指引 |
 | `NEXT_PUBLIC_AMAP_SECURITY_CODE` | ⭕ | 前端公开 | JSAPI 配套安全密钥（2021-12 后申请的 Key 必须配套）。前端可见属官方开发模式设计，生产建议代理转发 |
 | `ADMIN_PASSWORD` | ⭕ | 服务端 | 管理员登录口令（≥8 位）。**无默认值**；未配置时登录接口返回 409 `NOT_CONFIGURED`。生产用 `openssl rand -hex 16` 生成 |
+| `VISITOR_ACCESS_CODE` | ⭕ | 服务端 | 旧版访客邀请码兼容入口。普通用户已改为邮箱注册/登录；配置后登录页保留折叠的旧邀请码入口，未配置时只显示邮箱入口 |
 | `ADMIN_PASSWORD_HASH` | ⭕ | 服务端 | 可选，预置 scrypt 哈希 `scrypt:<saltHex>:<hashHex>`；设置后优先于 `ADMIN_PASSWORD` |
 | `SESSION_SECRET` | ⭕ | 服务端 | 可选，会话 HMAC 密钥（hex ≥32 字节）。缺省由 `CONFIG_ENCRYPTION_KEY` 派生 |
 | `COOKIE_SECURE` | ⭕ | 服务端 | `true/false`，默认 `false`。**纯 HTTP 部署必须 false**，否则浏览器不发送会话 Cookie；前置 TLS 后必须改 `true` |

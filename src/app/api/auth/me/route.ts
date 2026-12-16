@@ -1,6 +1,7 @@
 import { ok, handleApiError, AppError } from "@/lib/errors";
 import { readCookie, validateSessionToken } from "@/lib/auth";
 import { SESSION_COOKIE, type SessionPayload } from "@/lib/auth-token";
+import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
@@ -18,9 +19,18 @@ export async function GET(req: Request) {
         session = null;
       }
     }
+    const user = session?.userId
+      ? await prisma.user.findUnique({
+          where: { id: session.userId },
+          select: { id: true, email: true, name: true },
+        })
+      : null;
     return ok({
       authenticated: Boolean(session),
       role: session ? (session.role ?? "admin") : null,
+      userId: session?.userId ?? null,
+      email: user?.email ?? null,
+      name: user?.name ?? null,
       expiresAt: session ? new Date(session.exp * 1000).toISOString() : null,
       passwordConfigured: Boolean(process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSWORD_HASH),
     });

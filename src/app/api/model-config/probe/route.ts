@@ -3,7 +3,7 @@ import { ok, handleApiError } from "@/lib/errors";
 import { requireAdmin, audit, clientMeta, actorOf } from "@/lib/auth";
 import { probeModelCapabilities } from "@/lib/ai-agent/capabilities";
 import { prisma } from "@/lib/prisma";
-import { visitorIdFromRequest } from "@/lib/visitor";
+import { requireOwnerKey } from "@/lib/access-control";
 import { Errors } from "@/lib/errors";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export async function POST(req: Request) {
   try {
     const session = await requireAdmin(req);
     const body = schema.parse(await req.json());
-    const visitorId = await visitorIdFromRequest(req);
+    const visitorId = await requireOwnerKey(req);
     const owned = await prisma.modelConfig.findUnique({ where: { id: body.id } });
     if (!owned || !visitorId || owned.visitorId !== visitorId || owned.scope !== "visitor") {
       throw Errors.forbidden("只能探测当前浏览器自己的模型配置");

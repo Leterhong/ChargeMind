@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/prisma";
+import { createHash } from "node:crypto";
+import { computeInvestmentModel, DEFAULT_INVESTMENT_ASSUMPTIONS } from "@/services/investment-model";
 
 /** 种子数据：全部来自阶段0真实调用结果（2026-12-10，深圳·南山科技园片区）。
  *  竞品样本仅5站（用于演示评分链路），非1km围栏全量竞品；全量口径见 SupplySnapshot。
@@ -79,6 +81,69 @@ async function main() {
         },
         total: s.total,
         createdAt: new Date("2026-12-10T00:00:00+08:00"),
+      },
+    });
+  }
+
+  // V2.12：半真实示范投资案例。
+  // 空间候选与评分来自阶段0深圳真实样本；利用率是按竞争/评分方向做的显式假设，不是实测订单数据。
+  const pilotCases = [
+    {
+      id: "pilot-shenzhen-c1",
+      candidateId: "stage0-c1",
+      title: "示范案例（投前假设）· 高新园地铁站片区",
+      dcUtilizationPct: 9,
+      acUtilizationPct: 4,
+    },
+    {
+      id: "pilot-shenzhen-c2",
+      candidateId: "stage0-c2",
+      title: "示范案例（投前假设）· 深圳湾科技生态园片区",
+      dcUtilizationPct: 13,
+      acUtilizationPct: 6,
+    },
+  ] as const;
+
+  for (const pilot of pilotCases) {
+    const candidate = candidates.find((c) => c.id === pilot.candidateId);
+    if (!candidate) continue;
+    const assumptions = {
+      ...DEFAULT_INVESTMENT_ASSUMPTIONS,
+      dcUtilizationPct: pilot.dcUtilizationPct,
+      acUtilizationPct: pilot.acUtilizationPct,
+    };
+    const result = computeInvestmentModel({
+      candidateId: candidate.id,
+      candidateName: candidate.name,
+      cityKey: CITY_ADCODE,
+      assumptions,
+      feasibility: null,
+      dataCompleteness: null,
+    });
+    const assumptionsHash = createHash("sha256")
+      .update(JSON.stringify({ modelVersion: result.modelVersion, assumptions: result.assumptions }))
+      .digest("hex");
+    await prisma.investmentCase.upsert({
+      where: { id: pilot.id },
+      update: {
+        candidateId: candidate.id,
+        cityKey: CITY_ADCODE,
+        title: pilot.title,
+        modelVersion: result.modelVersion,
+        assumptions: result.assumptions as unknown as object,
+        result: result as unknown as object,
+        assumptionsHash,
+      },
+      create: {
+        id: pilot.id,
+        candidateId: candidate.id,
+        cityKey: CITY_ADCODE,
+        ownerKey: null,
+        title: pilot.title,
+        modelVersion: result.modelVersion,
+        assumptions: result.assumptions as unknown as object,
+        result: result as unknown as object,
+        assumptionsHash,
       },
     });
   }

@@ -3,6 +3,14 @@ import { VISITOR_COOKIE, isVisitorUuid, verifyVisitorToken } from "@/lib/visitor
 
 export { VISITOR_COOKIE };
 
+/** middleware 注入的资源归属键：邮箱账号为 userId，旧邀请码访客为 cm_visitor UUID */
+export const OWNER_HEADER = "x-cm-owner";
+const OWNER_KEY_RE = /^[A-Za-z0-9_-]{8,80}$/;
+
+function isValidOwnerKey(value: string | null | undefined): value is string {
+  return typeof value === "string" && OWNER_KEY_RE.test(value);
+}
+
 function readFromCookieHeader(header: string | null): string | null {
   if (!header) return null;
   for (const part of header.split(";")) {
@@ -22,6 +30,13 @@ export async function visitorIdFromRequest(req: Request): Promise<string | null>
   return verifyVisitorToken(raw);
 }
 
+/** 业务资源归属键：优先使用 middleware 注入的账号/访客归属键。 */
+export async function ownerKeyFromRequest(req: Request): Promise<string | null> {
+  const fromHeader = req.headers.get(OWNER_HEADER)?.trim();
+  if (isValidOwnerKey(fromHeader)) return fromHeader;
+  return visitorIdFromRequest(req);
+}
+
 /** Server Component 使用：同一浏览器会话的访问者 ID。 */
 export async function currentVisitorId(): Promise<string | null> {
   const h = await headers();
@@ -29,4 +44,12 @@ export async function currentVisitorId(): Promise<string | null> {
   if (isVisitorUuid(fromHeader)) return fromHeader;
   const store = await cookies();
   return verifyVisitorToken(store.get(VISITOR_COOKIE)?.value ?? null);
+}
+
+/** Server Component 使用：当前账号/访客的归属键。 */
+export async function currentOwnerKey(): Promise<string | null> {
+  const h = await headers();
+  const fromHeader = h.get(OWNER_HEADER)?.trim();
+  if (isValidOwnerKey(fromHeader)) return fromHeader;
+  return currentVisitorId();
 }

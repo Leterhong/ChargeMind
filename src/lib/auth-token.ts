@@ -11,6 +11,8 @@ export const SESSION_TTL_S = 60 * 60 * 8; // 8 小时
 export interface SessionPayload {
   sub: string;
   role?: "admin" | "visitor";
+  /** 邮箱用户账号 ID；旧管理员/旧邀请码访客会话没有该字段 */
+  userId?: string;
   iat: number;
   exp: number;
   /** 随机令牌标识：避免同一秒为同一角色签发的令牌完全相同 */
@@ -89,7 +91,14 @@ export async function verifySession(token: string): Promise<SessionPayload | nul
     if (!valid) return null;
     const payload = JSON.parse(new TextDecoder().decode(fromB64Url(body))) as SessionPayload;
     if (typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now()) return null;
-    if (payload.sub !== "admin" && !payload.sub.startsWith("visitor")) return null;
+    const legacySubject = payload.sub === "admin" || payload.sub.startsWith("visitor");
+    const userSubject =
+      typeof payload.userId === "string" &&
+      payload.userId.length > 0 &&
+      payload.userId.length <= 80 &&
+      payload.sub === payload.userId;
+    if (!legacySubject && !userSubject) return null;
+    if (payload.userId !== undefined && !userSubject) return null;
     const role = payload.role ?? (payload.sub === "admin" ? "admin" : "visitor");
     if (role !== "admin" && role !== "visitor") return null;
     return { ...payload, role };

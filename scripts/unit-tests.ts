@@ -29,6 +29,12 @@ import { coverageBlindspots } from "../src/services/spatial-analysis";
 import { evaluateCandidate, participatesInRanking, computeDataCompleteness } from "../src/services/decision-engine";
 import { dimensionLegend } from "../src/services/evidence";
 import { prisma } from "../src/lib/prisma";
+import {
+  computeInvestmentModel,
+  DEFAULT_INVESTMENT_ASSUMPTIONS,
+  INVESTMENT_MODEL_VERSION,
+} from "../src/services/investment-model";
+import { hashUserPassword, verifyUserPassword } from "../src/lib/user-password";
 
 /** 单测专用城市键：与业务城市隔离，用例自建自清 */
 const TEST_CITY = "unit_test_city";
@@ -432,6 +438,82 @@ async function main(): Promise<void> {
     assert(c.required.length === 7, `应有项应为 7，实际 ${c.required.length}`);
     assert(c.collected.length === 2, `已采集应为 2，实际 ${c.collected.length}`);
     assert(Math.abs(c.ratio - 2 / 7) < 0.001, `完整度应为 2/7≈0.286，实际 ${c.ratio}`);
+  });
+
+  // ---------- 9. 投资测算模型 ----------
+  console.log("[9] 投资测算模型（投资金额 / 现金流 / 敏感性）");
+  await check("默认假设可产生完整且可复算的投资结果", () => {
+    const r = computeInvestmentModel({});
+    assert(r.modelVersion === INVESTMENT_MODEL_VERSION, "模型版本不一致");
+    assert(r.capex.totalWan > 0, "总投资应大于 0");
+    assert(r.energy.totalKwh > 0, "年吞吐电量应大于 0");
+    assert(r.scenarios.length === 3, "应包含保守/基准/乐观三个情景");
+    assert(r.sensitivity.length === 6, "应包含六个单因素敏感性方向");
+    assert(r.warnings.some((w) => w.code === "ASSUMPTIONS_NOT_OBSERVED"), "应显式提示假设不是经营观测数据");
+    const again = computeInvestmentModel({});
+    assert(again.capex.totalWan === r.capex.totalWan, "投资额应可复算");
+    assert(again.returns.npvWan === r.returns.npvWan, "NPV 应可复算");
+    assert(again.returns.paybackYears === r.returns.paybackYears, "回收期应可复算");
+  });
+
+  await check("利用率升高 → 电量、毛利、NPV 上升且回收期缩短", () => {
+    const base = computeInvestmentModel({});
+    const higher = computeInvestmentModel({
+      assumptions: {
+        ...DEFAULT_INVESTMENT_ASSUMPTIONS,
+        dcUtilizationPct: DEFAULT_INVESTMENT_ASSUMPTIONS.dcUtilizationPct * 1.5,
+        acUtilizationPct: DEFAULT_INVESTMENT_ASSUMPTIONS.acUtilizationPct * 1.5,
+      },
+    });
+    assert(higher.energy.totalKwh > base.energy.totalKwh, "利用率提高应增加年电量");
+    assert(higher.revenue.serviceGrossProfitWan > base.revenue.serviceGrossProfitWan, "利用率提高应增加服务费毛利");
+    assert(higher.returns.npvWan > base.returns.npvWan, "利用率提高应提升 NPV");
+    assert(
+      higher.returns.paybackYears != null &&
+        base.returns.paybackYears != null &&
+        higher.returns.paybackYears < base.returns.paybackYears,
+      "利用率提高应缩短回收期",
+    );
+  });
+
+  await check("保守 < 基准 < 乐观（情景 NPV 单调）", () => {
+    const r = computeInvestmentModel({});
+    const low = r.scenarios[0]!;
+    const base = r.scenarios[1]!;
+    const high = r.scenarios[2]!;
+    assert(low.npvWan < base.npvWan && base.npvWan < high.npvWan, "利用率情景 NPV 应随利用率单调上升");
+  });
+
+  await check("可行性台账可触发一票否决与租期风险提示", () => {
+    const r = computeInvestmentModel({
+      feasibility: { powerCapacityOk: false, landLeaseYears: 3, fireCompliant: false },
+      dataCompleteness: 0.4,
+    });
+    const codes = new Set(r.warnings.map((w) => w.code));
+    assert(codes.has("POWER_CAPACITY"), "电力不可行应产生高危提示");
+    assert(codes.has("FIRE_COMPLIANCE"), "消防不合规应产生高危提示");
+    assert(codes.has("LEASE_SHORTER_THAN_PROJECT"), "租期短于测算期应产生提示");
+    assert(codes.has("LOW_DATA_COMPLETENESS"), "低数据完整度应产生提示");
+  });
+
+  await check("零服务费/全零利用率下不伪造正收益", () => {
+    const r = computeInvestmentModel({
+      assumptions: { ...DEFAULT_INVESTMENT_ASSUMPTIONS, dcUtilizationPct: 0, acUtilizationPct: 0, otherRevenueWanPerYear: 0 },
+    });
+    assert(r.energy.totalKwh === 0, "零利用率应产生零电量");
+    assert(r.returns.npvWan < 0, "零收入时 NPV 应为负");
+    assert(r.returns.irr == null, "零收入时不应伪造 IRR");
+  });
+
+  // ---------- 10. 邮箱用户密码 ----------
+  console.log("[10] 邮箱用户密码哈希");
+  await check("用户密码哈希不落明文且可校验", async () => {
+    const hash = await hashUserPassword("correct-horse-battery-staple");
+    assert(hash.startsWith("scrypt:"), "应使用 scrypt 格式");
+    assert(!hash.includes("correct-horse-battery-staple"), "哈希中不应出现明文");
+    assert((await verifyUserPassword("correct-horse-battery-staple", hash)) === true, "正确密码应通过");
+    assert((await verifyUserPassword("wrong-password", hash)) === false, "错误密码应拒绝");
+    assert((await verifyUserPassword("correct-horse-battery-staple", "bad-hash")) === false, "非法哈希应拒绝");
   });
 
   console.log(`\n== 结果：通过 ${passed}，失败 ${failed} ==`);

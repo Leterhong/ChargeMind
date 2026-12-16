@@ -12,7 +12,7 @@ import { SupplyChart } from "@/features/dashboard/supply-chart";
 import { getDataset } from "@/services/city-dataset";
 import { assessDataQuality } from "@/services/data-quality";
 import { listInvestigations } from "@/services/investigation";
-import { currentVisitorId } from "@/lib/visitor";
+import { currentOwnerKey } from "@/lib/visitor";
 import { isAdminSession, ownerScope } from "@/lib/access-control";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +21,7 @@ export default async function DashboardPage() {
   // 禁止未登录/已撤销会话渲染业务页面（与 API 共用同一校验）
   const session = await requireAdminPage();
   const cityKey = await getCurrentCityKey();
-  const visitorId = await currentVisitorId();
+  const ownerKey = await currentOwnerKey();
   const cityStatus = await getCityStatus(cityKey);
   const env = getServerEnv();
   const jsapi = await getAmapJsapiSetting();
@@ -35,11 +35,11 @@ export default async function DashboardPage() {
       .findMany({ where: { candidate: { cityKey } }, select: { candidateId: true }, distinct: ["candidateId"] })
       .then((r) => r.length),
     prisma.supplySnapshot.findFirst({ where: { cityKey }, orderBy: { collectedAt: "desc" } }),
-    prisma.modelConfig.count({ where: { enabled: true, visitorId: visitorId ?? "__none__", scope: "visitor" } }),
+    prisma.modelConfig.count({ where: { enabled: true, visitorId: ownerKey ?? "__none__", scope: "visitor" } }),
     getDataset(cityKey),
     assessDataQuality(cityKey),
-    listInvestigations(cityKey, 3, 0, visitorId, isAdminSession(session)),
-    prisma.report.findMany({ where: { cityKey, taskId: { not: null }, ...ownerScope(session, visitorId) }, orderBy: { createdAt: "desc" }, take: 3, select: { id: true, title: true, createdAt: true } }),
+    listInvestigations(cityKey, 3, 0, ownerKey, isAdminSession(session)),
+    prisma.report.findMany({ where: { cityKey, taskId: { not: null }, ...ownerScope(session, ownerKey) }, orderBy: { createdAt: "desc" }, take: 3, select: { id: true, title: true, createdAt: true } }),
   ]);
 
   const kpis = [

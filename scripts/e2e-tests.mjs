@@ -339,6 +339,28 @@ async function main() {
     });
   }
 
+  console.log("\n[8b] 投资测算（候选 → 投资回报）");
+  await check("投资测算返回 NPV/IRR/情景/敏感性", async () => {
+    const r = await req("/api/investment/analyze", { method: "POST", body: { candidateId: ids[0], save: false } });
+    must(r.status === 200, `status=${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
+    const d = r.json.data.result;
+    must(d && typeof d.capex?.totalWan === "number" && d.capex.totalWan > 0, "缺少正值总投资");
+    must(typeof d.returns?.npvWan === "number", "缺少 NPV");
+    must(d.scenarios?.length === 3, `情景数=${d.scenarios?.length}`);
+    must(d.sensitivity?.length === 6, `敏感性数=${d.sensitivity?.length}`);
+    must(Array.isArray(d.warnings) && d.warnings.length > 0, "缺少风险提示");
+    return `总投资 ${d.capex.totalWan} 万 · NPV ${d.returns.npvWan} 万 · 回收期 ${d.returns.paybackYears ?? "未回收"}`;
+  });
+
+  await check("投资测算页面可渲染", async () => {
+    jar.set("cm_city", "440300");
+    const r = await req("/investment-analysis", { raw: true });
+    must(r.status === 200, `status=${r.status}`);
+    must(r.text.includes("投资测算"), "缺少页面标题");
+    must(!r.text.includes("Application error"), "页面出现服务端异常");
+    return "页面 200";
+  });
+
   console.log("\n[9] V2.3 页面与城市上下文（SSR 真实渲染）");
   const PAGES = ["/dashboard", "/site-selection", "/business-analysis", "/competitor-analysis", "/scenario-simulation", "/ai-agent", "/decision-reports", "/cities"];
   await check("8 个业务页面 + 全国城市数据中心均 200（当前深圳）", async () => {
@@ -435,6 +457,48 @@ async function main() {
     }
     must(last === 429, `8 次仍未限流（status=${last}），限流可能可被绕过`);
     return "第 8 次被限流";
+  });
+
+  console.log("\n[12] 邮箱注册与登录（独立会话）");
+  const emailJar = new Map();
+  async function emailReq(path, { method = "GET", body } = {}) {
+    const headers = {};
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const cookie = [...emailJar.entries()].map(([k, v]) => `${k}=${v}`).join("; ");
+    if (cookie) headers.Cookie = cookie;
+    const res = await fetch(`${BASE}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: "manual" });
+    for (const sc of typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : [res.headers.get("set-cookie") || ""]) {
+      const m = /^\s*([^=;]+)=([^;]*)/.exec(sc || "");
+      if (m) emailJar.set(m[1], m[2]);
+    }
+    let json = null;
+    try { json = await res.json(); } catch { json = null; }
+    return { status: res.status, json };
+  }
+
+  const e2eEmail = `e2e-${Date.now()}@example.com`;
+  const e2ePassword = "E2ePassword123!";
+  await check("邮箱注册成功并建立账号会话", async () => {
+    const r = await emailReq("/api/auth/register", { method: "POST", body: { email: e2eEmail, password: e2ePassword, name: "E2E 用户" } });
+    must(r.status === 200, `status=${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
+    must(r.json?.data?.user?.email === e2eEmail, "返回邮箱不一致");
+    const me = await emailReq("/api/auth/me");
+    must(me.json?.data?.authenticated === true && me.json?.data?.email === e2eEmail, "注册后 /api/auth/me 未识别账号");
+    return e2eEmail;
+  });
+
+  await check("重复邮箱注册被 409 拒绝", async () => {
+    const r = await emailReq("/api/auth/register", { method: "POST", body: { email: e2eEmail.toUpperCase(), password: e2ePassword } });
+    must(r.status === 409 && r.json?.error?.code === "EMAIL_TAKEN", `status=${r.status} code=${r.json?.error?.code}`);
+    return "EMAIL_TAKEN";
+  });
+
+  await check("邮箱密码登录：错误密码 401，正确密码 200", async () => {
+    const bad = await emailReq("/api/auth/email/login", { method: "POST", body: { email: e2eEmail, password: "wrong-password" } });
+    must(bad.status === 401, `wrong status=${bad.status}`);
+    const ok = await emailReq("/api/auth/email/login", { method: "POST", body: { email: e2eEmail.toUpperCase(), password: e2ePassword } });
+    must(ok.status === 200 && ok.json?.data?.user?.email === e2eEmail, `ok status=${ok.status}`);
+    return "case-insensitive login";
   });
 
   console.log(`\n== 结果：通过 ${passed}，失败 ${failed} ==`);

@@ -167,6 +167,35 @@
 
 ---
 
+## 创新七：从“空间评分”到“可复算的投资测算”
+
+**普通 BI / 地图工具**：给出候选点或评分，但不回答“投下去划不划算”；普通 AI 可能直接生成一段 IRR 故事，无法复算。
+
+**ChargeMind**：在同一个候选、同一座城市上，把空间证据接到 CAPEX、OPEX、服务费收入、利用率、NPV、IRR、回收期、保本利用率与单因素敏感性。结果保存为 `InvestmentCase` 时，同时保留输入假设与结果快照，可回溯、可重算。
+
+**代码落点**
+
+- 模型：`src/services/investment-model.ts`（纯确定性函数，`investment_v1`）
+- API：`src/app/api/investment/analyze/route.ts`、`src/app/api/investment/cases/route.ts`
+- 页面：`src/app/investment-analysis/page.tsx`、`src/features/investment/investment-workbench.tsx`
+- 持久化：Prisma `InvestmentCase` + migration `20261216163000_v212_investment_case`
+- 演示数据：`prisma/seed.ts` 写入 `pilot-shenzhen-c1` / `pilot-shenzhen-c2`
+
+**证据**
+
+- 默认假设下：总投资 82.6 万元、NPV 40.46 万元、IRR 17.77%、回收期 4.58 年、保本利用率 9.67%/4.03%。
+- 深圳半真实示范：C2（利用率假设 13%/6%）NPV 58.23 万元、IRR 21.7%、回收期 3.99 年；C1（9%/4%）NPV -11.54 万元、IRR 4.9%、回收期 8.02 年。
+- 单元测试新增投资测算 5 项：可复算、利用率单调性、情景单调性、可行性一票否决、零收入不伪造 IRR。
+- 真实浏览器验收：页面可运行测算、渲染 ECharts 现金流图、保存案例并在列表中回载。
+
+**边界**
+
+- 投资测算的规模、服务费、成本与利用率是**假设输入**，不是真实经营数据；`pilot-case.md` 明确标注为半真实示范。
+- 可行性台账未核实时只会提示，不会自动当作通过；保本利用率和敏感性用于揭示假设脆弱点，不是收益承诺。
+- 真实客户试点尚未发生；需要真实报价、订单/车流、场地方条款校准后，才能说模型有外部有效性。
+
+---
+
 ## 创新点与参赛方向对应
 
 | 参赛方向关注点 | ChargeMind 的对应能力 | 证据级别 |
@@ -177,6 +206,7 @@
 | 能反思与比较策略 | Reflection v3、Counterfactual v4 | A |
 | 有安全与人工边界 | 审批绑定、hash、只读执行 | A/B/C |
 | 能评估结果 | Outcome、Effectiveness、Learning | A/B |
+| 能落到投资判断 | 投资测算、现金流、NPV/IRR、敏感性、保本利用率 | 假设驱动 / 可复算 |
 | 不夸大 | unknown、candidate、no_measurable_improvement 如实展示 | A |
 
 ## 一句话总结
