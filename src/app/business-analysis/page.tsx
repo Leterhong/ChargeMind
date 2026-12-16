@@ -24,13 +24,13 @@ export default async function BusinessAnalysisPage() {
     <div className="space-y-4 p-5">
       <CityDataNotice cityKey={cityKey} />
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
+        <Card className="flex flex-col">
           <CardHeader>
             <CardTitle>库内需求锚点结构</CardTitle>
             <CardDescription>阶段0真实样本（深圳·科技园片区），按业务类别聚合</CardDescription>
           </CardHeader>
-          <CardContent>
-            <PoiCategoryChart counts={Object.fromEntries(byCategory)} />
+          <CardContent className="flex min-h-0 flex-1 flex-col">
+            <PoiCategoryChart counts={Object.fromEntries(byCategory)} className="min-h-64 w-full flex-1" />
           </CardContent>
         </Card>
         <Card>

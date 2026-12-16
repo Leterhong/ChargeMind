@@ -18,11 +18,11 @@ export const CATEGORY_LABELS: Record<string, string> = {
   sports: "运动场馆",
 };
 
-export function PoiCategoryChart({ counts }: { counts: Record<string, number> }) {
+export function PoiCategoryChart({ counts, className }: { counts: Record<string, number>; className?: string }) {
   const entries = Object.entries(counts);
   return (
     <EChart
-      className="h-64 w-full"
+      className={className ?? "h-64 w-full"}
       option={{
         tooltip: { trigger: "item" },
         legend: { bottom: 0, textStyle: { color: "#6b7686", fontSize: 12 } },
