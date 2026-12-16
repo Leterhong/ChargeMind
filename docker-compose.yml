@@ -31,6 +31,8 @@ services:
       AMAP_WEBSERVICE_KEY: ${AMAP_WEBSERVICE_KEY:-}
       # 管理员密码必须设置，否则无法登录（无默认密码）
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      # 可选：scrypt 哈希（设置后优先于 ADMIN_PASSWORD），用于在不明文落盘/不满足明文长度策略时保留管理员登录
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
       VISITOR_ACCESS_CODE: ${VISITOR_ACCESS_CODE:-}
       SESSION_SECRET: ${SESSION_SECRET:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}

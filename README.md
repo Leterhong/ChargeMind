@@ -17,6 +17,8 @@
 
 **在线演示**：<https://chargemind.lethehong.top>
 
+**演示视频**：[competition/demo-video.mp4](competition/demo-video.mp4)（约 4 分钟，中文旁白：邮箱登录 → 真实深圳调查 → 投资测算 → 审批边界）
+
 <p align="center">
   <img src="docs/assets/v27/map/11-colorful-site.png" width="880" alt="电策工作台" />
 </p>

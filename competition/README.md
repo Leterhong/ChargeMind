@@ -2,7 +2,7 @@
 
 > 项目：ChargeMind —— 首席策略家（Chief Strategist）  
 > 方向：首席AI应用  
-> 版本口径：V2.10 参赛版（Stage 1 / Stage 2 / Stage 3）+ V2.12 投资测算与示范案例<br>
+> 版本口径：V2.10 参赛版（Stage 1 / Stage 2 / Stage 3）+ V2.12 投资测算与示范案例 + 邮箱账号<br>
 > 材料日期：2026-12-16
 
 ## 这套材料回答什么
@@ -12,11 +12,13 @@
 | 文件 | 用途 |
 |---|---|
 | `project-introduction.md` | 项目背景、问题、定位、用户、能力与场景 |
-| `product-highlights.md` | 六项产品创新及对应代码/测试证据 |
+| `product-highlights.md` | 七项产品创新及对应代码/测试证据 |
 | `technical-architecture.md` | 系统架构、Agent 流程、空间流程、审批执行流程、证据关系（Mermaid） |
 | `innovation-analysis.md` | 与普通问答、BI、大屏、单点地图工具的差异与创新边界 |
 | `demo-script.md` | 5–8 分钟现场演示脚本，含点击位置、展示数据、讲解词与边界 |
 | `demo-script-5min.md` | **5 分钟快速演示主线**：真实调查 → 投资测算 → 审批与边界 |
+| `demo-video.mp4` | **已录制演示视频（约 4 分钟）**：邮箱登录 → 真实深圳调查 → 投资测算 → 审批边界；中文旁白，1280×800 |
+| `demo-video-narration.md` | 视频旁白与时间轴，便于剪辑、字幕和现场复述 |
 | `demo-checklist.md` | 演示前、中、后的检查清单与故障回退 |
 | `evidence-register.md` | 能力—页面—API—真实数据—测试—限制的证据清单 |
 | `pilot-case.md` | **半真实示范案例**：深圳两个候选的空间样本 + 投资测算 + 敏感性 + 真实试点数据清单 |
