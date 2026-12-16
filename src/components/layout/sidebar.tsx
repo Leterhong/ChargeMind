@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Zap } from "lucide-react";
 import { NAV_ITEMS } from "@/config/navigation";
 import { useUiStore } from "@/stores/ui-store";
 import { cn } from "@/lib/utils";
@@ -19,12 +18,10 @@ export function Sidebar() {
       )}
     >
       <Link href="/dashboard" className="flex h-14 items-center gap-2 border-b border-surface-border px-4">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-white">
-          <Zap size={17} />
-        </span>
+        <img src="/mascot.svg" alt="电策吉祥物" className="h-8 w-8 shrink-0" />
         {open && (
           <span className="leading-tight">
-            <span className="block text-[15px] font-bold text-primary-deep">ChargeMind</span>
+            <span className="block text-[15px] font-bold text-primary-deep">电策</span>
             <span className="block text-[10.5px] text-ink-muted">城市空间智能与投资决策</span>
           </span>
         )}
@@ -51,7 +48,7 @@ export function Sidebar() {
       </nav>
       {open && (
         <div className="hidden border-t border-surface-border p-3 text-[11px] leading-relaxed text-ink-muted md:block">
-          <div className="mb-1 font-medium text-ink">ChargeMind {APP_VERSION}</div>
+          <div className="mb-1 font-medium text-ink">电策 {APP_VERSION}</div>
           数据来源：高德开放平台
           <br />
           坐标系统一 GCJ02

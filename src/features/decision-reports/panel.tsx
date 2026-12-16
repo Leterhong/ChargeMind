@@ -61,7 +61,7 @@ export function ReportsPanel({
   }
 
   return (
-    <div className="grid gap-4 p-5 lg:grid-cols-[320px_1fr]">
+    <div className="grid min-w-0 gap-4 p-5 lg:grid-cols-[320px_minmax(0,1fr)]">
       <div className="space-y-3">
         <Card>
           <CardHeader>
@@ -121,9 +121,9 @@ export function ReportsPanel({
         </Card>
       </div>
 
-      <Card>
-        <CardHeader>
-          <div className="flex items-start gap-2">
+      <Card className="min-w-0">
+        <CardHeader className="min-w-0">
+          <div className="flex flex-wrap items-start gap-2">
             <div className="min-w-0 flex-1">
               <CardTitle>{active?.title ?? "报告内容"}</CardTitle>
               {active && (
@@ -145,7 +145,7 @@ export function ReportsPanel({
             )}
           </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className="min-w-0">
           {!active ? (
             <EmptyState title="选择或生成一份报告" />
           ) : (
@@ -153,7 +153,7 @@ export function ReportsPanel({
               {sections.map((s) => (
                 <section key={s.heading}>
                   <h4 className="mb-1 border-l-2 border-primary pl-2 text-sm font-semibold text-primary-deep">{s.heading}</h4>
-                  <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-ink">{s.body}</p>
+                  <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-ink">{s.body}</p>
                   {s.table && (
                     <div className="mt-1.5 overflow-x-auto">
                       <table className="data-table text-[12px]">

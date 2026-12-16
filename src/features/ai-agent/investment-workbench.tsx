@@ -202,7 +202,7 @@ export function InvestmentWorkbench({
   const [messages, setMessages] = useState<Array<{ role: "user" | "assistant"; text: string }>>([
     {
       role: "assistant",
-      text: `你好，我是 ChargeMind 选址智能体。当前城市：${city.name}。\n我会先理解你的投资需求，再调用空间分析工具（覆盖/密度/竞争/盲区/机会）分析真实数据，最后生成可追溯的决策报告。\n请描述：预算、候选数量、偏好场景（住宅/办公/商业/交通等）。我不会编造数据，也不会承诺投资回报。`,
+      text: `你好，我是 电策 选址智能体。当前城市：${city.name}。\n我会先理解你的投资需求，再调用空间分析工具（覆盖/密度/竞争/盲区/机会）分析真实数据，最后生成可追溯的决策报告。\n请描述：预算、候选数量、偏好场景（住宅/办公/商业/交通等）。我不会编造数据，也不会承诺投资回报。`,
     },
   ]);
   const [input, setInput] = useState(EXAMPLE);
@@ -808,7 +808,7 @@ export function InvestmentWorkbench({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-base font-semibold text-primary-deep">ChargeMind 空间智能工作台</h1>
+              <h1 className="text-base font-semibold text-primary-deep">电策 空间智能工作台</h1>
               <Badge tone="blue">首席策略家</Badge>
               <Badge tone="teal">策略闭环</Badge>
             </div>

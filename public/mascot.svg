@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="电策吉祥物“策策”">
+  <defs>
+    <linearGradient id="body" x1="24" y1="36" x2="102" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2dd4bf"/>
+      <stop offset="0.55" stop-color="#0ea5a4"/>
+      <stop offset="1" stop-color="#2563eb"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="40" y1="44" x2="74" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="cheek" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fb7185" stop-opacity="0.78"/>
+      <stop offset="1" stop-color="#fb7185" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- soft ground shadow -->
+  <ellipse cx="65" cy="117" rx="31" ry="5.5" fill="#0f172a" opacity="0.12"/>
+
+  <!-- power cord tail -->
+  <path d="M31 82 C15 87 12 103 25 111" fill="none" stroke="#f59e0b" stroke-width="6.5" stroke-linecap="round"/>
+  <circle cx="24" cy="112" r="5" fill="#fbbf24" stroke="#fff7ed" stroke-width="2"/>
+
+  <!-- arms -->
+  <circle cx="19" cy="77" r="7" fill="#14b8a6"/>
+  <circle cx="109" cy="77" r="7" fill="#2563eb"/>
+  <path d="M18 80 C12 82 11 87 15 90" fill="none" stroke="#0f766e" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- feet -->
+  <rect x="42" y="102" width="16" height="12" rx="6" fill="#0f766e"/>
+  <rect x="70" y="102" width="16" height="12" rx="6" fill="#1d4ed8"/>
+
+  <!-- body -->
+  <rect x="25" y="39" width="78" height="70" rx="32" fill="url(#body)" stroke="#0f766e" stroke-width="2.5"/>
+  <rect x="34" y="45" width="42" height="30" rx="18" fill="url(#shine)"/>
+
+  <!-- antenna -->
+  <path d="M64 39 L64 29" stroke="#0f766e" stroke-width="4" stroke-linecap="round"/>
+  <path d="M68 7 L53 24 L63 24 L58 37 L78 21 L67 21 L73 7 Z" fill="#fbbf24" stroke="#d97706" stroke-width="2" stroke-linejoin="round"/>
+
+  <!-- face -->
+  <ellipse cx="47" cy="72" rx="5.2" ry="6.2" fill="#0f172a"/>
+  <ellipse cx="81" cy="72" rx="5.2" ry="6.2" fill="#0f172a"/>
+  <circle cx="45.2" cy="69.6" r="1.8" fill="#ffffff"/>
+  <circle cx="79.2" cy="69.6" r="1.8" fill="#ffffff"/>
+  <ellipse cx="36" cy="84" rx="8" ry="5.5" fill="url(#cheek)"/>
+  <ellipse cx="92" cy="84" rx="8" ry="5.5" fill="url(#cheek)"/>
+  <path d="M52 83 Q64 94 76 83" fill="none" stroke="#0f172a" stroke-width="3.6" stroke-linecap="round"/>
+
+  <!-- little bolt badge -->
+  <circle cx="64" cy="54" r="5.2" fill="#ecfeff" opacity="0.92"/>
+  <path d="M65 50 L61 55 H64 L62.5 59 L68 53.5 H65 L66.5 50 Z" fill="#0f766e"/>
+</svg>

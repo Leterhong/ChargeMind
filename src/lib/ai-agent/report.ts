@@ -6,7 +6,7 @@ import type { AgentRequirement } from "@/lib/ai-agent/types";
 import { getCandidateChangesForTask } from "@/services/candidate-lifecycle";
 
 const DISCLAIMER =
-  "本报告由 ChargeMind AI 选址智能体依据真实工具调用结果生成；" +
+  "本报告由 电策 AI 选址智能体依据真实工具调用结果生成；" +
   "机会评分只反映空间代理指标（需求 POI 密度、服务缺口、竞争分布、数据完整度），不代表投资收益、回本周期或盈利能力；" +
   "需求 POI 存在空间偏置，数据不足的区域不参与推荐；所有关键数值可在证据清单中回溯到分析结果 ID。";
 

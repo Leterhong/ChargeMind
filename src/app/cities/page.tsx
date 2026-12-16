@@ -6,7 +6,7 @@ import { RegionExplorer } from "@/features/regions/region-explorer";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "全国城市 · ChargeMind" };
+export const metadata = { title: "全国城市 · 电策" };
 
 export default async function CitiesPage() {
   await requireAdminPage();

@@ -34,7 +34,7 @@ export function Topbar({ city }: { city: ShellCity }) {
         <PanelLeft size={17} />
       </Button>
       <div className="leading-tight">
-        <div className="text-[14.5px] font-semibold text-ink">{current?.label ?? "ChargeMind"}</div>
+        <div className="text-[14.5px] font-semibold text-ink">{current?.label ?? "电策"}</div>
         <div className="hidden text-[11px] text-ink-muted sm:block">{current?.desc ?? ""}</div>
       </div>
       <div className="ml-auto flex items-center gap-2">

@@ -1,57 +1,70 @@
-# 把 ChargeMind 提交到 GitHub
+# GitHub 仓库展示配置
 
-仓库已在本地完成 `git init + commit`（分支 `main`，101 个文件，含完整源码/Prisma/文档/Docker 部署套件；**不含任何 Key 与 .env**，已扫描核实）。
+## 仓库基本信息
 
-## 方式一：使用 git bundle（推荐，保留提交历史）
+- **仓库名**：`ChargeMind`
+- **展示名**：电策（ChargeMind）
+- **Description**：城市充电基础设施智能选址与投资决策平台｜全国城市数据、空间分析、AI 策略调查、后台采集 Worker
+- **Website**：`http://43.164.0.215:8080`
+- **License**：MIT（见根目录 `LICENSE`）
+- **默认分支**：`main`
 
-下载 `ChargeMind_github仓库.bundle` 后：
+## 建议设置的 Topics
 
-```bash
-# 1. 从 bundle 恢复完整仓库
-git clone -b main ChargeMind_github仓库.bundle chargemind
-cd chargemind
-
-# 2. 在 GitHub 网页上新建空仓库（不要勾选 README/LICENSE 初始化），如 chargemind
-
-# 3. 关联并推送（二选一）
-# HTTPS + Personal Access Token（GitHub → Settings → Developer settings → Tokens，勾选 repo 权限）
-git remote add origin https://github.com/你的用户名/chargemind.git
-git push -u origin main
-# 提示输入密码时粘贴 Token（不是账号密码）
-
-# 或 SSH（已配好 SSH Key 时）
-git remote add origin git@github.com:你的用户名/chargemind.git
-git push -u origin main
+```text
+nextjs
+typescript
+postgresql
+prisma
+gis
+amap
+charging-stations
+site-selection
+spatial-analysis
+ai-agent
 ```
 
-## 方式二：使用工程 zip（不保留 git 历史）
+## Social Preview
 
-下载部署版工程 zip 解压后：
+GitHub 仓库 Settings → Social preview 上传：
 
-```bash
-cd chargemind
-git init -b main
-git add -A
-git commit -m "ChargeMind V2 初始提交"
-git remote add origin https://github.com/你的用户名/chargemind.git
-git push -u origin main
+```text
+docs/assets/brand/social-preview.png
 ```
 
-## 推送前安全检查（已代做，可复核）
+尺寸 1280×640，包含原创吉祥物“策策”和中文品牌“电策”。
 
-```bash
-# 确认无敏感文件入库
-git ls-files | grep -E "^\.env$"        # 应为空（.env.example 是模板，安全）
-grep -r "你的真实Key前8位" --include="*.ts" src/   # 应为空
-```
+## 仓库首页展示
 
-## 让我代推（可选）
+`README.md` 已包含：
 
-如果希望我直接推送：请提供 **仓库地址 + 具有 repo 权限的 Personal Access Token**。
-安全提示：Token 属敏感凭证，建议使用**仅限该仓库、短有效期**的 fine-grained token，用完即撤销；我不会将 Token 写入任何文件或日志。
+- 中文品牌、原创吉祥物与项目定位；
+- 产品能力截图 `docs/assets/v27/map/11-colorful-site.png`；
+- 技术栈徽章、架构图、快速开始；
+- 数据来源与高德 API 合规声明；
+- MIT LICENSE、贡献指南与安全策略；
+- 文档索引。
 
 ## GitHub Pages 说明
 
-本项目为 Next.js 全栈应用（API Routes + PostgreSQL），**不能直接跑在 GitHub Pages**（纯静态托管）。
-- 仓库链接可作为赛事「GitHub 仓库 + README」提交材料；
-- 在线演示地址仍需按 `docs/deploy-docker.md` 部署到云服务器（或 Vercel/Railway + 托管 PG）。
+本项目为 Next.js 全栈应用（API Routes + PostgreSQL + 后台 Worker），不能直接作为静态站点部署到 GitHub Pages。
+
+- GitHub 仓库链接用于开源展示、代码阅读与赛事提交；
+- 在线演示需部署到云服务器（见 `docs/deploy-docker.md`）或 Serverless + 托管 PostgreSQL；
+- GitHub 仓库本身不包含生产数据库、API Key 或高德 POI 全量导出。
+
+## 发布前检查
+
+```bash
+git status
+git ls-files | Select-String -Pattern '^\.env$'   # 应为空
+# 确认无真实 API Key / 管理员密码 / 数据库转储入库
+npm run typecheck
+npm run build
+```
+
+## 安全策略
+
+- 仓库根目录 `SECURITY.md` 说明漏洞报告与安全边界；
+- 不提交 `.env`、API Key、生产数据库和未脱敏用户数据；
+- 采集必须遵守高德开放平台的授权、配额和速率限制。

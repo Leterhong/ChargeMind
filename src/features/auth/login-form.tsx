@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ShieldCheck, Zap } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { api, ApiClientError } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,11 +52,9 @@ export function LoginForm({ next }: { next: string }) {
     <div className="flex min-h-dvh items-center justify-center bg-surface-muted p-6">
       <div className="w-full max-w-sm">
         <div className="mb-6 flex items-center gap-2.5">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-white">
-            <Zap size={20} />
-          </span>
+          <img src="/mascot.svg" alt="电策吉祥物" className="h-12 w-12 shrink-0" />
           <div className="leading-tight">
-            <div className="text-[17px] font-bold text-primary-deep">ChargeMind</div>
+            <div className="text-[17px] font-bold text-primary-deep">电策</div>
             <div className="text-[11.5px] text-ink-muted">充电设施智能选址决策平台</div>
           </div>
         </div>
