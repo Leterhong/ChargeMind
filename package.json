@@ -2,7 +2,7 @@
   "name": "chargemind",
   "version": "0.1.0",
   "private": true,
-  "description": "ChargeMind - 城市新能源汽车充电设施智能选址与运营决策平台",
+  "description": "电策（ChargeMind）- 城市充电设施智能选址与投资决策平台",
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",
