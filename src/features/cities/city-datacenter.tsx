@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Database, MapPin, Search, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -40,6 +40,8 @@ const STATUS_TONE: Record<string, string> = {
   failed: "bg-red-100 text-danger",
 };
 
+const PAGE_SIZE = 15;
+
 function pct(n: number): string {
   return `${Math.round(n * 100)}%`;
 }
@@ -51,6 +53,7 @@ export function CityDatacenter({ datasets, totals }: { datasets: CityDatasetView
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<"poi" | "updated" | "name">("poi");
   const [quality, setQuality] = useState("all");
+  const [page, setPage] = useState(1);
 
   const provinces = useMemo(() => {
     const set = new Set<string>();
@@ -76,6 +79,14 @@ export function CityDatacenter({ datasets, totals }: { datasets: CityDatasetView
     });
     return rows;
   }, [datasets, province, status, quality, q, sort]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pageRows = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+  useEffect(() => {
+    setPage(1);
+  }, [province, status, quality, q, sort]);
 
   const cards: Array<{ label: string; value: number; hint: string }> = [
     { label: "覆盖城市", value: totals.totalCities, hint: "可参与分析的地级市 + 直辖市" },
@@ -136,13 +147,16 @@ export function CityDatacenter({ datasets, totals }: { datasets: CityDatasetView
           <option value="low">低</option>
           <option value="none">未评估</option>
         </select>
-        <span className="ml-auto text-[12px] text-ink-muted">共 {filtered.length} 个城市</span>
+        <span className="ml-auto text-[12px] text-ink-muted">
+          共 {filtered.length} 个城市 · 第 {currentPage}/{totalPages} 页
+        </span>
       </div>
 
       {/* 城市列表 */}
       <div className="overflow-hidden rounded-card border border-surface-border">
+        <div className="max-h-[430px] overflow-y-auto">
         <table className="w-full text-[13px]">
-          <thead>
+          <thead className="sticky top-0 z-10 bg-surface">
             <tr className="border-b border-surface-border bg-surface text-left text-[11px] uppercase tracking-wide text-ink-muted">
               <th className="px-3 py-2">省份</th>
               <th className="px-3 py-2">城市</th>
@@ -154,7 +168,7 @@ export function CityDatacenter({ datasets, totals }: { datasets: CityDatasetView
             </tr>
           </thead>
           <tbody>
-            {filtered.slice(0, 200).map((d) => (
+            {pageRows.map((d) => (
               <tr
                 key={d.cityAdcode}
                 onClick={() => router.push(`/cities/${d.cityAdcode}`)}
@@ -180,12 +194,34 @@ export function CityDatacenter({ datasets, totals }: { datasets: CityDatasetView
             ))}
           </tbody>
         </table>
+        </div>
         {filtered.length === 0 && (
           <div className="flex items-center gap-2 p-6 text-sm text-ink-muted">
             <AlertTriangle size={14} /> 没有匹配的城市（数据均来自真实数据库，未伪造）
           </div>
         )}
-        {filtered.length > 200 && <div className="border-t border-surface-border px-3 py-2 text-[11px] text-ink-muted">已显示前 200 个，请用筛选缩小范围</div>}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-surface-border px-3 py-2 text-[11px] text-ink-muted">
+          <span>每页 {PAGE_SIZE} 个；列表可滚动，下方还有全国行政区划地图</span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.max(1, Math.min(totalPages, p) - 1))}
+              disabled={currentPage <= 1}
+              className="h-7 rounded-lg border border-surface-border px-2 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              上一页
+            </button>
+            <span className="min-w-[56px] text-center">{currentPage} / {totalPages}</span>
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              disabled={currentPage >= totalPages}
+              className="h-7 rounded-lg border border-surface-border px-2 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              下一页
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );
