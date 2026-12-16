@@ -15,6 +15,8 @@
 > 电策（ChargeMind）用**真实城市数据 + 受控空间分析 + 可追溯 AI 策略**回答一个问题：
 > **在哪个城市、哪个区域、以什么依据，布置值得进一步考察的充电基础设施？**
 
+**在线演示**：<https://chargemind.lethehong.top>
+
 <p align="center">
   <img src="docs/assets/v27/map/11-colorful-site.png" width="880" alt="电策工作台" />
 </p>

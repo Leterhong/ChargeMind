@@ -5,7 +5,7 @@
 - **仓库名**：`ChargeMind`
 - **展示名**：电策（ChargeMind）
 - **Description**：城市充电基础设施智能选址与投资决策平台｜全国城市数据、空间分析、AI 策略调查、后台采集 Worker
-- **Website**：`http://43.164.0.215:8080`
+- **Website**：`https://chargemind.lethehong.top`
 - **License**：MIT（见根目录 `LICENSE`）
 - **默认分支**：`main`
 
