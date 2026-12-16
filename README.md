@@ -2,7 +2,9 @@
 
 **城市充电基础设施智能选址与投资决策平台**
 
-![电策吉祥物](public/mascot.svg)
+<p align="center">
+  <img src="public/mascot.svg" width="190" alt="电策吉祥物“策策”" />
+</p>
 
 [![Next.js](https://img.shields.io/badge/Next.js-15-111827?logo=nextdotjs&logoColor=white)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -13,7 +15,9 @@
 > 电策（ChargeMind）用**真实城市数据 + 受控空间分析 + 可追溯 AI 策略**回答一个问题：
 > **在哪个城市、哪个区域、以什么依据，布置值得进一步考察的充电基础设施？**
 
-![电策工作台](docs/assets/v27/map/11-colorful-site.png)
+<p align="center">
+  <img src="docs/assets/v27/map/11-colorful-site.png" width="880" alt="电策工作台" />
+</p>
 
 ## 它能做什么
 
@@ -28,7 +32,7 @@
 ## 为什么是“电策”
 
 “电”代表新能源与充电基础设施，“策”代表策略、选址与决策。
-吉祥物**策策**是一枚带闪电天线的小充电伙伴：青绿到电能蓝的渐变代表清洁能源与空间数据，闪电和电源尾巴代表充电设施与后台数据连接，圆形体态代表可靠、持续运行的决策底座。
+吉祥物**策策**是一枚带插脚耳朵与闪电胸章的小充电伙伴：青绿到电能蓝的渐变代表清洁能源与空间数据，金色插脚代表充电设施，闪电代表数据连接与策略判断，圆形体态传递可靠、持续运行的品牌气质。
 
 > 吉祥物与标识为本项目原创 SVG 资产：`public/mascot.svg`、`src/app/icon.svg`。
 
