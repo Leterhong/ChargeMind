@@ -1,7 +1,7 @@
 import { requireAdminPage } from "@/lib/page-guard";
 import { prisma } from "@/lib/prisma";
 import { getCurrentCityKey } from "@/lib/city-context";
-import { getCityContext, getPageConfig } from "@/services/page-data";
+import { getCandidates, getCityContext, getPageConfig } from "@/services/page-data";
 import { haversineM } from "@/services/scoring";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { DistanceChart } from "@/features/competitor-analysis/distance-chart";
@@ -17,7 +17,7 @@ export default async function CompetitorAnalysisPage() {
   const cityKey = await getCurrentCityKey();
   const [competitors, candidates, ctx, cfg, facilitySample, facilityTotal] = await Promise.all([
     prisma.poi.findMany({ where: { cityKey, category: "charging_station" }, orderBy: { name: "asc" } }),
-    prisma.candidate.findMany({ where: { cityKey }, orderBy: { createdAt: "asc" } }),
+    getCandidates(cityKey),
     getCityContext(cityKey),
     getPageConfig(),
     prisma.poi.findMany({ where: { cityKey, category: "charging_station" }, select: { id: true, name: true, lng: true, lat: true }, orderBy: { name: "asc" }, take: 600 }),
@@ -44,7 +44,7 @@ export default async function CompetitorAnalysisPage() {
       if (d < nearest) nearest = d;
       if (d <= 500) within500 += 1;
     }
-    return { name: c.name, nearest: Number.isFinite(nearest) ? Math.round(nearest) : 0, within500 };
+    return { name: c.displayName ?? c.name, nearest: Number.isFinite(nearest) ? Math.round(nearest) : 0, within500 };
   });
 
   const center: [number, number] = ctx.city.center ?? [113.9535, 22.5355];
@@ -54,7 +54,7 @@ export default async function CompetitorAnalysisPage() {
       <CityDataNotice cityKey={cityKey} />
       <DistanceMatrix
         competitorTotal={competitors.length}
-        candidates={candidates.map((c) => ({ id: c.id, name: c.name }))}
+        candidates={candidates.map((c) => ({ id: c.id, name: c.displayName ?? c.name }))}
         rows={matrixRows}
       />
 

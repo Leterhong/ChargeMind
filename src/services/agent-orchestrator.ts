@@ -283,8 +283,21 @@ export async function runAgent(opts: RunOptions): Promise<void> {
       }
     }
 
+    // 同城 15m 内复用最新候选，避免重复对话/重试不断派生相同点位（与候选 API 的防重口径一致）。
+    const existingCandidates: Array<{ id: string; name: string; lng: number; lat: number; createdAt: Date }> =
+      await prisma.candidate.findMany({
+        where: { cityKey: ctx.cityKey },
+        select: { id: true, name: true, lng: true, lat: true, createdAt: true },
+        orderBy: { createdAt: "desc" },
+      });
     for (const spec of candidateSpecs.slice(0, 3)) {
+      const duplicate = existingCandidates.find((c) => haversineM(c.lng, c.lat, spec.lng, spec.lat) <= 15);
+      if (duplicate) {
+        ctx.candidateIds.push(duplicate.id);
+        continue;
+      }
       const created = await prisma.candidate.create({ data: { ...spec, cityKey: ctx.cityKey } });
+      existingCandidates.push({ id: created.id, name: created.name, lng: created.lng, lat: created.lat, createdAt: created.createdAt });
       ctx.candidateIds.push(created.id);
     }
     emit({ type: "card", card: { kind: "candidates", title: `生成 ${ctx.candidateIds.length} 个候选位置`, data: candidateSpecs.slice(0, 3) } });

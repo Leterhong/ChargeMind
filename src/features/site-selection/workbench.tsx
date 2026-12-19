@@ -111,6 +111,17 @@ const ROUTE_MODE_LABEL: Record<RouteMode, string> = {
   transit: "公交",
 };
 
+interface ScoreResponse {
+  model: string;
+  ranking: Array<{
+    candidateId: string;
+    total: number;
+    rank: number | null;
+    dataCompleteness?: number;
+    dataStatus?: string;
+  }>;
+}
+
 interface Props {
   initialPois: PoiDto[];
   initialCandidates: CandidateDto[];
@@ -471,6 +482,40 @@ export function SelectionWorkbench({
     }
   }
 
+  // ===== 手动六维评分（默认权重；缺失维度不按满分计）=====
+  async function scoreCandidate() {
+    if (!selectedCandidate) return;
+    setBusy("score");
+    setMsg(null);
+    try {
+      const r = await api.post<ScoreResponse>("/api/decision/score", {
+        candidateIds: [selectedCandidate.id],
+      });
+      const row = r.ranking.find((x) => x.candidateId === selectedCandidate.id);
+      if (!row) throw new Error("评分接口未返回该候选结果");
+      setCandidates((prev) =>
+        prev.map((c) =>
+          c.id === selectedCandidate.id
+            ? {
+                ...c,
+                latestScore: { total: row.total, rank: row.rank, model: r.model, createdAt: new Date().toISOString() },
+                dataCompleteness: row.dataCompleteness ?? c.dataCompleteness ?? null,
+                metricsComputedAt: new Date().toISOString(),
+              }
+            : c,
+        ),
+      );
+      flash(
+        row.dataStatus === "insufficient" ? "info" : "ok",
+        `六维评分完成：${row.total} 分 · 数据完整度 ${Math.round((row.dataCompleteness ?? 0) * 100)}%${row.rank == null ? "（数据不足，不参与正式排名）" : ""}`,
+      );
+    } catch (e) {
+      flash("err", e instanceof ApiClientError ? e.message : e instanceof Error ? e.message : "评分失败");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function createCandidateFromPick() {
     if (!picked) return;
     setBusy("create");
@@ -520,7 +565,7 @@ export function SelectionWorkbench({
     }));
     ls.push({
       id: "candidates", label: "选址候选", color: "#1668dc",
-      points: candidates.map((c) => ({ id: c.id, name: c.name, lng: c.lng, lat: c.lat, color: "#1668dc", kind: "candidate" as const, detail: c.note ?? undefined })),
+        points: candidates.map((c) => ({ id: c.id, name: c.displayName ?? c.name, lng: c.lng, lat: c.lat, color: "#1668dc", kind: "candidate" as const, detail: c.note ?? undefined })),
       visible: layerVisible["candidates"] !== false,
     });
     if (searchResults.length > 0) {
@@ -977,6 +1022,7 @@ export function SelectionWorkbench({
         <Card>
           <CardHeader>
             <CardTitle>候选与可达性</CardTitle>
+            <CardDescription>同位置重复候选已合并展示；同名不同点位以坐标后缀区分。</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
             <div className="max-h-48 space-y-1 overflow-y-auto">
@@ -1000,7 +1046,7 @@ export function SelectionWorkbench({
                     )}
                   >
                     <div className="flex items-center gap-1.5">
-                      <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
+                      <span className="min-w-0 flex-1 truncate font-medium">{c.displayName ?? c.name}</span>
                       {c.latestScore ? <Badge tone="teal">{c.latestScore.total}</Badge> : <Badge tone="gray">未评分</Badge>}
                     </div>
                     {c.address && <div className="mt-0.5 truncate text-[10px] text-ink-muted">{c.address}</div>}
@@ -1034,6 +1080,9 @@ export function SelectionWorkbench({
                 <div className="flex flex-wrap gap-1.5">
                   <Button size="sm" variant="outline" onClick={() => void runRoute()} disabled={busy === "route" || !picked}>
                     <RouteIcon size={12} /> 选点→候选{ROUTE_MODE_LABEL[routeMode]}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => void scoreCandidate()} disabled={busy === "score"} title="使用默认权重；缺失维度不会按满分计">
+                    六维评分
                   </Button>
                   <Button size="sm" variant="outline" onClick={() => void runNearby({ lng: selectedCandidate.lng, lat: selectedCandidate.lat }, selectedCandidate.name, selectedCandidate.address ?? null)} disabled={busy === "nearby"}>
                     <Play size={12} /> 候选周边

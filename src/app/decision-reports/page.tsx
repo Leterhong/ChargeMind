@@ -6,6 +6,7 @@ import { CityDataNotice } from "@/components/city-data-notice";
 import { cleanReportContent } from "@/lib/version";
 import { currentOwnerKey } from "@/lib/visitor";
 import { ownerScope } from "@/lib/access-control";
+import { dedupeCandidatesForDisplay } from "@/services/candidate-display";
 
 export const dynamic = "force-dynamic";
 
@@ -14,10 +15,11 @@ export default async function DecisionReportsPage() {
   const session = await requireAdminPage();
   const cityKey = await getCurrentCityKey();
   const ownerKey = await currentOwnerKey();
-  const [reports, candidates] = await Promise.all([
+  const [reports, candidateRows] = await Promise.all([
     prisma.report.findMany({ where: { cityKey, ...ownerScope(session, ownerKey) }, orderBy: { createdAt: "desc" }, take: 50 }),
-    prisma.candidate.findMany({ where: { cityKey }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } }),
+    prisma.candidate.findMany({ where: { cityKey }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, lng: true, lat: true, createdAt: true } }),
   ]);
+  const candidates = dedupeCandidatesForDisplay(candidateRows).items.map((c) => ({ id: c.id, name: c.displayName }));
   return (
     <div className="space-y-4 p-5">
       <CityDataNotice cityKey={cityKey} />

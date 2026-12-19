@@ -15,6 +15,8 @@ export interface PoiDto {
 export interface CandidateDto {
   id: string;
   name: string;
+  /** 展示名：同位置重复候选会保留最新的；同名不同点位追加坐标后缀 */
+  displayName?: string | null;
   lng: number;
   lat: number;
   cityKey?: string;

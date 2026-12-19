@@ -13,6 +13,7 @@
  * - 覆盖盲区：多服务半径口径、盲区排序、口径与局限字段
  * - 引擎确定性：同输入两次结果完全一致
  * - 证据链公式字典完整性
+ * - 候选展示去重：15m 同位置保留最新、同名不同点位加坐标后缀
  */
 import { haversineM } from "../src/services/scoring";
 import {
@@ -35,6 +36,7 @@ import {
   INVESTMENT_MODEL_VERSION,
 } from "../src/services/investment-model";
 import { hashUserPassword, verifyUserPassword } from "../src/lib/user-password";
+import { dedupeCandidatesForDisplay } from "../src/services/candidate-display";
 
 /** 单测专用城市键：与业务城市隔离，用例自建自清 */
 const TEST_CITY = "unit_test_city";
@@ -514,6 +516,24 @@ async function main(): Promise<void> {
     assert((await verifyUserPassword("correct-horse-battery-staple", hash)) === true, "正确密码应通过");
     assert((await verifyUserPassword("wrong-password", hash)) === false, "错误密码应拒绝");
     assert((await verifyUserPassword("correct-horse-battery-staple", "bad-hash")) === false, "非法哈希应拒绝");
+  });
+  // ---------- 11. 候选展示去重 ----------
+  console.log("\n[11] 候选展示去重");
+  await check("15m 内只保留最新候选；同名不同点位加坐标后缀", async () => {
+    const out = dedupeCandidatesForDisplay([
+      { id: "old", name: "覆盖缺口格网1", lng: 113.95, lat: 22.54, createdAt: "2026-01-01T00:00:00Z" },
+      { id: "new", name: "覆盖缺口格网1", lng: 113.95001, lat: 22.54001, createdAt: "2026-01-02T00:00:00Z" },
+      { id: "far", name: "覆盖缺口格网1", lng: 113.96, lat: 22.55, createdAt: "2026-01-03T00:00:00Z" },
+      { id: "b", name: "候选B", lng: 113.97, lat: 22.56, createdAt: "2026-01-02T00:00:00Z" },
+    ]);
+    assert(out.duplicateCount === 1, "应隐藏 1 条同位置旧候选");
+    assert(out.items.length === 3, "去重后应有 3 条唯一候选");
+    assert(out.items.some((x) => x.id === "new"), "应保留同位置最新候选");
+    assert(!out.items.some((x) => x.id === "old"), "旧候选不应进入展示");
+    const far = out.items.find((x) => x.id === "far");
+    const b = out.items.find((x) => x.id === "b");
+    assert(Boolean(far?.displayName.includes("113.9600")), "同名不同点位应加坐标后缀");
+    assert(b?.displayName === "候选B", "唯一名称不加后缀");
   });
 
   console.log(`\n== 结果：通过 ${passed}，失败 ${failed} ==`);

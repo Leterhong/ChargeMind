@@ -40,7 +40,7 @@ export function DistanceMatrix({
           <div>
             <CardTitle>候选 × 竞品距离矩阵（球面直线距离）</CardTitle>
             <CardDescription>
-              全城共 {competitorTotal} 个充电站；按名称排序展示前 {rows.length} 个样本与 {candidates.length} 个候选的距离（非全量）。
+              同位置重复候选已合并展示；全城共 {competitorTotal} 个充电站；按名称排序展示前 {rows.length} 个样本与 {candidates.length} 个候选的距离（非全量）。
               默认折叠，展开后每页 {PAGE_SIZE} 个；全量空间关系请用下方「空间分析工作台」。
             </CardDescription>
           </div>

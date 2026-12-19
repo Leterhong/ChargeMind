@@ -89,9 +89,11 @@ export async function POST(req: Request) {
     // 同城重复检测：15m 内视为同一位置（避免连点重复建点）
     const sameCity = await prisma.candidate.findMany({
       where: { cityKey },
-      select: { id: true, name: true, lng: true, lat: true, address: true },
+      select: { id: true, name: true, lng: true, lat: true, address: true, createdAt: true },
     });
-    const duplicate = sameCity.find((c) => haversineM(c.lng, c.lat, body.lng, body.lat) <= 15);
+    const duplicate = sameCity
+      .filter((c) => haversineM(c.lng, c.lat, body.lng, body.lat) <= 15)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
     if (duplicate) {
       const d = Math.round(haversineM(duplicate.lng, duplicate.lat, body.lng, body.lat));
       return ok(

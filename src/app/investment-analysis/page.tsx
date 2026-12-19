@@ -4,6 +4,7 @@ import { resolveCity } from "@/lib/city";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { CityDataNotice } from "@/components/city-data-notice";
 import { InvestmentWorkbench } from "@/features/investment/investment-workbench";
+import { dedupeCandidatesForDisplay } from "@/services/candidate-display";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,7 @@ export default async function InvestmentAnalysisPage() {
   await requireAdminPage();
   const cityKey = await getCurrentCityKey();
   const city = await resolveCity(cityKey);
-  const candidates = await prisma.candidate.findMany({
+  const candidateRows = await prisma.candidate.findMany({
     where: { cityKey },
     orderBy: { createdAt: "asc" },
     include: {
@@ -25,6 +26,7 @@ export default async function InvestmentAnalysisPage() {
       feasibility: { select: { powerCapacityOk: true, landLeaseYears: true, fireCompliant: true } },
     },
   });
+  const candidates = dedupeCandidatesForDisplay(candidateRows).items;
 
   return (
     <div>
@@ -36,7 +38,7 @@ export default async function InvestmentAnalysisPage() {
         cityName={city?.name ?? cityKey}
         candidates={candidates.map((c) => ({
           id: c.id,
-          name: c.name,
+          name: c.displayName,
           dataCompleteness: c.metricsSnapshot?.completeness ?? null,
           feasibility: c.feasibility
             ? {
