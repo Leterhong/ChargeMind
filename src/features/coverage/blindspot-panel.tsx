@@ -64,7 +64,7 @@ export function BlindspotPanel({ defaultLng, defaultLat }: Props) {
     setBusy(true);
     setErr(null);
     try {
-      const q = new URLSearchParams({ lng, lat, spanM: span, cellM: cell, radii });
+      const q = new URLSearchParams({ lng, lat, spanM: span, cellM: cell, radii, includeDistribution: "0" });
       const r = await api.get<CoverageResponse>(`/api/spatial/coverage?${q.toString()}`);
       setData(r);
     } catch (e) {

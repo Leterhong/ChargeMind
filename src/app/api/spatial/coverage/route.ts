@@ -25,9 +25,11 @@ export async function GET(req: Request) {
       .split(",")
       .map((x) => Number(x.trim()))
       .filter((x) => Number.isFinite(x) && x >= 100 && x <= 10000);
+    // 老调用方默认保留 distribution；选址页/盲区面板只用覆盖结果，可显式跳过全量站点，避免近 1MB 的无效传输。
+    const includeDistribution = url.searchParams.get("includeDistribution") !== "0";
 
     const cityStatus = await getCityStatus(cityKey);
-    const distribution = await chargingDistribution(cityKey);
+    const distribution = includeDistribution ? await chargingDistribution(cityKey) : null;
     const noStationData = cityStatus.chargingStationCount === 0;
 
     if (!Number.isFinite(lng) || !Number.isFinite(lat)) {

@@ -229,6 +229,8 @@ export function SelectionWorkbench({
   const searchSeqRef = useRef(0);
   const tipSeqRef = useRef(0);
   const skipTipFetchRef = useRef(false);
+  const coverageSeqRef = useRef(0);
+  const coverageAbortRef = useRef<AbortController | null>(null);
 
   const mapConfigured = Boolean(jsapiKey && securityCode);
 
@@ -256,6 +258,20 @@ export function SelectionWorkbench({
     setFocus({ lng: center[0], lat: center[1], token: Date.now() });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cityKey, center[0], center[1]]);
+
+  // 覆盖分析目标变化后，旧目标对应的覆盖/盲区结果不能继续挂在地图上。
+  useEffect(() => {
+    coverageAbortRef.current?.abort();
+    coverageAbortRef.current = null;
+    coverageSeqRef.current += 1;
+    setCoverage(null);
+    setShowCoverage(false);
+    setMsg((m) => (m && m.text.startsWith("覆盖分析") ? null : m));
+    setBusy((b) => (b === "coverage" ? null : b));
+    return () => {
+      coverageAbortRef.current?.abort();
+    };
+  }, [selectedId, picked?.lng, picked?.lat]);
 
   // 初始化 JSAPI 插件（城市变化时重建 PlaceSearch，避免继续用旧城市检索 —— M3）
   useEffect(() => {
@@ -425,23 +441,35 @@ export function SelectionWorkbench({
   }
 
   async function loadCoverage() {
+    const controller = new AbortController();
+    coverageAbortRef.current?.abort();
+    coverageAbortRef.current = controller;
+    const seq = ++coverageSeqRef.current;
     setBusy("coverage");
     try {
-      const c = focusAreaCenter;
-      const r = await api.get<CoverageResult>(`/api/spatial/coverage?lng=${c[0]}&lat=${c[1]}&radii=500,1000,3000`);
+      const c = coverageTarget.center;
+      const r = await api.get<CoverageResult>(
+        `/api/spatial/coverage?lng=${c[0]}&lat=${c[1]}&radii=500,1000,3000&includeDistribution=0`,
+        { signal: controller.signal },
+      );
+      if (seq !== coverageSeqRef.current || controller.signal.aborted) return;
       setCoverage(r);
       setShowCoverage(true);
       setFocus({ lng: c[0], lat: c[1], token: Date.now() });
-      if (r.emptyReason) flash("info", r.emptyReason);
+      if (r.emptyReason) flash("info", `覆盖分析（${coverageTarget.badge}）：${r.emptyReason}`);
       else if (r.blindspots) {
         const ring = r.blindspots.rings.find((x) => x.serviceRadiusM === coverageRadius) ?? r.blindspots.rings[0];
-        flash("ok", `覆盖分析：${ring?.serviceRadiusM ?? "-"}m 档覆盖率 ${Math.round((ring?.coverageRatio ?? 0) * 100)}%（样本口径下限）`);
+        flash("ok", `覆盖分析（${coverageTarget.badge}）：${ring?.serviceRadiusM ?? "-"}m 档覆盖率 ${Math.round((ring?.coverageRatio ?? 0) * 100)}%（样本口径下限）`);
       }
     } catch (e) {
+      if (seq !== coverageSeqRef.current) return;
       setCoverage(null);
       flash("err", e instanceof ApiClientError ? e.message : "覆盖分析失败（不是“没有盲区”）");
     } finally {
-      setBusy(null);
+      if (seq === coverageSeqRef.current) {
+        setBusy(null);
+        if (coverageAbortRef.current === controller) coverageAbortRef.current = null;
+      }
     }
   }
 
@@ -605,6 +633,23 @@ export function SelectionWorkbench({
   }, [pois, candidates, nearby, picked, layerVisible, nearbyVisible, searchResults]);
 
   const selectedCandidate = candidates.find((c) => c.id === selectedId) ?? null;
+  const coverageTarget = selectedCandidate
+    ? {
+        center: [selectedCandidate.lng, selectedCandidate.lat] as [number, number],
+        badge: "当前候选",
+        label: selectedCandidate.displayName ?? selectedCandidate.name,
+      }
+    : picked
+      ? {
+          center: [picked.lng, picked.lat] as [number, number],
+          badge: "当前选点",
+          label: `地图选点（${picked.lng.toFixed(4)}, ${picked.lat.toFixed(4)}）`,
+        }
+      : {
+          center: focusAreaCenter,
+          badge: focusAreaName,
+          label: focusAreaName,
+        };
   const analysisCircle = nearby ? { center: [nearby.center.lng, nearby.center.lat] as [number, number], radiusM: nearby.maxRadiusM } : null;
 
   const trafficProxy = useMemo(() => {
@@ -778,8 +823,11 @@ export function SelectionWorkbench({
             )}
             {busy === "nearby" && <Loading label={`${POI_CATEGORIES.length} 类设施真实取数中`} />}
             <Button size="sm" variant="outline" onClick={() => void loadCoverage()} disabled={busy === "coverage"}>
-              <MapPin size={13} /> 覆盖与盲区分析（{focusAreaName}）
+              <MapPin size={13} /> 覆盖与盲区分析（{coverageTarget.badge}）
             </Button>
+            <div className="truncate text-[11px] text-ink-muted" title={coverageTarget.label}>
+              分析中心：{coverageTarget.label}
+            </div>
 
             {coverage && (
               <div className="space-y-1.5 rounded-lg border border-surface-border p-2">
