@@ -4,8 +4,8 @@ import { getCurrentCityKey } from "@/lib/city-context";
 import { getCityContext, getPageConfig } from "@/services/page-data";
 import { haversineM } from "@/services/scoring";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Badge } from "@/components/ui/primitives";
 import { DistanceChart } from "@/features/competitor-analysis/distance-chart";
+import { DistanceMatrix } from "@/features/competitor-analysis/distance-matrix";
 import { SpatialWorkbench } from "@/features/spatial/spatial-workbench";
 import { CityDataNotice } from "@/components/city-data-notice";
 
@@ -29,12 +29,10 @@ export default async function CompetitorAnalysisPage() {
   const MATRIX_LIMIT = 40;
   const matrixCompetitors = competitors.slice(0, MATRIX_LIMIT);
 
-  const matrix = candidates.map((c) => ({
-    candidate: c,
-    dists: matrixCompetitors.map((p) => ({
-      poi: p,
-      distanceM: Math.round(haversineM(c.lng, c.lat, p.lng, p.lat)),
-    })),
+  const matrixRows = matrixCompetitors.map((p) => ({
+    id: p.id,
+    name: p.name,
+    distances: candidates.map((c) => Math.round(haversineM(c.lng, c.lat, p.lng, p.lat))),
   }));
 
   // 最近竞品统计用**全量**站点（不是矩阵样本）
@@ -54,43 +52,11 @@ export default async function CompetitorAnalysisPage() {
   return (
     <div className="space-y-4 p-5">
       <CityDataNotice cityKey={cityKey} />
-      <Card>
-        <CardHeader>
-          <CardTitle>候选 × 竞品距离矩阵（球面直线距离）</CardTitle>
-          <CardDescription>
-            全城共 {competitors.length} 个充电站；下表仅展示前 {matrixCompetitors.length} 个（按名称排序）与 {candidates.length} 个候选的距离，
-            避免上方单元格导致页面卡顿。全量空间关系请用下方「空间分析工作台」。距离为球面直线距离。
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th className="min-w-[200px]">竞品站</th>
-                {candidates.map((c) => (
-                  <th key={c.id}>{c.name}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {matrixCompetitors.map((p, pi) => (
-                <tr key={p.id}>
-                  <td>{p.name}</td>
-                  {matrix.map((row) => {
-                    const d = row.dists[pi]?.distanceM ?? 0;
-                    return (
-                      <td key={row.candidate.id}>
-                        <Badge tone={d <= 500 ? "red" : d <= 1000 ? "amber" : "teal"}>{d} m</Badge>
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="mt-2 text-xs text-ink-muted">红 ≤500m（直接竞争）· 黄 ≤1km · 绿 &gt;1km。距离阈值仅为演示口径。</p>
-        </CardContent>
-      </Card>
+      <DistanceMatrix
+        competitorTotal={competitors.length}
+        candidates={candidates.map((c) => ({ id: c.id, name: c.name }))}
+        rows={matrixRows}
+      />
 
       <Card>
         <CardHeader>
