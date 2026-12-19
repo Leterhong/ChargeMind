@@ -32,6 +32,8 @@ export type CollectionStatus = "queued" | "running" | "succeeded" | "partial" | 
 export interface GridCell {
   lng: number;
   lat: number;
+  /** 是否位于行政区划边界内；false 的网格不发起高德查询 */
+  inBoundary?: boolean;
 }
 
 function parseLngLat(polyline: string): Array<[number, number]> {
@@ -45,6 +47,27 @@ function parseLngLat(polyline: string): Array<[number, number]> {
     }
   }
   return pts;
+}
+
+function parseLngLatRings(polyline: string): Array<Array<[number, number]>> {
+  const rings: Array<Array<[number, number]>> = [];
+  for (const segment of polyline.split("|")) {
+    const points = parseLngLat(segment);
+    if (points.length >= 3) rings.push(points);
+  }
+  return rings;
+}
+
+/** 射线法判断点是否在单个多边形环内（行政区划可能包含多个岛屿环）。 */
+function pointInRing(lng: number, lat: number, ring: Array<[number, number]>): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i]!;
+    const [xj, yj] = ring[j]!;
+    const crosses = (yi > lat) !== (yj > lat);
+    if (crosses && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
 }
 
 function bboxFromPolyline(polyline: string) {
@@ -68,7 +91,7 @@ function bboxFromPolyline(polyline: string) {
  * - 优先用真实边界外包框；
  * - 无边界时用中心 ± 估算范围（约 28 km 见方），并在任务里如实标注"估算范围"。
  */
-export async function computeGridCells(adcode: string): Promise<{ cells: GridCell[]; estimated: boolean }> {
+export async function computeGridCells(adcode: string): Promise<{ cells: GridCell[]; estimated: boolean; skipped: number }> {
   const boundary = await getBoundary(adcode);
   let bbox = boundary ? bboxFromPolyline(boundary.polyline) : null;
   let estimated = false;
@@ -114,7 +137,14 @@ export async function computeGridCells(adcode: string): Promise<{ cells: GridCel
   if (cells.length === 0) {
     cells = [{ lng: (bbox.minLng + bbox.maxLng) / 2, lat: (bbox.minLat + bbox.maxLat) / 2 }];
   }
-  return { cells, estimated };
+  // 高德行政区边界可能是“主城 + 岛屿”的多环结构；任一环内都算本市。
+  // 只给网格打标记、不删除网格，保持 totalUnits/cursor 与原任务兼容：
+  // 采集循环会跳过市界外网格，避免查询香港/邻市坐标触发 10045，也避免把邻市 POI 当成本市数据。
+  const rings = boundary ? parseLngLatRings(boundary.polyline) : [];
+  const boundedCells = rings.length
+    ? cells.map((cell) => ({ ...cell, inBoundary: rings.some((ring) => pointInRing(cell.lng, cell.lat, ring)) }))
+    : cells;
+  return { cells: boundedCells, estimated, skipped: boundedCells.filter((cell) => cell.inBoundary === false).length };
 }
 
 export interface CreateTaskInput {
@@ -148,8 +178,12 @@ export async function createTask(input: CreateTaskInput) {
   }
 
   const scopeAdcode = input.districtAdcode ?? city.adcode;
-  const { cells, estimated } = await computeGridCells(scopeAdcode);
+  const { cells, estimated, skipped } = await computeGridCells(scopeAdcode);
   const totalUnits = cells.length * categories.length;
+
+  const notes: Array<{ note: string }> = [];
+  if (estimated) notes.push({ note: "该行政区划无缓存边界，采集网格按中心 ± 估算范围生成" });
+  if (skipped > 0) notes.push({ note: `已跳过市界外网格 ${skipped * categories.length} 个（不发起高德查询，避免查询境外/邻市）` });
 
   const task = await prisma.collectionTask.create({
     data: {
@@ -165,7 +199,7 @@ export async function createTask(input: CreateTaskInput) {
       doneUnits: 0,
       failedUnits: 0,
       cursor: 0,
-      errorSummary: estimated ? [{ note: "该行政区划无缓存边界，采集网格按中心 ± 估算范围生成" }] : undefined,
+      errorSummary: notes.length ? notes : undefined,
     },
   });
 
@@ -245,7 +279,8 @@ export async function processTask(taskId: string): Promise<void> {
   const scopeAdcode = task.districtAdcode ?? task.cityAdcode;
   let cells: GridCell[];
   try {
-    ({ cells } = await computeGridCells(scopeAdcode));
+    const grid = await computeGridCells(scopeAdcode);
+    cells = grid.cells;
   } catch (e) {
     // 网格都算不出来（区划缺失等）时明确失败，不能把任务永远卡在 running
     const reason = e instanceof Error ? e.message : "网格计算失败";
@@ -268,6 +303,10 @@ export async function processTask(taskId: string): Promise<void> {
   const notes: Array<{ note: string }> = Array.isArray(task.errorSummary)
     ? (task.errorSummary as Array<{ note?: unknown }>).filter((e): e is { note: string } => Boolean(e) && typeof (e as { note?: unknown }).note === "string")
     : [];
+  if (!notes.some((n) => n.note.startsWith("已跳过市界外网格"))) {
+    const skippedUnits = cells.filter((cell) => cell.inBoundary === false).length * categories.length;
+    if (skippedUnits > 0) notes.push({ note: `已跳过市界外网格 ${skippedUnits} 个（不发起高德查询，避免查询境外/邻市）` });
+  }
   // 续跑时保留既有失败明细（同一 unit 再次失败会追加，不会抹掉历史原因）
   const errors: Array<{ unit: number; category: string; reason: string }> = Array.isArray(task.errorSummary)
     ? (task.errorSummary as Array<{ unit?: number; category?: string; reason?: string }>)
@@ -302,6 +341,19 @@ export async function processTask(taskId: string): Promise<void> {
       const cat = categories[catIndex]!;
       const def = catDefs.get(cat)!;
       const cell = cells[cellIndex]!;
+
+      if (cell.inBoundary === false) {
+        // 市界外网格：不请求高德，也不计入失败；保持 cursor/totalUnits 与旧任务一致。
+        done += 1;
+        cursor += 1;
+        if (cursor % HEARTBEAT_INTERVAL_UNITS === 0 || cursor >= total) {
+          await prisma.collectionTask.update({
+            where: { id: taskId },
+            data: { cursor, doneUnits: done, failedUnits: failed, poiUpserted: upserted, cacheHits, requestCount: requests, errorSummary: [...notes, ...errors], heartbeatAt: new Date() },
+          });
+        }
+        continue;
+      }
 
       const quota = await acquireQuota();
       if (!quota.ok) {
