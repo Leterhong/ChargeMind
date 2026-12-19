@@ -54,7 +54,7 @@ export default async function BusinessAnalysisPage() {
       </div>
 
       <PoiDetailsTable
-        pois={pois.map((p) => ({ id: p.id, name: p.name, category: p.category, adcode: p.adcode, source: p.source }))}
+        pois={pois.map((p) => ({ id: p.id, name: p.name, category: p.category, adcode: p.adcode, address: p.address, source: p.source }))}
       />
     </div>
   );

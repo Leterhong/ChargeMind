@@ -5,7 +5,7 @@ import { AlertTriangle, Crosshair, Layers, MapPin, Play, Plus, Route as RouteIco
 import type { PoiDto, CandidateDto } from "@/types";
 import { api, ApiClientError } from "@/lib/api-client";
 import { AmapView, type MapLayerDef, type MapLayerPoint, type MapClickEvent } from "@/components/map/amap-view";
-import { loadAmap, loadPlugins, type PlaceSearchLike, type PlaceSearchResult, type DrivingLike, type DrivingRouteResult } from "@/lib/amap-loader";
+import { loadAmap, loadPlugins, type PlaceSearchLike, type PlaceSearchResult } from "@/lib/amap-loader";
 import {
   DEMAND_PROXY_RADIUS_M,
   DEMAND_PROXY_WEIGHTS,
@@ -91,6 +91,25 @@ interface SearchHit {
   categoryKey: string;
   adcode?: string | null;
 }
+
+interface InputTip {
+  id: string | null;
+  name: string;
+  district: string;
+  adcode: string | null;
+  location: string | null;
+  address: string | null;
+  typecode: string | null;
+}
+
+type RouteMode = "driving" | "walking" | "bicycling" | "transit";
+
+const ROUTE_MODE_LABEL: Record<RouteMode, string> = {
+  driving: "驾车",
+  walking: "步行",
+  bicycling: "骑行",
+  transit: "公交",
+};
 
 interface Props {
   initialPois: PoiDto[];
@@ -179,23 +198,26 @@ export function SelectionWorkbench({
   const [nearby, setNearby] = useState<NearbyResult | null>(null);
   const [nearbyLabel, setNearbyLabel] = useState("");
   const [nearbyVisible, setNearbyVisible] = useState<Record<string, boolean>>({});
-  const [trafficFocus, setTrafficFocus] = useState<{ lng: number; lat: number; label: string } | null>(null);
+  const [trafficFocus, setTrafficFocus] = useState<{ lng: number; lat: number; label: string; address?: string | null } | null>(null);
   const [showTrafficProxy, setShowTrafficProxy] = useState(true);
   const [coverage, setCoverage] = useState<CoverageResult | null>(null);
   const [coverageRadius, setCoverageRadius] = useState(500);
   const [showCoverage, setShowCoverage] = useState(false);
   const [searchKw, setSearchKw] = useState("");
   const [searchResults, setSearchResults] = useState<SearchHit[]>([]);
+  const [inputTips, setInputTips] = useState<InputTip[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "err" | "info"; text: string } | null>(null);
-  const [routeInfo, setRouteInfo] = useState<{ distanceM: number; durationS: number; fromCache?: boolean } | null>(null);
+  const [routeMode, setRouteMode] = useState<RouteMode>("driving");
+  const [routeInfo, setRouteInfo] = useState<{ distanceM: number; durationS: number; mode: RouteMode; fromCache?: boolean } | null>(null);
   const [routeLine, setRouteLine] = useState<Array<[number, number]> | null>(null);
   const [focus, setFocus] = useState<{ lng: number; lat: number; token: number } | null>(null);
 
   const placeSearchRef = useRef<PlaceSearchLike | null>(null);
-  const drivingRef = useRef<DrivingLike | null>(null);
   // 搜索竞态保护：只有最后一次请求的结果才会写状态
   const searchSeqRef = useRef(0);
+  const tipSeqRef = useRef(0);
+  const skipTipFetchRef = useRef(false);
 
   const mapConfigured = Boolean(jsapiKey && securityCode);
 
@@ -217,6 +239,7 @@ export function SelectionWorkbench({
     setTrafficFocus(null);
     setCoverage(null);
     setSearchResults([]);
+    setInputTips([]);
     setSearchKw("");
     clearRoute();
     setFocus({ lng: center[0], lat: center[1], token: Date.now() });
@@ -228,14 +251,11 @@ export function SelectionWorkbench({
     if (!mapConfigured) return;
     let cancelled = false;
     loadAmap(jsapiKey, securityCode)
-      .then((AMap) => loadPlugins(AMap, ["AMap.PlaceSearch", "AMap.Driving"]).then(() => AMap))
+      .then((AMap) => loadPlugins(AMap, ["AMap.PlaceSearch"]).then(() => AMap))
       .then((AMap) => {
         if (cancelled) return;
         if (AMap.PlaceSearch) {
           placeSearchRef.current = new AMap.PlaceSearch({ city: cityName, citylimit: true, pageSize: 10, pageIndex: 1, extensions: "base" });
-        }
-        if (AMap.Driving) {
-          drivingRef.current = new AMap.Driving({ policy: 0, extensions: "base" });
         }
       })
       .catch(() => undefined);
@@ -244,11 +264,38 @@ export function SelectionWorkbench({
     };
   }, [mapConfigured, jsapiKey, securityCode, cityName]);
 
+  // 地址输入提示：2 个字以上触发，短延迟防抖；选中提示后不再次自动弹出。
+  useEffect(() => {
+    if (skipTipFetchRef.current) {
+      skipTipFetchRef.current = false;
+      setInputTips([]);
+      return;
+    }
+    const kw = searchKw.trim();
+    const seq = ++tipSeqRef.current;
+    if (kw.length < 2) {
+      setInputTips([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void api.post<{ tips: InputTip[] }>("/api/spatial/inputtips", { keywords: kw, city: cityName })
+        .then((r) => {
+          if (seq === tipSeqRef.current) setInputTips(r.tips.slice(0, 8));
+        })
+        .catch(() => {
+          if (seq === tipSeqRef.current) setInputTips([]);
+        });
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [searchKw, cityName]);
+
   // ===== 搜索：服务端优先，JSAPI 兜底；带竞态保护 =====
   async function runSearch() {
     const kw = searchKw.trim();
     if (!kw) return;
     const seq = ++searchSeqRef.current;
+    tipSeqRef.current += 1;
+    setInputTips([]);
     setBusy("search");
     setMsg(null);
     setSearchResults([]); // 新搜索先清旧结果（M2）
@@ -292,9 +339,29 @@ export function SelectionWorkbench({
   function focusOn(hit: SearchHit) {
     if (hit.lng === null || hit.lat === null) return;
     setFocus({ lng: hit.lng, lat: hit.lat, token: Date.now() });
-    setTrafficFocus({ lng: hit.lng, lat: hit.lat, label: hit.name });
+    setTrafficFocus({ lng: hit.lng, lat: hit.lat, label: hit.name, address: hit.address ?? null });
     setNearby(null);
     setNearbyLabel("");
+  }
+
+  function chooseTip(tip: InputTip) {
+    if (!tip.location) return;
+    const [lngRaw, latRaw] = tip.location.split(",");
+    const lng = Number(lngRaw);
+    const lat = Number(latRaw);
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
+    if (tip.name !== searchKw) skipTipFetchRef.current = true;
+    setSearchKw(tip.name);
+    setInputTips([]);
+    focusOn({
+      id: tip.id ?? `tip:${tip.name}:${tip.location}`,
+      name: tip.name,
+      address: tip.address,
+      lng,
+      lat,
+      categoryKey: "searched",
+      adcode: tip.adcode,
+    });
   }
 
   async function saveSearchPoi(p: SearchHit) {
@@ -323,7 +390,7 @@ export function SelectionWorkbench({
     }
   }
 
-  async function runNearby(center: { lng: number; lat: number }, label = "周边分析中心") {
+  async function runNearby(center: { lng: number; lat: number }, label = "周边分析中心", address?: string | null) {
     setBusy("nearby");
     setMsg(null);
     clearRoute();
@@ -331,7 +398,7 @@ export function SelectionWorkbench({
       const r = await api.post<NearbyResult>("/api/spatial/nearby", { lng: center.lng, lat: center.lat, radii: [500, 1000, 2000] });
       setNearby(r);
       setNearbyLabel(label);
-      setTrafficFocus({ lng: center.lng, lat: center.lat, label });
+      setTrafficFocus({ lng: center.lng, lat: center.lat, label, address: address ?? null });
       const okCount = r.byCategory.filter((c) => c.queried).length;
       const failed = r.byCategory.filter((c) => c.status === "failed").length;
       flash(
@@ -380,33 +447,22 @@ export function SelectionWorkbench({
       clearRoute();
       return;
     }
-    if (!drivingRef.current) {
-      flash("err", "路径服务不可用：需 JSAPI Key（插件通路）");
-      return;
-    }
     setBusy("route");
     try {
-      const d = drivingRef.current;
-      const result = await new Promise<DrivingRouteResult>((resolve, reject) => {
-        d.search([picked.lng, picked.lat], [cand.lng, cand.lat], (status, res) => {
-          if (status === "complete" && res.routes?.length) resolve(res);
-          else reject(new Error(res.info || "路径规划无结果"));
-        });
+      const result = await api.post<{ distanceM: number; durationS: number; path: Array<[number, number]>; mode: RouteMode }>("/api/spatial/route", {
+        mode: routeMode,
+        origin: `${picked.lng},${picked.lat}`,
+        destination: `${cand.lng},${cand.lat}`,
+        city: cityName,
       });
-      const first = result.routes![0]!;
-      // 取高德返回的真实路径坐标（steps[].path），绝不自行插值生成
-      const path: Array<[number, number]> = [];
-      for (const step of first.steps ?? []) {
-        for (const pt of step.path ?? []) path.push([pt.getLng(), pt.getLat()]);
-      }
-      if (path.length < 2) {
+      if (result.path.length < 2) {
         clearRoute();
         flash("err", "高德未返回路线坐标，无法绘制路径（不自行生成）");
         return;
       }
-      setRouteLine(path);
-      setRouteInfo({ distanceM: first.distance, durationS: first.time });
-      flash("ok", `驾车路径已绘制：${first.distance}m / 约 ${Math.round(first.time / 60)} 分钟（真实路网坐标 ${path.length} 点）`);
+      setRouteLine(result.path);
+      setRouteInfo({ distanceM: result.distanceM, durationS: result.durationS, mode: result.mode });
+      flash("ok", `${ROUTE_MODE_LABEL[result.mode]}路径已绘制：${result.distanceM}m / 约 ${Math.round(result.durationS / 60)} 分钟（真实路网坐标 ${result.path.length} 点）`);
     } catch (e) {
       clearRoute();
       flash("err", e instanceof Error ? e.message : "路径规划失败");
@@ -428,12 +484,12 @@ export function SelectionWorkbench({
       if (c.duplicated) {
         flash("info", c.message ?? "同城已有相近候选，已复用");
         setSelectedId(c.id);
-        setTrafficFocus({ lng: c.lng, lat: c.lat, label: c.name });
+        setTrafficFocus({ lng: c.lng, lat: c.lat, label: c.name, address: c.address ?? null });
         return;
       }
       setCandidates((cs) => [...cs, c]);
       setSelectedId(c.id);
-      setTrafficFocus({ lng: c.lng, lat: c.lat, label: c.name });
+      setTrafficFocus({ lng: c.lng, lat: c.lat, label: c.name, address: c.address ?? null });
       flash("ok", "候选已创建，可执行周边分析与评分");
     } catch (e) {
       flash("err", e instanceof ApiClientError ? e.message : "创建失败");
@@ -570,7 +626,7 @@ export function SelectionWorkbench({
             if (kind === "candidate" && id) {
               setSelectedId(id);
               const candidate = candidates.find((c) => c.id === id);
-              if (candidate) setTrafficFocus({ lng: candidate.lng, lat: candidate.lat, label: candidate.name });
+              if (candidate) setTrafficFocus({ lng: candidate.lng, lat: candidate.lat, label: candidate.name, address: candidate.address ?? null });
             }
             // 切换选中对象时清理旧路线，避免"看起来还是上一个候选的路径"
             if (kind !== "candidate") clearRoute();
@@ -580,7 +636,7 @@ export function SelectionWorkbench({
               setPicked(e);
               setNearby(null);
               setNearbyLabel("");
-              setTrafficFocus({ lng: e.lng, lat: e.lat, label: "地图选点" });
+              setTrafficFocus({ lng: e.lng, lat: e.lat, label: "地图选点", address: null });
               clearRoute();
               flash("info", "已选点。点击「周边分析」触发真实数据查询");
             }
@@ -623,6 +679,22 @@ export function SelectionWorkbench({
                 <Search size={14} />
               </Button>
             </div>
+            {inputTips.length > 0 && (
+              <div className="max-h-44 space-y-1 overflow-y-auto rounded-lg border border-surface-border bg-white p-1">
+                {inputTips.map((tip, i) => (
+                  <button
+                    key={`${tip.id ?? tip.name}-${i}`}
+                    type="button"
+                    onClick={() => chooseTip(tip)}
+                    disabled={!tip.location}
+                    className="block w-full rounded p-1 text-left text-xs transition-colors hover:bg-surface-muted disabled:cursor-default disabled:opacity-50"
+                  >
+                    <div className="truncate font-medium">{tip.name}</div>
+                    <div className="truncate text-[10px] text-ink-muted">{tip.address || tip.district || "—"}</div>
+                  </button>
+                ))}
+              </div>
+            )}
             {busy === "search" && <Loading label="检索中" />}
             {searchResults.length > 0 && (
               <div className="max-h-48 space-y-1 overflow-y-auto">
@@ -791,7 +863,7 @@ export function SelectionWorkbench({
                 <div>
                   <CardTitle>客流代理（POI 需求指数）</CardTitle>
                   <CardDescription>
-                    分析地址：{trafficFocus.label}（{trafficFocus.lng.toFixed(5)}, {trafficFocus.lat.toFixed(5)}）。
+                    分析地址：{trafficFocus.label}{trafficFocus.address ? ` · ${trafficFocus.address}` : ""}（{trafficFocus.lng.toFixed(5)}, {trafficFocus.lat.toFixed(5)}）。
                     按库内需求 POI 的类别权重求和并归一；这是代理指标，不是实际客流。
                   </CardDescription>
                 </div>
@@ -918,7 +990,7 @@ export function SelectionWorkbench({
                     type="button"
                     onClick={() => {
                       setSelectedId(c.id);
-                      setTrafficFocus({ lng: c.lng, lat: c.lat, label: c.name });
+                      setTrafficFocus({ lng: c.lng, lat: c.lat, label: c.name, address: c.address ?? null });
                       clearRoute();
                       setFocus({ lng: c.lng, lat: c.lat, token: Date.now() });
                     }}
@@ -931,6 +1003,7 @@ export function SelectionWorkbench({
                       <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
                       {c.latestScore ? <Badge tone="teal">{c.latestScore.total}</Badge> : <Badge tone="gray">未评分</Badge>}
                     </div>
+                    {c.address && <div className="mt-0.5 truncate text-[10px] text-ink-muted">{c.address}</div>}
                     <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-ink-muted">
                       <span>完整度 {completeness === null ? "未取数" : `${Math.round(completeness * 100)}%`}</span>
                       {status === "partial" && <span className="text-warning">· 部分完整</span>}
@@ -941,16 +1014,34 @@ export function SelectionWorkbench({
               })}
             </div>
             {selectedCandidate && (
-              <div className="flex flex-wrap gap-1.5">
-                <Button size="sm" variant="outline" onClick={() => void runRoute()} disabled={busy === "route" || !picked}>
-                  <RouteIcon size={12} /> 选点→候选驾车
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => void runNearby({ lng: selectedCandidate.lng, lat: selectedCandidate.lat }, selectedCandidate.name)} disabled={busy === "nearby"}>
-                  <Play size={12} /> 候选周边
-                </Button>
-                {(routeLine || routeInfo) && (
-                  <Button size="sm" variant="ghost" onClick={clearRoute}><X size={12} /> 清除路线</Button>
-                )}
+              <div className="space-y-1.5">
+                <label className="flex items-center gap-1.5 text-[11px] text-ink-muted">
+                  出行方式
+                  <select
+                    value={routeMode}
+                    onChange={(e) => {
+                      setRouteMode(e.target.value as RouteMode);
+                      clearRoute();
+                    }}
+                    className="h-8 rounded-lg border border-surface-border bg-white px-2 text-[12px] text-ink"
+                    aria-label="出行方式"
+                  >
+                    {(Object.keys(ROUTE_MODE_LABEL) as RouteMode[]).map((mode) => (
+                      <option key={mode} value={mode}>{ROUTE_MODE_LABEL[mode]}</option>
+                    ))}
+                  </select>
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  <Button size="sm" variant="outline" onClick={() => void runRoute()} disabled={busy === "route" || !picked}>
+                    <RouteIcon size={12} /> 选点→候选{ROUTE_MODE_LABEL[routeMode]}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => void runNearby({ lng: selectedCandidate.lng, lat: selectedCandidate.lat }, selectedCandidate.name, selectedCandidate.address ?? null)} disabled={busy === "nearby"}>
+                    <Play size={12} /> 候选周边
+                  </Button>
+                  {(routeLine || routeInfo) && (
+                    <Button size="sm" variant="ghost" onClick={clearRoute}><X size={12} /> 清除路线</Button>
+                  )}
+                </div>
               </div>
             )}
             {!picked && selectedCandidate && (
@@ -958,7 +1049,8 @@ export function SelectionWorkbench({
             )}
             {routeInfo && (
               <div className="rounded-lg bg-accent-soft p-2 text-xs text-accent">
-                驾车 {routeInfo.distanceM}m · 约 {Math.round(routeInfo.durationS / 60)} 分钟（速度优先策略，当前路况）
+                {ROUTE_MODE_LABEL[routeInfo.mode]} {routeInfo.distanceM}m · 约 {Math.round(routeInfo.durationS / 60)} 分钟
+                {routeInfo.mode === "driving" ? "（速度优先策略，当前路况）" : ""}
                 {routeLine ? ` · 已按真实路网绘制 ${routeLine.length} 个坐标点` : ""}
               </div>
             )}

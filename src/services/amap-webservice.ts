@@ -25,6 +25,27 @@ export interface AmapPoi {
   typecode?: string;
 }
 
+export interface AmapRegeo {
+  formatted_address?: string;
+  addressComponent?: {
+    adcode?: string;
+    district?: string;
+    city?: string;
+    province?: string;
+    township?: string;
+  };
+}
+
+export interface AmapTip {
+  id?: string;
+  name?: string;
+  district?: string;
+  adcode?: string;
+  location?: string;
+  address?: string | string[];
+  typecode?: string;
+}
+
 interface AmapBaseResp {
   status: string;
   info: string;
@@ -108,9 +129,174 @@ export async function geocode(address: string, city?: string) {
   return body.geocodes ?? [];
 }
 
+/** 输入提示：地址搜索自动补全。 */
+export async function inputTips(keywords: string, city: string): Promise<AmapTip[]> {
+  const body = await call<AmapBaseResp & { tips?: AmapTip[] }>("/v3/assistant/inputtips", {
+    keywords,
+    city,
+    citylimit: "true",
+    datatype: "all",
+  });
+  return body.tips ?? [];
+}
+
+/** 逆地理编码：坐标系 GCJ02。单个地址查询。 */
+export async function reverseGeocode(location: string): Promise<AmapRegeo | null> {
+  const body = await call<AmapBaseResp & { regeocode?: AmapRegeo }>("/v3/geocode/regeo", {
+    location,
+    extensions: "base",
+  });
+  return body.regeocode ?? null;
+}
+
+/**
+ * 批量逆地理编码：高德 batch=true，最多 20 个坐标/次。
+ * 返回顺序与输入 coordinates 一致；生产数据补全脚本使用。
+ */
+export async function reverseGeocodeBatch(locations: string[]): Promise<AmapRegeo[]> {
+  const out: AmapRegeo[] = [];
+  for (let i = 0; i < locations.length; i += 20) {
+    const chunk = locations.slice(i, i + 20);
+    const body = await call<AmapBaseResp & { regeocodes?: AmapRegeo[] }>("/v3/geocode/regeo", {
+      location: chunk.join("|"),
+      batch: "true",
+      extensions: "base",
+    });
+    out.push(...(body.regeocodes ?? []));
+  }
+  return out;
+}
+
 export async function drivingRoute(origin: string, destination: string) {
   const body = await call<
     AmapBaseResp & { route?: { paths?: Array<{ distance: string; duration: string }> } }
   >("/v3/direction/driving", { origin, destination, strategy: "0", extensions: "base" });
   return body.route?.paths ?? [];
+}
+
+export type AmapRouteMode = "driving" | "walking" | "bicycling" | "transit";
+
+export interface AmapRouteResult {
+  mode: AmapRouteMode;
+  distanceM: number;
+  durationS: number;
+  path: Array<[number, number]>;
+}
+
+interface AmapDirectionStep {
+  polyline?: string;
+}
+
+interface AmapDirectionPath {
+  distance?: string | number;
+  duration?: string | number;
+  steps?: AmapDirectionStep[];
+}
+
+interface AmapDirectionResponse extends AmapBaseResp {
+  route?: { paths?: AmapDirectionPath[] };
+}
+
+interface AmapBicyclingResponse {
+  errcode?: number | string;
+  errmsg?: string;
+  data?: { paths?: AmapDirectionPath[] };
+}
+
+interface AmapTransitSegment {
+  walking?: { steps?: AmapDirectionStep[] };
+  bus?: { buslines?: Array<{ polyline?: string }> };
+}
+
+interface AmapTransitResponse extends AmapBaseResp {
+  route?: { transits?: Array<{ distance?: string | number; duration?: string | number; segments?: AmapTransitSegment[] }> };
+}
+
+function pathFromPolylines(polylines: Array<string | undefined>): Array<[number, number]> {
+  const path: Array<[number, number]> = [];
+  for (const polyline of polylines) {
+    if (!polyline) continue;
+    for (const point of polyline.split(";")) {
+      const [lngRaw, latRaw] = point.split(",");
+      const lng = Number(lngRaw);
+      const lat = Number(latRaw);
+      if (Number.isFinite(lng) && Number.isFinite(lat)) path.push([lng, lat]);
+    }
+  }
+  return path;
+}
+
+function pathFromDirection(response: AmapDirectionResponse): AmapRouteResult | null {
+  const first = response.route?.paths?.[0];
+  if (!first) return null;
+  const path = pathFromPolylines((first.steps ?? []).map((step) => step.polyline));
+  return {
+    mode: "driving",
+    distanceM: Number(first.distance) || 0,
+    durationS: Number(first.duration) || 0,
+    path,
+  };
+}
+
+/** 路线规划：驾车/步行/骑行/公交；全部走服务端高德 Web 服务，返回真实路网坐标。 */
+export async function routePlan(
+  mode: AmapRouteMode,
+  origin: string,
+  destination: string,
+  cityName?: string,
+): Promise<AmapRouteResult | null> {
+  if (mode === "driving" || mode === "walking") {
+    const body = await call<AmapDirectionResponse>(
+      mode === "driving" ? "/v3/direction/driving" : "/v3/direction/walking",
+      mode === "driving"
+        ? { origin, destination, strategy: "0", extensions: "base" }
+        : { origin, destination },
+    );
+    const result = pathFromDirection(body);
+    return result ? { ...result, mode } : null;
+  }
+
+  if (mode === "bicycling") {
+    const key = getServerEnv().AMAP_WEBSERVICE_KEY;
+    if (!key) throw Errors.notConfigured("高德 Web 服务 Key（AMAP_WEBSERVICE_KEY）");
+    const url = new URL("/v4/direction/bicycling", BASE);
+    for (const [k, v] of Object.entries({ key, origin, destination })) url.searchParams.set(k, v);
+    const res = await getJson<AmapBicyclingResponse>(url, { timeoutMs: 15000, attempts: 2 });
+    if (res.status !== 200) throw Errors.upstream("高德 Web 服务", { httpStatus: res.status });
+    if (String(res.body.errcode ?? "0") !== "0") {
+      logger.warn("amap_webservice_error", { infocode: String(res.body.errcode ?? ""), info: res.body.errmsg ?? "" });
+      throw Errors.upstream("高德 Web 服务", { infocode: res.body.errcode, info: res.body.errmsg });
+    }
+    const first = res.body.data?.paths?.[0];
+    if (!first) return null;
+    return {
+      mode,
+      distanceM: Number(first.distance) || 0,
+      durationS: Number(first.duration) || 0,
+      path: pathFromPolylines((first.steps ?? []).map((step) => step.polyline)),
+    };
+  }
+
+  if (!cityName) throw Errors.invalid("公交路线需要当前城市名称");
+  const body = await call<AmapTransitResponse>("/v3/direction/transit/integrated", {
+    origin,
+    destination,
+    city: cityName,
+    cityd: cityName,
+    strategy: "0",
+    nightflag: "0",
+  });
+  const plan = body.route?.transits?.[0];
+  if (!plan) return null;
+  const segments = plan.segments ?? [];
+  const path = pathFromPolylines([
+    ...segments.flatMap((segment) => (segment.walking?.steps ?? []).map((step) => step.polyline)),
+    ...segments.flatMap((segment) => (segment.bus?.buslines ?? []).map((line) => line.polyline)),
+  ]);
+  return {
+    mode,
+    distanceM: Number(plan.distance) || 0,
+    durationS: Number(plan.duration) || 0,
+    path,
+  };
 }

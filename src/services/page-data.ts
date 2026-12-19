@@ -24,7 +24,7 @@ export async function getPois(cityKey: string) {
   const pois = await prisma.poi.findMany({ where: { cityKey }, orderBy: { category: "asc" } });
   return pois.map((p) => {
     const raw = p.rawPayload && typeof p.rawPayload === "object" ? (p.rawPayload as { address?: unknown }) : null;
-    const address = typeof raw?.address === "string"
+    const rawAddress = typeof raw?.address === "string"
       ? raw.address
       : Array.isArray(raw?.address)
         ? raw.address.filter((part): part is string => typeof part === "string").join(" ")
@@ -38,7 +38,7 @@ export async function getPois(cityKey: string) {
       adcode: p.adcode,
       cityKey: p.cityKey,
       source: p.source,
-      address: address || null,
+      address: p.address ?? rawAddress ?? null,
     };
   });
 }
@@ -65,6 +65,7 @@ export async function getCandidates(cityKey: string) {
       lat: c.lat,
       cityKey: c.cityKey,
       adcode: c.adcode,
+      address: c.address,
       status: c.status,
       note: c.note,
       createdAt: c.createdAt.toISOString(),

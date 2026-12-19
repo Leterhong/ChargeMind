@@ -17,6 +17,8 @@ model Poi {
   lng               Float
   lat               Float
   adcode            String?
+  /// 高德逆地理编码补全的街道地址（不是原始 place/around 响应）
+  address           String?
   /// 城市归属（V2.3：值为 6 位市级 adcode，如 440300）
   cityKey           String?
   /// 数据集版本（该记录由哪一版城市数据集采集而来）
@@ -46,6 +48,8 @@ model Candidate {
   name            String
   lng             Float
   lat             Float
+  /// 高德逆地理编码补全的街道地址
+  address         String?
   /// 城市归属（V2.3：值为 6 位市级 adcode；禁止跨城市混算）
   cityKey         String
   adcode          String?

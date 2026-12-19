@@ -19,6 +19,7 @@ export interface CandidateDto {
   lat: number;
   cityKey?: string;
   adcode?: string | null;
+  address?: string | null;
   status: string;
   note: string | null;
   createdAt: string;

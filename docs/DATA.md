@@ -31,7 +31,8 @@
 
 ## 4. 数据模型（核心）
 
-- `Poi`：以高德 poiId 为业务主键；保存 name/category/lng/lat/adcode/cityKey/source/rawPayload/fingerprint/status/datasetVersion；
+- `Poi`：以高德 poiId 为业务主键；保存 name/category/lng/lat/address/adcode/cityKey/source/rawPayload/fingerprint/status/datasetVersion；
+- `Candidate`：候选点另外保存逆地理编码补全的 `address`；地址是补充字段，不覆盖原始采集 payload；
 - `CityDataset`：每城市独立统计，类别完整度口径与空间覆盖率分离；
 - `CityDataSnapshot`：城市数据版本快照、类别分布、质量档案、数据指纹；
 - `PoiChange`：insert / update / reactivated 等变更审计（不物理删除历史记录）；
@@ -57,6 +58,7 @@
 ## 7. 第三方依赖
 
 - 高德开放平台：地图 JSAPI、Web 服务 API、行政区划与 POI 数据；
+- 地址补全使用高德逆地理编码；选址页搜索使用输入提示；可达性分析使用驾车/步行/骑行/公交路径规划；
 - 用户自配模型服务（如 DeepSeek）：模型推理；
 - 以上服务均有独立服务条款与配额，使用时需遵守各自协议。
 

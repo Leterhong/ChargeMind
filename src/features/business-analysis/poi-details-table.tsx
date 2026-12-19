@@ -11,6 +11,7 @@ export interface PoiDetailRow {
   name: string;
   category: string;
   adcode: string | null;
+  address?: string | null;
   source: string;
 }
 
@@ -31,7 +32,7 @@ export function PoiDetailsTable({ pois }: { pois: PoiDetailRow[] }) {
     return pois.filter((p) => {
       if (category !== "all" && p.category !== category) return false;
       if (source !== "all" && p.source !== source) return false;
-      if (kw && !p.name.toLowerCase().includes(kw) && !(p.adcode ?? "").includes(kw)) return false;
+      if (kw && !p.name.toLowerCase().includes(kw) && !(p.adcode ?? "").includes(kw) && !(p.address ?? "").toLowerCase().includes(kw)) return false;
       return true;
     });
   }, [pois, q, category, source]);
@@ -52,7 +53,7 @@ export function PoiDetailsTable({ pois }: { pois: PoiDetailRow[] }) {
           <div>
             <CardTitle>POI 明细（{pois.length.toLocaleString()} 条）</CardTitle>
             <CardDescription>
-              全部来自真实调用结果；坐标 GCJ02。支持按名称、类别、来源筛选，默认折叠；展开后每页 50 条。
+              全部来自真实调用结果；坐标 GCJ02，地址由高德逆地理编码补全。支持按名称、类别、来源、地址筛选，默认折叠；展开后每页 50 条。
             </CardDescription>
           </div>
           <button
@@ -76,7 +77,7 @@ export function PoiDetailsTable({ pois }: { pois: PoiDetailRow[] }) {
                 <input
                   value={q}
                   onChange={(e) => updateFilter(() => setQ(e.target.value))}
-                  placeholder="输入 POI 名称或 6 位行政区代码"
+                   placeholder="输入 POI 名称、地址或 6 位行政区代码"
                   className="h-8 w-full rounded-lg border border-surface-border bg-white pl-7 pr-2 text-[12px] text-ink outline-none focus:border-primary"
                 />
               </span>
@@ -113,6 +114,7 @@ export function PoiDetailsTable({ pois }: { pois: PoiDetailRow[] }) {
               <thead>
                 <tr>
                   <th>名称</th>
+                  <th>地址</th>
                   <th>类别</th>
                   <th>行政区</th>
                   <th>来源</th>
@@ -122,6 +124,7 @@ export function PoiDetailsTable({ pois }: { pois: PoiDetailRow[] }) {
                 {rows.map((p) => (
                   <tr key={p.id}>
                     <td>{p.name}</td>
+                    <td className="max-w-[260px] truncate text-[11px] text-ink-muted">{p.address ?? "—"}</td>
                     <td>
                       <Badge tone={p.category === "charging_station" ? "red" : p.category === "metro_station" ? "blue" : "teal"}>
                         {CATEGORY_LABELS[p.category] ?? "其他"}
@@ -133,7 +136,7 @@ export function PoiDetailsTable({ pois }: { pois: PoiDetailRow[] }) {
                 ))}
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={4} className="py-8 text-center text-[12px] text-ink-muted">没有匹配的 POI，请调整筛选条件</td>
+                    <td colSpan={5} className="py-8 text-center text-[12px] text-ink-muted">没有匹配的 POI，请调整筛选条件</td>
                   </tr>
                 )}
               </tbody>

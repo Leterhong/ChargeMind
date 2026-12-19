@@ -5,6 +5,7 @@ import { requireAdmin, requireAdminOnly } from "@/lib/auth";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { cityFromAdcode, cityFromCoords, normalizeCityKey } from "@/lib/city";
 import { haversineM } from "@/services/scoring";
+import { reverseGeocode } from "@/services/amap-webservice";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +41,7 @@ export async function GET(req: Request) {
         lat: c.lat,
         cityKey: c.cityKey,
         adcode: c.adcode,
+        address: c.address,
         status: c.status,
         note: c.note,
         createdAt: c.createdAt.toISOString(),
@@ -87,7 +89,7 @@ export async function POST(req: Request) {
     // 同城重复检测：15m 内视为同一位置（避免连点重复建点）
     const sameCity = await prisma.candidate.findMany({
       where: { cityKey },
-      select: { id: true, name: true, lng: true, lat: true },
+      select: { id: true, name: true, lng: true, lat: true, address: true },
     });
     const duplicate = sameCity.find((c) => haversineM(c.lng, c.lat, body.lng, body.lat) <= 15);
     if (duplicate) {
@@ -99,6 +101,7 @@ export async function POST(req: Request) {
           lng: duplicate.lng,
           lat: duplicate.lat,
           cityKey,
+          address: duplicate.address,
           duplicated: true,
           message: `同城 ${d}m 内已存在候选「${duplicate.name}」，已复用该候选`,
         },
@@ -106,8 +109,18 @@ export async function POST(req: Request) {
       );
     }
 
+    // V2.14：用高德逆地理编码补全候选地址；上游失败不影响建点，地址保留为空。
+    let address: string | null = null;
+    let regeoAdcode: string | null = null;
+    try {
+      const regeo = await reverseGeocode(`${body.lng},${body.lat}`);
+      address = regeo?.formatted_address ?? null;
+      regeoAdcode = regeo?.addressComponent?.adcode ?? null;
+    } catch {
+      address = null;
+    }
     const c = await prisma.candidate.create({
-      data: { name: body.name, lng: body.lng, lat: body.lat, note: body.note, cityKey, adcode: body.adcode ?? null },
+      data: { name: body.name, lng: body.lng, lat: body.lat, note: body.note, cityKey, adcode: body.adcode ?? regeoAdcode, address },
     });
     return ok(
       {
@@ -117,6 +130,7 @@ export async function POST(req: Request) {
         lat: c.lat,
         cityKey: c.cityKey,
         adcode: c.adcode,
+        address: c.address,
         status: c.status,
         note: c.note,
         createdAt: c.createdAt.toISOString(),
