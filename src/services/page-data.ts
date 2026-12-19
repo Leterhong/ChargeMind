@@ -22,7 +22,25 @@ export async function getPageConfig() {
 /** POI 列表（**按城市过滤**，V2.2 城市隔离） */
 export async function getPois(cityKey: string) {
   const pois = await prisma.poi.findMany({ where: { cityKey }, orderBy: { category: "asc" } });
-  return pois.map((p) => ({ id: p.id, name: p.name, category: p.category, lng: p.lng, lat: p.lat, adcode: p.adcode, cityKey: p.cityKey, source: p.source }));
+  return pois.map((p) => {
+    const raw = p.rawPayload && typeof p.rawPayload === "object" ? (p.rawPayload as { address?: unknown }) : null;
+    const address = typeof raw?.address === "string"
+      ? raw.address
+      : Array.isArray(raw?.address)
+        ? raw.address.filter((part): part is string => typeof part === "string").join(" ")
+        : null;
+    return {
+      id: p.id,
+      name: p.name,
+      category: p.category,
+      lng: p.lng,
+      lat: p.lat,
+      adcode: p.adcode,
+      cityKey: p.cityKey,
+      source: p.source,
+      address: address || null,
+    };
+  });
 }
 
 /**
@@ -80,4 +98,3 @@ export async function getCityContext(cityKey: string) {
   }
   return { city, status };
 }
-

@@ -6,6 +6,7 @@ import { Errors } from "@/lib/errors";
 import { getDataset, computeDatasetStats, type DatasetStats } from "@/services/city-dataset";
 import { getBoundary } from "@/services/region";
 import { POI_CATEGORIES } from "@/config/poi-categories";
+import { DEMAND_PROXY_WEIGHTS } from "@/lib/demand-proxy";
 import {
   SPATIAL_ALGORITHM_VERSION,
   DEFAULT_MAX_CELLS,
@@ -56,18 +57,8 @@ export interface SpatialParams {
   force?: boolean;
 }
 
-/** 需求代理权重：仅影响相对排序，不等于真实需求量 */
-const DEMAND_WEIGHTS: Record<string, number> = {
-  residential: 1.0,
-  office: 1.0,
-  mall: 0.9,
-  transit_hub: 0.95,
-  consumption: 0.6,
-  education: 0.6,
-  sports: 0.5,
-  parking: 0.45,
-  gas_station: 0.35,
-};
+/** 需求代理权重：仅影响相对排序，不等于真实需求量（与地址级客流代理共用口径） */
+const DEMAND_WEIGHTS = DEMAND_PROXY_WEIGHTS;
 
 const DEMAND_KEYS = POI_CATEGORIES.filter((c) => c.key !== "charging_station").map((c) => c.key);
 

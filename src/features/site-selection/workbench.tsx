@@ -6,6 +6,14 @@ import type { PoiDto, CandidateDto } from "@/types";
 import { api, ApiClientError } from "@/lib/api-client";
 import { AmapView, type MapLayerDef, type MapLayerPoint, type MapClickEvent } from "@/components/map/amap-view";
 import { loadAmap, loadPlugins, type PlaceSearchLike, type PlaceSearchResult, type DrivingLike, type DrivingRouteResult } from "@/lib/amap-loader";
+import {
+  DEMAND_PROXY_RADIUS_M,
+  DEMAND_PROXY_WEIGHTS,
+  demandProxyHeatCells,
+  nearestDemandPoints,
+  proxyRelativeIndex,
+  summarizeDemandProxy,
+} from "@/lib/demand-proxy";
 import { CATEGORY_MAP, POI_CATEGORIES } from "@/config/poi-categories";
 import { CITIES } from "@/config/cities";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -130,6 +138,19 @@ function distM(a: { lng: number; lat: number }, b: { lng: number; lat: number })
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
+function proxyHeatColor(index: number): string {
+  if (index >= 75) return "#e02b2b";
+  if (index >= 50) return "#e8853d";
+  if (index >= 25) return "#1668dc";
+  return "#9bc2f0";
+}
+
+function proxyCategorySummary(counts: Record<string, number>): string {
+  const rows = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  if (rows.length === 0) return "1km 内库内需求 POI 为 0（不代表没有真实需求）";
+  return rows.map(([key, count]) => `${CATEGORY_MAP.get(key)?.label ?? key} ${count}`).join(" · ");
+}
+
 export function SelectionWorkbench({
   initialPois,
   initialCandidates,
@@ -156,7 +177,10 @@ export function SelectionWorkbench({
   const [pickMode, setPickMode] = useState(false);
   const [layerVisible, setLayerVisible] = useState<Record<string, boolean>>({});
   const [nearby, setNearby] = useState<NearbyResult | null>(null);
+  const [nearbyLabel, setNearbyLabel] = useState("");
   const [nearbyVisible, setNearbyVisible] = useState<Record<string, boolean>>({});
+  const [trafficFocus, setTrafficFocus] = useState<{ lng: number; lat: number; label: string } | null>(null);
+  const [showTrafficProxy, setShowTrafficProxy] = useState(true);
   const [coverage, setCoverage] = useState<CoverageResult | null>(null);
   const [coverageRadius, setCoverageRadius] = useState(500);
   const [showCoverage, setShowCoverage] = useState(false);
@@ -189,6 +213,8 @@ export function SelectionWorkbench({
     setSelectedId(null);
     setPicked(null);
     setNearby(null);
+    setNearbyLabel("");
+    setTrafficFocus(null);
     setCoverage(null);
     setSearchResults([]);
     setSearchKw("");
@@ -266,6 +292,9 @@ export function SelectionWorkbench({
   function focusOn(hit: SearchHit) {
     if (hit.lng === null || hit.lat === null) return;
     setFocus({ lng: hit.lng, lat: hit.lat, token: Date.now() });
+    setTrafficFocus({ lng: hit.lng, lat: hit.lat, label: hit.name });
+    setNearby(null);
+    setNearbyLabel("");
   }
 
   async function saveSearchPoi(p: SearchHit) {
@@ -294,13 +323,15 @@ export function SelectionWorkbench({
     }
   }
 
-  async function runNearby(center: { lng: number; lat: number }) {
+  async function runNearby(center: { lng: number; lat: number }, label = "周边分析中心") {
     setBusy("nearby");
     setMsg(null);
     clearRoute();
     try {
       const r = await api.post<NearbyResult>("/api/spatial/nearby", { lng: center.lng, lat: center.lat, radii: [500, 1000, 2000] });
       setNearby(r);
+      setNearbyLabel(label);
+      setTrafficFocus({ lng: center.lng, lat: center.lat, label });
       const okCount = r.byCategory.filter((c) => c.queried).length;
       const failed = r.byCategory.filter((c) => c.status === "failed").length;
       flash(
@@ -397,10 +428,12 @@ export function SelectionWorkbench({
       if (c.duplicated) {
         flash("info", c.message ?? "同城已有相近候选，已复用");
         setSelectedId(c.id);
+        setTrafficFocus({ lng: c.lng, lat: c.lat, label: c.name });
         return;
       }
       setCandidates((cs) => [...cs, c]);
       setSelectedId(c.id);
+      setTrafficFocus({ lng: c.lng, lat: c.lat, label: c.name });
       flash("ok", "候选已创建，可执行周边分析与评分");
     } catch (e) {
       flash("err", e instanceof ApiClientError ? e.message : "创建失败");
@@ -473,6 +506,41 @@ export function SelectionWorkbench({
   const selectedCandidate = candidates.find((c) => c.id === selectedId) ?? null;
   const analysisCircle = nearby ? { center: [nearby.center.lng, nearby.center.lat] as [number, number], radiusM: nearby.maxRadiusM } : null;
 
+  const trafficProxy = useMemo(() => {
+    if (!trafficFocus) return null;
+    const center = { lng: trafficFocus.lng, lat: trafficFocus.lat };
+    const currentSummary = summarizeDemandProxy(center, pois, DEMAND_PROXY_RADIUS_M);
+    const neighbors = nearestDemandPoints(center, pois, 2000, 6).map((row) => ({
+      point: row.point,
+      distanceM: row.distanceM,
+      summary: summarizeDemandProxy(row.point, pois, DEMAND_PROXY_RADIUS_M),
+    }));
+    const maxWeighted = [currentSummary.weightedCount, ...neighbors.map((n) => n.summary.weightedCount)].reduce(
+      (max, value) => Math.max(max, value),
+      0,
+    );
+    return {
+      current: { summary: currentSummary, index: proxyRelativeIndex(currentSummary.weightedCount, maxWeighted) },
+      neighbors: neighbors.map((n) => ({
+        ...n,
+        index: proxyRelativeIndex(n.summary.weightedCount, maxWeighted),
+      })),
+    };
+  }, [trafficFocus, pois]);
+
+  const trafficHeatCells = useMemo(() => {
+    if (!showTrafficProxy || !trafficFocus) return null;
+    return demandProxyHeatCells(trafficFocus, pois).map((cell) => ({
+      centerLng: cell.centerLng,
+      centerLat: cell.centerLat,
+      cellM: cell.cellM,
+      color: proxyHeatColor(cell.index),
+      opacity: 0.18 + (cell.index / 100) * 0.28,
+      label: `客流代理 ${cell.index}（本次格网相对值）`,
+      detail: `库内需求 POI 加权 ${cell.weightedCount.toFixed(1)}；代理指标，不是实际客流`,
+    }));
+  }, [showTrafficProxy, trafficFocus, pois]);
+
   // 覆盖格网：与盲区统计使用**同一** cell 与同一半径口径（M4）
   const activeRing = coverage?.blindspots?.rings.find((r) => r.serviceRadiusM === coverageRadius) ?? coverage?.blindspots?.rings[0] ?? null;
   const coverageCells =
@@ -495,10 +563,15 @@ export function SelectionWorkbench({
           selectedId={selectedId ?? (picked ? "picked-point" : null)}
           analysisCircle={analysisCircle}
           coverageCells={coverageCells}
+          spatialCells={trafficHeatCells}
           routeLine={routeLine}
           focusPoint={focus}
           onSelect={(id, kind) => {
-            if (kind === "candidate" && id) setSelectedId(id);
+            if (kind === "candidate" && id) {
+              setSelectedId(id);
+              const candidate = candidates.find((c) => c.id === id);
+              if (candidate) setTrafficFocus({ lng: candidate.lng, lat: candidate.lat, label: candidate.name });
+            }
             // 切换选中对象时清理旧路线，避免"看起来还是上一个候选的路径"
             if (kind !== "candidate") clearRoute();
           }}
@@ -506,6 +579,8 @@ export function SelectionWorkbench({
             if (pickMode) {
               setPicked(e);
               setNearby(null);
+              setNearbyLabel("");
+              setTrafficFocus({ lng: e.lng, lat: e.lat, label: "地图选点" });
               clearRoute();
               flash("info", "已选点。点击「周边分析」触发真实数据查询");
             }
@@ -580,7 +655,7 @@ export function SelectionWorkbench({
             </div>
             {picked && (
               <div className="flex flex-wrap gap-1.5">
-                <Button size="sm" onClick={() => void runNearby(picked)} disabled={busy === "nearby"}><Play size={13} /> 周边分析</Button>
+                <Button size="sm" onClick={() => void runNearby(picked, "地图选点")} disabled={busy === "nearby"}><Play size={13} /> 周边分析</Button>
                 <Button size="sm" variant="outline" onClick={() => void createCandidateFromPick()} disabled={busy === "create"}><Plus size={13} /> 建为候选</Button>
               </div>
             )}
@@ -644,7 +719,7 @@ export function SelectionWorkbench({
           <Card>
             <CardHeader>
               <CardTitle>周边设施（{nearby.byCategory.length} 类）</CardTitle>
-              <CardDescription>{nearby.meta.caliber}</CardDescription>
+              <CardDescription>{nearbyLabel ? `分析地址：${nearbyLabel} · ` : ""}{nearby.meta.caliber}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
               <div className="overflow-x-auto">
@@ -709,6 +784,102 @@ export function SelectionWorkbench({
           </Card>
         )}
 
+        {trafficFocus && (
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <CardTitle>客流代理（POI 需求指数）</CardTitle>
+                  <CardDescription>
+                    分析地址：{trafficFocus.label}（{trafficFocus.lng.toFixed(5)}, {trafficFocus.lat.toFixed(5)}）。
+                    按库内需求 POI 的类别权重求和并归一；这是代理指标，不是实际客流。
+                  </CardDescription>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Switch id="traffic-proxy-show" checked={showTrafficProxy} onCheckedChange={setShowTrafficProxy} aria-label="显示客流代理" />
+                  <Label htmlFor="traffic-proxy-show" className="text-[11px]">显示</Label>
+                </div>
+              </div>
+            </CardHeader>
+            {showTrafficProxy && trafficProxy && (
+              <CardContent className="space-y-2">
+                <div className="rounded-lg border border-surface-border bg-surface-muted/30 p-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-ink-muted">当前地址 · {trafficFocus.label}</span>
+                    <Badge tone="amber">代理</Badge>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
+                    <span className="text-2xl font-semibold text-primary-deep">{trafficProxy.current.index}</span>
+                    <span className="text-[11px] text-ink-muted">
+                      / 100（本卡片相对值）· 1km 加权需求 POI {trafficProxy.current.summary.weightedCount.toFixed(1)}
+                    </span>
+                  </div>
+                  <div className="mt-1 text-[10.5px] leading-relaxed text-ink-muted">
+                    POI 构成（未加权）：{proxyCategorySummary(trafficProxy.current.summary.counts)}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-1 text-[11px] font-medium">
+                    附近地址（2km 内最近 {trafficProxy.neighbors.length} 个需求点）
+                  </div>
+                  {trafficProxy.neighbors.length > 0 ? (
+                    <div className="overflow-x-auto">
+                      <table className="data-table text-[11px]">
+                        <thead>
+                          <tr>
+                            <th>地址 / POI</th>
+                            <th>类别</th>
+                            <th>距离</th>
+                            <th>1km 代理</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {trafficProxy.neighbors.map((n) => (
+                            <tr key={n.point.id}>
+                              <td className="min-w-[150px]">
+                                <div className="font-medium">{n.point.name}</div>
+                                {n.point.address && <div className="text-[10px] text-ink-muted">{n.point.address}</div>}
+                              </td>
+                              <td className="whitespace-nowrap">{CATEGORY_MAP.get(n.point.category)?.label ?? n.point.category}</td>
+                              <td className="whitespace-nowrap">{Math.round(n.distanceM)}m</td>
+                              <td className="whitespace-nowrap font-medium text-primary-deep">{n.index}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-warning">
+                      2km 内没有库内需求 POI，无法列出附近地址（不代表没有需求）。
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-ink-muted">
+                  <span className="font-medium">地图格网色阶：</span>
+                  <span className="inline-flex items-center gap-1"><i className="inline-block h-2 w-2 rounded-sm" style={{ background: "#9bc2f0" }} /> &lt;25</span>
+                  <span className="inline-flex items-center gap-1"><i className="inline-block h-2 w-2 rounded-sm" style={{ background: "#1668dc" }} /> 25-49</span>
+                  <span className="inline-flex items-center gap-1"><i className="inline-block h-2 w-2 rounded-sm" style={{ background: "#e8853d" }} /> 50-74</span>
+                  <span className="inline-flex items-center gap-1"><i className="inline-block h-2 w-2 rounded-sm" style={{ background: "#e02b2b" }} /> ≥75</span>
+                </div>
+
+                <details className="text-[10.5px] leading-relaxed text-ink-muted">
+                  <summary className="cursor-pointer font-medium">代理口径与局限（必读）</summary>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                    <li>
+                      代理指数 = 1km 内需求 POI 按类别权重（{Object.entries(DEMAND_PROXY_WEIGHTS).map(([key, weight]) => `${CATEGORY_MAP.get(key)?.label ?? key} ${weight}`).join("、")}）求和，
+                      再按本卡片地址集合的最大值归一为 0~100；
+                    </li>
+                    <li>地图格网为地址周边 500m 格网，按本次格网最大值归一；空白格表示库内没有该类需求 POI，不代表没有真实客流；</li>
+                    <li>这是库内 POI 驻留需求的代理指标，不是实际客流、车流或消费订单，不能作为投资回报预测。</li>
+                  </ul>
+                </details>
+              </CardContent>
+            )}
+          </Card>
+        )}
+
         <Card>
           <CardHeader>
             <CardTitle><Layers size={14} className="mr-1 inline" />图层管理</CardTitle>
@@ -747,6 +918,7 @@ export function SelectionWorkbench({
                     type="button"
                     onClick={() => {
                       setSelectedId(c.id);
+                      setTrafficFocus({ lng: c.lng, lat: c.lat, label: c.name });
                       clearRoute();
                       setFocus({ lng: c.lng, lat: c.lat, token: Date.now() });
                     }}
@@ -773,7 +945,7 @@ export function SelectionWorkbench({
                 <Button size="sm" variant="outline" onClick={() => void runRoute()} disabled={busy === "route" || !picked}>
                   <RouteIcon size={12} /> 选点→候选驾车
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => void runNearby({ lng: selectedCandidate.lng, lat: selectedCandidate.lat })} disabled={busy === "nearby"}>
+                <Button size="sm" variant="outline" onClick={() => void runNearby({ lng: selectedCandidate.lng, lat: selectedCandidate.lat }, selectedCandidate.name)} disabled={busy === "nearby"}>
                   <Play size={12} /> 候选周边
                 </Button>
                 {(routeLine || routeInfo) && (

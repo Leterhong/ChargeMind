@@ -9,6 +9,7 @@ export interface PoiDto {
   adcode: string | null;
   cityKey?: string | null;
   source: string;
+  address?: string | null;
 }
 
 export interface CandidateDto {
