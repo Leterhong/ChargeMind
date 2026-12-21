@@ -39,7 +39,7 @@ docs/assets/brand/social-preview.png
 `README.md` 已包含：
 
 - 中文品牌、原创吉祥物与项目定位；
-- 产品能力截图 `docs/assets/v27/map/11-colorful-site.png`；
+- 产品能力截图 `docs/assets/readme/dashboard.png`；
 - 技术栈徽章、架构图、快速开始；
 - 数据来源与高德 API 合规声明；
 - MIT LICENSE、贡献指南与安全策略；

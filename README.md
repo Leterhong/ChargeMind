@@ -1,16 +1,18 @@
-# 电策 <sub>ChargeMind</sub>
+<h1 align="center">电策 <sub>ChargeMind</sub></h1>
 
-**城市充电基础设施智能选址与投资决策平台**
+<p align="center"><strong>城市充电基础设施智能选址与投资决策平台</strong></p>
 
 <p align="center">
   <img src="public/mascot.svg" width="190" alt="电策吉祥物“策策”" />
 </p>
 
-[![Next.js](https://img.shields.io/badge/Next.js-15-111827?logo=nextdotjs&logoColor=white)](https://nextjs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![Prisma](https://img.shields.io/badge/Prisma-ORM-2D3748?logo=prisma&logoColor=white)](https://www.prisma.io/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+<p align="center">
+  <a href="https://nextjs.org/"><img src="https://img.shields.io/badge/Next.js-15-111827?logo=nextdotjs&amp;logoColor=white" alt="Next.js 15"></a>
+  <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&amp;logoColor=white" alt="TypeScript strict"></a>
+  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL-16-336791?logo=postgresql&amp;logoColor=white" alt="PostgreSQL 16"></a>
+  <a href="https://www.prisma.io/"><img src="https://img.shields.io/badge/Prisma-ORM-2D3748?logo=prisma&amp;logoColor=white" alt="Prisma ORM"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT"></a>
+</p>
 
 > 电策（ChargeMind）用**真实城市数据 + 受控空间分析 + 可追溯 AI 策略**回答一个问题：
 > **在哪个城市、哪个区域、以什么依据，布置值得进一步考察的充电基础设施？**
@@ -20,7 +22,7 @@
 **演示视频**：[competition/demo-video.mp4](competition/demo-video.mp4)（1920×1080、30 fps、3 分 50.9 秒；中文配音 + 烧录字幕；另附 [SRT 字幕](competition/demo-video.srt) 与 [旁白时间轴](competition/demo-video-narration.md)）
 
 <p align="center">
-  <img src="docs/assets/v27/map/11-colorful-site.png" width="880" alt="电策工作台" />
+  <img src="docs/assets/readme/dashboard.png" width="880" alt="电策工作台：城市投资态势总览与分区导航" />
 </p>
 
 ## 它能做什么
@@ -120,21 +122,6 @@ npm run dev
 - 采集受后台 Worker 的分钟/日配额保护；采集网格会跳过行政区划边界外的单元（不查询香港等境外坐标或邻市网格）。上游返回 `10045` 等配额错误时任务进入 `waiting_quota`，不会伪造入库或重试刷量。
 - 演示截图和种子数据仅用于说明产品形态，不构成投资收益、车流、订单、人口或功率数据。
 - 数据模型、来源、版本追踪与开发自测说明见 [docs/DATA.md](docs/DATA.md)。
-
-## 验证
-
-```bash
-npm run typecheck
-npm run build
-npm run test:unit
-npm run verify:regions
-npm run verify:datasets
-npm run test:spatial
-npm run verify:agent
-npm run test:e2e
-```
-
-> 真实高德采集会消耗 API 配额；没有配额时只能验证 Worker、配额暂停与本地状态机，不能宣称完成真实采集。
 
 ## 文档
 
