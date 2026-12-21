@@ -17,10 +17,6 @@
 > 电策（ChargeMind）用**真实城市数据 + 受控空间分析 + 可追溯 AI 策略**回答一个问题：
 > **在哪个城市、哪个区域、以什么依据，布置值得进一步考察的充电基础设施？**
 
-**在线演示**：<https://chargemind.lethehong.top>
-
-**演示视频**：[competition/demo-video.mp4](competition/demo-video.mp4)（1920×1080、30 fps、3 分 50.9 秒；中文配音 + 烧录字幕；另附 [SRT 字幕](competition/demo-video.srt) 与 [旁白时间轴](competition/demo-video-narration.md)）
-
 <p align="center">
   <img src="docs/assets/readme/dashboard.png" width="880" alt="电策工作台：城市投资态势总览与分区导航" />
 </p>
@@ -47,74 +43,6 @@
 
 > 吉祥物与标识为本项目原创 SVG 资产：`public/mascot.svg`、`src/app/icon.svg`。
 
-## 技术架构
-
-```text
-Next.js 15 App Router / React 19 / TypeScript Strict
-        │
-        ├── 全国城市 / 空间分析 / AI 调查 / 决策报告 / 高德地图
-        ├── 认证与会话 / SSRF 防护 / 限流 / 审计
-        ├── 空间引擎（纯函数）
-        └── AI 策略引擎（计划 / 假设 / 工具 / 证据 / 反思 / 反事实）
-        │
-Prisma / PostgreSQL
-        ├── 行政区划 / POI / 城市数据集 / 快照 / PoiChange
-        ├── Investigation / Revision / AgentTask / CandidateIdentity
-        ├── CollectionTask / Checkpoint / Attempt / Quota / Schedule
-        └── StrategyPlan / Hypothesis / Evidence / Decision / Report
-        │
-独立 Collection Worker（PostgreSQL SKIP LOCKED 领取）
-        └── 高德 Web 服务 API / 缓存 / 配额与退避
-```
-
-## 快速开始
-
-### Docker（推荐）
-
-```bash
-cp .env.example .env
-# 编辑 .env：至少配置 POSTGRES_PASSWORD、CONFIG_ENCRYPTION_KEY、ADMIN_PASSWORD
-# 可选：AMAP_WEBSERVICE_KEY、NEXT_PUBLIC_AMAP_JSAPI_KEY、NEXT_PUBLIC_AMAP_SECURITY_CODE
-# 首次部署若暂不配置 AMAP_WEBSERVICE_KEY，服务仍可启动，但全国行政区划不会自动导入；
-# 页面会提示配置后重启或执行 npm run db:seed:regions
-docker compose up -d --build
-# Web: http://localhost:8080  Worker: chargemind-worker-1
-```
-
-### 本地开发
-
-```bash
-npm install
-cp .env.example .env
-npx prisma migrate deploy
-npm run db:seed
-# 可选：npm run db:seed:regions（需要高德 Web 服务 Key）
-npm run dev
-```
-
-访问 `http://localhost:3000`：普通用户在 `/login` 使用邮箱注册/登录；管理员在 `/admin/login` 使用 `ADMIN_PASSWORD` 登录。
-
-公共部署模式下：
-
-- 普通用户入口：`/login`，邮箱注册/登录；用户库以邮箱唯一标识账号，后续切换邮箱验证码登录不需要重新注册；
-- 管理员入口：`/admin/login`，继续使用 `ADMIN_PASSWORD`，不要公开给普通用户；
-- 模型配置、调查、任务、会话、报告和投资案例跟随账号保存，跨设备登录可继续使用；需自行填写模型 API Key；
-- 共享城市 POI/候选/可行性数据由管理员维护，普通用户只读；
-- 旧版 `VISITOR_ACCESS_CODE` 邀请码保留为兼容回退入口（配置后登录页显示折叠入口）；同一浏览器旧访客数据在首次邮箱注册/登录后自动迁移到新账号。
-
-### 必需环境变量
-
-| 变量 | 说明 |
-|---|---|
-| `DATABASE_URL` | PostgreSQL 连接串 |
-| `CONFIG_ENCRYPTION_KEY` | 64 位十六进制（32 字节），用于加密模型密钥 |
-| `ADMIN_PASSWORD` | 管理员登录口令，无默认值 |
-| `AMAP_WEBSERVICE_KEY` | 高德 Web 服务 Key，服务端取数 |
-| `NEXT_PUBLIC_AMAP_JSAPI_KEY` | 高德 Web 端 JSAPI Key |
-| `NEXT_PUBLIC_AMAP_SECURITY_CODE` | 高德 JSAPI 安全密钥 |
-
-完整说明：[docs/environment.md](docs/environment.md)、[docs/v21-amap-setup.md](docs/v21-amap-setup.md)。
-
 ## 数据与合规
 
 - 业务 POI、行政区划等数据通过**高德开放平台官方 API**获取；仓库不包含生产数据库、真实 API Key 或商用 POI 全量导出。
@@ -126,12 +54,13 @@ npm run dev
 ## 文档
 
 - [架构说明](docs/architecture.md)
-- [数据合规与来源](docs/DATA.md)
+- [本地开发与部署指南](docs/deploy-docker.md)
 - [环境变量](docs/environment.md)
-- [Docker 部署](docs/deploy-docker.md)
+- [高德地图配置](docs/v21-amap-setup.md)
+- [数据合规与来源](docs/DATA.md)
 - [空间引擎与口径](docs/v24-spatial-engine.md)
 - [AI 投资调查](docs/v27-phase3-acceptance.md)
-- [全国城市数据采集](docs/v28-final-acceptance.md)
+- [全国城市数据采集](docs/v28-architecture.md)
 - [V2.10 策略执行与结果学习](docs/v210-phase12-strategy-execution-learning-report.md)
 - [开发与验证记录](docs/)
 

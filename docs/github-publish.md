@@ -40,10 +40,10 @@ docs/assets/brand/social-preview.png
 
 - 中文品牌、原创吉祥物与项目定位；
 - 产品能力截图 `docs/assets/readme/dashboard.png`；
-- 技术栈徽章、架构图、快速开始；
+- 技术栈徽章、核心能力概览与文档导航；
 - 数据来源与高德 API 合规声明；
 - MIT LICENSE、贡献指南与安全策略；
-- 文档索引。
+- 文档索引指向架构、部署、环境变量、配置、数据口径与阶段记录。
 
 ## GitHub Pages 说明
 
