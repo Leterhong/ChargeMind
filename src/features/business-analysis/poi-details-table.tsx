@@ -1,57 +1,110 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, Search } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronUp, LoaderCircle, Search } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/primitives";
 import { CATEGORY_LABELS } from "@/features/business-analysis/category-chart";
+import type { PoiPageData } from "@/features/business-analysis/poi-query";
+import { api, ApiClientError } from "@/lib/api-client";
 
-export interface PoiDetailRow {
-  id: string;
-  name: string;
+interface PoiFilters {
+  q: string;
   category: string;
-  adcode: string | null;
-  address?: string | null;
   source: string;
 }
 
-const PAGE_SIZE = 20;
+const EMPTY_FILTERS: PoiFilters = { q: "", category: "all", source: "all" };
 
-export function PoiDetailsTable({ pois }: { pois: PoiDetailRow[] }) {
+export function PoiDetailsTable({
+  initial,
+  categories,
+  sources,
+}: {
+  initial: PoiPageData;
+  categories: string[];
+  sources: string[];
+}) {
   const [open, setOpen] = useState(true);
-  const [q, setQ] = useState("");
-  const [category, setCategory] = useState("all");
-  const [source, setSource] = useState("all");
-  const [page, setPage] = useState(1);
+  const [keyword, setKeyword] = useState("");
+  const [filters, setFilters] = useState<PoiFilters>(EMPTY_FILTERS);
+  const [page, setPage] = useState(initial.page);
+  const [data, setData] = useState(initial);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const cacheRef = useRef(new Map<string, PoiPageData>());
 
-  const categories = useMemo(() => [...new Set(pois.map((p) => p.category))].sort(), [pois]);
-  const sources = useMemo(() => [...new Set(pois.map((p) => p.source))].sort(), [pois]);
+  // Debounce text search; select filters apply immediately.
+  useEffect(() => {
+    const nextQ = keyword.trim();
+    if (nextQ === filters.q) return;
+    const timer = window.setTimeout(() => {
+      setFilters((prev) => ({ ...prev, q: nextQ }));
+      setPage(1);
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [keyword, filters.q]);
 
-  const filtered = useMemo(() => {
-    const kw = q.trim().toLowerCase();
-    return pois.filter((p) => {
-      if (category !== "all" && p.category !== category) return false;
-      if (source !== "all" && p.source !== source) return false;
-      if (kw && !p.name.toLowerCase().includes(kw) && !(p.adcode ?? "").includes(kw) && !(p.address ?? "").toLowerCase().includes(kw)) return false;
-      return true;
-    });
-  }, [pois, q, category, source]);
+  useEffect(() => {
+    const initialQuery = page === initial.page && filters.q === "" && filters.category === "all" && filters.source === "all";
+    if (initialQuery) {
+      setData(initial);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+    const params = new URLSearchParams({ page: String(page) });
+    if (filters.q) params.set("q", filters.q);
+    if (filters.category !== "all") params.set("category", filters.category);
+    if (filters.source !== "all") params.set("source", filters.source);
+    const queryKey = params.toString();
+    const cached = cacheRef.current.get(queryKey);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+    let active = true;
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    api
+      .get<PoiPageData>(`/api/business-analysis/pois?${queryKey}`, { signal: controller.signal })
+      .then((next) => {
+        if (!active) return;
+        cacheRef.current.set(queryKey, next);
+        setData(next);
+        if (next.page !== page) setPage(next.page);
+      })
+      .catch((e) => {
+        if (!active) return;
+        setError(e instanceof ApiClientError ? e.message : "POI 列表加载失败，请重试");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [filters, page, initial, retry]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const current = Math.min(page, totalPages);
-  const rows = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
-
-  function updateFilter(fn: () => void) {
-    fn();
+  function changeSelect(name: "category" | "source", value: string) {
+    setFilters((prev) => ({ ...prev, [name]: value }));
     setPage(1);
+    setError(null);
   }
+
+  const hasFilters = Boolean(filters.q) || filters.category !== "all" || filters.source !== "all";
 
   return (
     <Card>
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <CardTitle>POI 明细（{pois.length.toLocaleString()} 条）</CardTitle>
+            <CardTitle>POI 明细（{data.totalAll.toLocaleString()} 条）</CardTitle>
             <CardDescription>
               全部来自真实调用结果；坐标 GCJ02，地址由高德逆地理编码补全。支持按名称、类别、来源、地址筛选；默认展开，每页 20 条，使用上一页 / 下一页翻页。
             </CardDescription>
@@ -68,16 +121,16 @@ export function PoiDetailsTable({ pois }: { pois: PoiDetailRow[] }) {
         </div>
       </CardHeader>
       {open && (
-        <CardContent className="space-y-3">
+        <CardContent className="space-y-3" aria-busy={loading}>
           <div className="flex flex-wrap items-end gap-2">
             <label className="flex min-w-[200px] flex-1 flex-col gap-0.5 text-[10.5px] text-ink-muted">
               搜索名称 / 行政区
               <span className="relative">
                 <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-ink-muted" />
                 <input
-                  value={q}
-                  onChange={(e) => updateFilter(() => setQ(e.target.value))}
-                   placeholder="输入 POI 名称、地址或 6 位行政区代码"
+                  value={keyword}
+                  onChange={(e) => setKeyword(e.target.value)}
+                  placeholder="输入 POI 名称、地址或 6 位行政区代码"
                   className="h-8 w-full rounded-lg border border-surface-border bg-white pl-7 pr-2 text-[12px] text-ink outline-none focus:border-primary"
                 />
               </span>
@@ -85,8 +138,8 @@ export function PoiDetailsTable({ pois }: { pois: PoiDetailRow[] }) {
             <label className="flex flex-col gap-0.5 text-[10.5px] text-ink-muted">
               类别
               <select
-                value={category}
-                onChange={(e) => updateFilter(() => setCategory(e.target.value))}
+                value={filters.category}
+                onChange={(e) => changeSelect("category", e.target.value)}
                 className="h-8 rounded-lg border border-surface-border bg-white px-2 text-[12px] text-ink"
               >
                 <option value="all">全部类别</option>
@@ -98,18 +151,29 @@ export function PoiDetailsTable({ pois }: { pois: PoiDetailRow[] }) {
             <label className="flex flex-col gap-0.5 text-[10.5px] text-ink-muted">
               来源
               <select
-                value={source}
-                onChange={(e) => updateFilter(() => setSource(e.target.value))}
+                value={filters.source}
+                onChange={(e) => changeSelect("source", e.target.value)}
                 className="h-8 rounded-lg border border-surface-border bg-white px-2 text-[12px] text-ink"
               >
                 <option value="all">全部来源</option>
                 {sources.map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
             </label>
-            <span className="pb-1.5 text-[11px] text-ink-muted">筛选后 {filtered.length.toLocaleString()} 条</span>
+            <span className="pb-1.5 text-[11px] text-ink-muted" role="status" aria-live="polite">
+              {loading ? "正在更新…" : `筛选后 ${data.total.toLocaleString()} 条`}
+            </span>
           </div>
 
-          <div className="overflow-x-auto">
+          {error && (
+            <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700">
+              <span>{error}</span>
+              <button type="button" onClick={() => setRetry((v) => v + 1)} className="shrink-0 font-medium underline underline-offset-2">
+                重试
+              </button>
+            </div>
+          )}
+
+          <div className={loading ? "overflow-x-auto opacity-60 transition-opacity" : "overflow-x-auto transition-opacity"}>
             <table className="data-table">
               <thead>
                 <tr>
@@ -121,7 +185,7 @@ export function PoiDetailsTable({ pois }: { pois: PoiDetailRow[] }) {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((p) => (
+                {data.items.map((p) => (
                   <tr key={p.id}>
                     <td>{p.name}</td>
                     <td className="max-w-[260px] truncate text-[11px] text-ink-muted">{p.address ?? "—"}</td>
@@ -134,7 +198,7 @@ export function PoiDetailsTable({ pois }: { pois: PoiDetailRow[] }) {
                     <td className="text-xs text-ink-muted">{p.source}</td>
                   </tr>
                 ))}
-                {rows.length === 0 && (
+                {data.items.length === 0 && (
                   <tr>
                     <td colSpan={5} className="py-8 text-center text-[12px] text-ink-muted">没有匹配的 POI，请调整筛选条件</td>
                   </tr>
@@ -145,27 +209,47 @@ export function PoiDetailsTable({ pois }: { pois: PoiDetailRow[] }) {
 
           <div className="flex items-center justify-between gap-2 text-[11.5px] text-ink-muted">
             <span>
-              第 {current} / {totalPages} 页 · 每页 {PAGE_SIZE} 条
+              第 {data.page} / {data.totalPages.toLocaleString()} 页 · 每页 {data.pageSize} 条
+              {loading && (
+                <span className="ml-2 inline-flex items-center gap-1 align-middle text-ink-muted">
+                  <LoaderCircle size={12} className="animate-spin" aria-hidden="true" />
+                  正在更新…
+                </span>
+              )}
             </span>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                disabled={current <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={loading || data.page <= 1}
+                onClick={() => { setError(null); setPage(Math.max(1, data.page - 1)); }}
                 className="h-7 rounded-lg border border-surface-border px-2 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 上一页
               </button>
               <button
                 type="button"
-                disabled={current >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={loading || data.page >= data.totalPages}
+                onClick={() => { setError(null); setPage(Math.min(data.totalPages, data.page + 1)); }}
                 className="h-7 rounded-lg border border-surface-border px-2 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 下一页
               </button>
             </div>
           </div>
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setKeyword("");
+                setFilters(EMPTY_FILTERS);
+                setPage(1);
+                setError(null);
+              }}
+              className="text-[11px] text-ink-muted underline underline-offset-2 hover:text-primary-deep"
+            >
+              清除筛选
+            </button>
+          )}
         </CardContent>
       )}
     </Card>

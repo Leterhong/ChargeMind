@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { SupplyChart } from "@/features/dashboard/supply-chart";
 import { PoiCategoryChart } from "@/features/business-analysis/category-chart";
 import { PoiDetailsTable } from "@/features/business-analysis/poi-details-table";
+import { getPoiFacets, listPoiPage } from "@/features/business-analysis/poi-query";
 import { CityDataNotice } from "@/components/city-data-notice";
 
 export const dynamic = "force-dynamic";
@@ -13,12 +14,12 @@ export default async function BusinessAnalysisPage() {
   // 禁止未登录/已撤销会话渲染业务页面（与 API 共用同一校验）
   await requireAdminPage();
   const cityKey = await getCurrentCityKey();
-  const [pois, snapshots] = await Promise.all([
-    prisma.poi.findMany({ where: { cityKey }, orderBy: { category: "asc" } }),
+  // 只取图表需要的分组计数与当前页 20 行；避免把 2.8 万条 POI（含 rawPayload）跨 RSC 序列化。
+  const [facets, snapshots, initialPois] = await Promise.all([
+    getPoiFacets(cityKey),
     prisma.supplySnapshot.findMany({ where: { cityKey }, orderBy: { collectedAt: "desc" } }),
+    listPoiPage({ cityKey, page: 1 }),
   ]);
-  const byCategory = new Map<string, number>();
-  for (const p of pois) byCategory.set(p.category, (byCategory.get(p.category) ?? 0) + 1);
 
   return (
     <div className="space-y-4 p-5">
@@ -30,7 +31,7 @@ export default async function BusinessAnalysisPage() {
             <CardDescription>阶段0真实样本（深圳·科技园片区），按业务类别聚合</CardDescription>
           </CardHeader>
           <CardContent className="flex min-h-0 flex-1 flex-col">
-            <PoiCategoryChart counts={Object.fromEntries(byCategory)} className="min-h-64 w-full flex-1" />
+            <PoiCategoryChart counts={facets.categoryCounts} className="min-h-64 w-full flex-1" />
           </CardContent>
         </Card>
         <Card>
@@ -54,7 +55,9 @@ export default async function BusinessAnalysisPage() {
       </div>
 
       <PoiDetailsTable
-        pois={pois.map((p) => ({ id: p.id, name: p.name, category: p.category, adcode: p.adcode, address: p.address, source: p.source }))}
+        initial={initialPois}
+        categories={Object.keys(facets.categoryCounts).sort()}
+        sources={facets.sources}
       />
     </div>
   );
