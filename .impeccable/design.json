@@ -348,29 +348,29 @@
       "css": ".ds-auth-transition{display:flex;align-items:center;justify-content:center;width:520px;height:260px;background:#edf2f8;border-radius:20px;color:#0a1834}.ds-auth-transition-inner{display:flex;align-items:center;gap:14px}.ds-auth-transition-mark{display:grid;place-items:center;width:64px;height:64px;border-radius:20px;background:#fff;box-shadow:0 18px 38px -26px rgba(10,24,52,.5)}.ds-auth-transition b{font-size:20px}.ds-auth-transition b small{font:600 11px 'Barlow Condensed',sans-serif;letter-spacing:.12em;color:#5c6e88}.ds-auth-transition p{margin:4px 0 0;color:#41536e;font-size:12px}.ds-auth-transition-line{width:160px;height:2px;margin-left:22px;background:linear-gradient(90deg,transparent,#1f4bff,transparent)}"
     },
     {
-      "name": "Brand City Console",
+      "name": "Charge Reef Console",
       "kind": "console",
-      "description": "登录页左下角的深色城市控制台：模式胶囊、缩放/重置、说明、可选六维评分、实时探测/候选与缩放百分比；图例在上，提示在下。",
+      "description": "左下深色控制台：三种模式、一个重置视角按钮、说明、可选六维评分、探测/候选读数；无缩放按钮/读数。",
       "html": "<div class=\"ds-city-console\"><div class=\"ds-city-top\"><button class=\"is-active\">供需底图</button><button>覆盖半径</button><button>六维评审</button><span class=\"ds-city-zoom\">− ↺ ＋</span></div><p>移动指针扫描街区，蓝圈内楼群随需求热度亮起；点击落点后镜头自动对焦。</p><div class=\"ds-city-meta\"><span>● 演示城市 · 示意数据 <b>缩放 100%</b></span><span>探测 28 / 候选 01</span></div></div>",
       "css": ".ds-city-console{width:520px;margin:24px;padding:18px 20px;border-radius:21px;background:#08192a;color:#edf4ff;font:12px \"Noto Sans SC\",sans-serif;box-shadow:0 28px 52px -28px rgba(7,20,38,.7)}.ds-city-top{display:flex;align-items:center;gap:6px}.ds-city-top button{border:0;border-radius:999px;padding:8px 11px;background:transparent;color:#d1dcf0;font:inherit}.ds-city-top button.is-active{background:#c8f169;color:#08192a}.ds-city-zoom{margin-left:auto;color:#dbe7f7}.ds-city-console p{margin:14px 0;line-height:1.7}.ds-city-meta{display:flex;justify-content:space-between;padding-top:12px;border-top:1px solid rgba(143,166,200,.24);color:#9eb1cc;font-size:10.5px}.ds-city-meta b{color:#c8f169;font-weight:600}"
     },
     {
       "name": "Charge Reef Canvas",
       "kind": "scene",
-      "description": "原创 Three.js r188 六边形压电柱能量电场：1,141 个实例柱、柔和高度场、钴蓝扫描高亮、薄荷生态柱、琥珀候选/新站点、橙金证据弧与微尘；不加载外部模型或参考城市源码。",
+      "description": "原创 Three.js r188 六边形压电柱能量电场：1,141 个实例柱、柔和高度场、钴蓝扫描高亮、薄荷生态柱、琥珀候选/新站点、橙金证据弧与微尘；fixed 全视口、全岛始终完整可见、围绕固定岛心轨道旋转、无用户缩放、全页环境光动画。",
       "html": "<div class=\"ds-reef\"><div class=\"ds-reef-base\"></div><div class=\"ds-reef-pillar is-blue\"></div><div class=\"ds-reef-pillar is-blue tall\"></div><div class=\"ds-reef-pillar is-amber\"></div><div class=\"ds-reef-pillar is-mint\"></div><p>CHARGE REEF · 能量电场 · 示意</p></div>",
       "css": ".ds-reef{position:relative;width:480px;height:260px;overflow:hidden;border-radius:20px;background:#edf2f8;display:flex;align-items:center;justify-content:center;gap:10px}.ds-reef p{position:absolute;left:16px;bottom:12px;margin:0;color:#41536e;font:11px \"Noto Sans SC\",sans-serif;letter-spacing:.06em}.ds-reef-pillar{width:54px;height:60px;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);background:linear-gradient(#fff,#d7e5fa);box-shadow:none}.ds-reef-pillar.tall{height:96px}.ds-reef-pillar.is-blue{background:linear-gradient(#3553d9,#1a2c9c)}.ds-reef-pillar.is-amber{background:linear-gradient(#ffb54d,#e97716)}.ds-reef-pillar.is-mint{background:linear-gradient(#8bdcc5,#52bca4)}"
     }
   ],
   "narrative": {
     "northStar": "CHARGE REEF / 能量电场 — 原创 Three.js 品牌首页",
-    "overview": "登录主视觉已改为电策自己用 Three.js 程序化构建的「电场 / CHARGE REEF」，移除了参考城市引擎与全部外部模型：1,141 根六边形压电柱组成悬浮的能量礁盘，柱高表示需求热度；高亮柱群是电策钴蓝，生态柱是薄荷绿，候选/新站点与证据弧是琥珀色。场景由实例化渲染、柔和高度场、真实阴影、冷暖灯光与自建相机控制器生成，不加载模型或贴图。左下深色控制台回到页面：供需底图 / 覆盖半径 / 六维评审、图例、缩放重置、缩放百分比、探测/候选与六维示意评分；指针扫描吸附柱心、点击落点对焦、评审模式自动取景候选/需求锚点并把证据弧留在控制台上方；注册在新站点升起琥珀柱；表单焦点只做小幅脉冲；成功提交仍以镜头俯冲 + 圆形纸幕进入工作台。",
+    "overview": "登录主视觉是电策自己用 Three.js 程序化构建的「电场 / CHARGE REEF」，已移除参考城市引擎与全部外部模型：1,141 根六边形压电柱组成悬浮的能量礁盘。最新版将 Three.js 画布改为 fixed 全视口，右侧登录纸面改为半透明磨砂，让整座岛盘和全页漂移的蓝/青/金环境光都能透出，登录页不再有静态白底；所有模式共用完整的全岛视角，去掉所有放大/缩小（滚轮、双指、按钮、键盘与缩放读数全部移除），只保留一个重置视角按钮；拖动/方向键只围绕固定岛心旋转，不再平移目标，所以转着转着不会脱轨。左下深色控制台保留模式切换、图例、六维评分与探测/候选；点击柱群落点与涟漪、注册升起琥珀新站点、焦点小幅脉冲、成功俯冲 + 圆形纸幕进入工作台。",
     "keyCharacteristics": [
-      "左侧是原创 Three.js 六边形压电柱电场（1,141 个实例），不再是城市楼群或参考 demo 的复刻；不再加载外部模型、贴图或参考城市引擎。",
-      "颜色即数据角色：钴蓝需求柱群、薄荷绿生态柱、琥珀候选/新站点与橙金证据弧、柔光微尘；场景带真实阴影、高度场、扫描边界点阵与局部纸雾保证文案可读。",
-      "可见的深色控制台：图例（能量电场 · 示意）、三种模式、缩小/重置/放大（缩小能量电场/重置 3D 视角/放大能量电场）、模式说明、六维评分（仅评审模式）、探测/候选与实时缩放百分比。",
-      "交互：指针吸附柱心并高亮、点击落点对焦/涟漪、评审模式自动框住候选+需求锚点并留出控制台安全区、六维分数弹入、按钮/滚轮/键盘缩放；切换注册会从地面升起琥珀色新站点柱；表单焦点只有小幅脉冲；成功提交镜头俯冲 + 圆形纸幕。",
-      "管理员登录复用同一壳层与英雄区；手机端三个模式一行、控制台无横向溢出；prefers-reduced-motion 下静态渲染关闭动效。"
+      "登录背景是原创 Three.js 六边形压电柱电场（1,141 个实例）并铺满全视口；右侧纸面是半透明磨砂，全页还有缓慢漂移的蓝/青/金环境光，登录页整体都有动画。",
+      "岛盘始终完整展示：固定全岛相机 dist240，所有模式同一视角，窄屏用 fitDistance 自动拉远；完全不提供用户缩放（无按钮、无滚轮/双指/键盘、无读数），只保留一个「重置视角」按钮。",
+      "拖动与方向键围绕固定岛心旋转（cam.x/z 不动），转多少圈都不会偏离轨道；Home/重置恢复初始朝向。",
+      "控制台：图例（能量电场 · 示意 / 需求柱群 / 生态绿柱 / 候选落点 / 能量微尘）、三种模式、模式说明、六维评分（仅评审模式）、探测/候选读数；模式说明写明整座电场全面可见。",
+      "交互：指针吸附柱心并高亮、点击落点更新候选/分数/涟漪、注册让空柱升起成琥珀新站点、焦点小脉冲、成功镜头俯冲与圆形纸幕；手机端、减少动态效果均可。"
     ],
     "rules": [
       {
@@ -406,7 +406,7 @@
       "Don't 把「示意数据」改写成看起来真实的车流、订单、功率或 ROI 数字。",
       "Don't 用展示字体设置按钮、标签、表格或长段正文；也不要在任何页面添加无功能的 CTA、搜索或装饰性导航。",
       "Don't 把原创能量电场做回白模城市或参考 demo 的复刻，也不要把外部城市模型重新引入登录页作为主视觉。",
-      "Don't 让登录动画变成大片遮住文案或没入控制台的色块；保持局部纸雾只服务标题与导语，活跃区域留在控制台安全区上方。"
+      "Don't 再加回任何放大/缩小功能；不要让相机取景目标偏离岛心导致旋转脱轨，也不要让登录页右侧回到静态纯白背景。"
     ]
   },
   "description": "城市充电投资决策平台 — 以浅色纸面承载可缩放 WebGL 城市模型与可追溯投资决策的工作台"

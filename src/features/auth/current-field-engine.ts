@@ -24,7 +24,6 @@ export interface CurrentFieldOptions {
   onSignal?: (count: number) => void;
   onMarker?: (count: number) => void;
   onScores?: (scores: SixDimScores) => void;
-  onZoom?: (percent: number) => void;
 }
 
 export interface CurrentFieldController {
@@ -33,8 +32,6 @@ export interface CurrentFieldController {
   focusField: (field: FocusField) => void;
   setPhase: (phase: AuthPhase) => void;
   resetView: () => void;
-  zoomIn: () => void;
-  zoomOut: () => void;
   dispose: () => void;
 }
 
@@ -68,16 +65,12 @@ interface CityApi {
   ripple: (x: number, z: number) => void;
   pick: (px: number, py: number) => [number, number] | null;
   inside: () => number;
-  zoomBy: (factor: number) => void;
-  zoomTo: (distance: number) => void;
-  getDist: () => number;
   stop: () => void;
 }
 
 type StartCity = (canvas: HTMLCanvasElement, options?: { still?: boolean; onFrame?: (api: CityApi) => void }) => CityApi;
 
 interface ModePreset {
-  cam: CameraState;
   probeR: number;
   arc: number;
   plan: number;
@@ -87,35 +80,30 @@ interface ModePreset {
 const STORE: [number, number] = [Number(SPOTS.store[0]), Number(SPOTS.store[1])];
 const CLAIM: [number, number] = [Number(SPOTS.claim[0]), Number(SPOTS.claim[1])];
 const EMPTY: [number, number] = [Number(SPOTS.empty[0]), Number(SPOTS.empty[1])];
-const ZOOM_MIN = 38;
-const ZOOM_MAX = 380;
+const FULL_CAMERA: CameraState = { x: 0, z: 0, dist: 240, yaw: 0.55, pitch: 0.78 };
 
 // Calm aerial framing for ChargeMind's original Charge Reef: a hexagonal energy field,
 // not a city block demo. Cobalt demand, teal ecology and an amber candidate share one scene.
 const MODE_PRESETS: Record<HeroMode, ModePreset> = {
   demand: {
-    cam: { x: STORE[0] - 11.1, z: STORE[1] - 11.2, dist: 108, yaw: 0.46, pitch: 0.68 },
     probeR: 10.5,
     arc: 0,
     plan: 0,
     tone: [0.06, 0.27, 0.98],
   },
   coverage: {
-    cam: { x: 8 - 13.1, z: -2 - 8.9, dist: 276, yaw: 0.55, pitch: 0.78 },
     probeR: 22,
     arc: 0,
     plan: 0,
     tone: [0.0, 0.45, 0.63],
   },
   evidence: {
-    cam: { x: 36, z: -24, dist: 238, yaw: -0.64, pitch: 0.72 },
     probeR: 10,
     arc: 1,
     plan: 1,
     tone: [0.04, 0.28, 0.95],
   },
 };
-const REGISTER_CAMERA: CameraState = { x: EMPTY[0] - 8.2, z: EMPTY[1] - 7.2, dist: 158, yaw: 0.35, pitch: 0.68 };
 const REGISTER_PROBE_R = 13;
 
 // Field focus gives the scan a small pulse around its anchor, never a jump to the edge.
@@ -160,8 +148,6 @@ export function createCurrentField(canvas: HTMLCanvasElement, opts: CurrentField
   let dragMoved = false;
   let dragX = 0;
   let dragY = 0;
-  let pinching = false;
-  let lastPinchDistance = 0;
   const pointers = new Map<number, { x: number; y: number }>();
 
   const start = startCity as unknown as StartCity;
@@ -187,27 +173,10 @@ export function createCurrentField(canvas: HTMLCanvasElement, opts: CurrentField
     throw error;
   }
 
-  function evidenceCamera() {
-    const span = Math.hypot(candidate.x - STORE[0], candidate.z - STORE[1]);
-    return {
-      ...MODE_PRESETS.evidence.cam,
-      // Leave the upper-left copy zone clear and keep the evidence arc above the console.
-      x: (candidate.x + STORE[0]) / 2 + 8,
-      z: (candidate.z + STORE[1]) / 2 - 17.2,
-      dist: Math.max(240, Math.min(390, 158 + span * 0.9)),
-    };
-  }
-
   function sceneAnchor(): [number, number] {
     if (mode === "evidence") return [candidate.x, candidate.z];
     if (mode === "demand" && variant === "register") return EMPTY;
     return STORE;
-  }
-
-  function sceneCamera(): CameraState {
-    if (mode === "evidence") return evidenceCamera();
-    if (mode === "demand" && variant === "register") return { ...REGISTER_CAMERA };
-    return { ...MODE_PRESETS[mode].cam };
   }
 
   function sceneProbeR() {
@@ -218,11 +187,6 @@ export function createCurrentField(canvas: HTMLCanvasElement, opts: CurrentField
   function scenePlan() {
     if (mode === "evidence") return 1;
     return mode === "demand" && variant === "register" ? 1 : 0;
-  }
-
-  function syncZoom() {
-    canvas.dataset.zoomDistance = engine.getDist().toFixed(1);
-    opts.onZoom?.(Math.round((sceneCamera().dist / Math.max(1, engine.getDist())) * 100));
   }
 
   function applyFocus() {
@@ -239,13 +203,11 @@ export function createCurrentField(canvas: HTMLCanvasElement, opts: CurrentField
     probeTarget = { x: anchor[0], z: anchor[1] };
     const preset = MODE_PRESETS[mode];
     engine.set({
-      cam: sceneCamera(),
       probe: { x: anchor[0], z: anchor[1], r: sceneProbeR(), on: 1, fill: 1 },
       tone: [...preset.tone],
       arc: preset.arc,
       plan: scenePlan(),
     });
-    syncZoom();
     if (focus) applyFocus();
   }
 
@@ -253,13 +215,6 @@ export function createCurrentField(canvas: HTMLCanvasElement, opts: CurrentField
   applyScene();
   opts.onMarker?.(0);
   opts.onScores?.(illustrativeScores(candidate.x, candidate.z));
-
-  function zoomBy(factor: number) {
-    if (disposed || successLocked) return;
-    const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, engine.getDist() * factor));
-    engine.zoomTo(next);
-    syncZoom();
-  }
 
   function placeAt(point: { x: number; z: number }) {
     if (disposed || successLocked || phase === "success") return;
@@ -270,14 +225,9 @@ export function createCurrentField(canvas: HTMLCanvasElement, opts: CurrentField
     engine.setClaim(x, z);
     engine.ripple(x, z);
     engine.set({
-      cam:
-        mode === "evidence"
-          ? evidenceCamera()
-          : { ...sceneCamera(), x, z: z - 0.9, dist: engine.getDist() },
       probe: { x, z, r: sceneProbeR(), on: 1, fill: 1 },
       ...(mode === "evidence" ? { arc: 1, plan: 1 } : {}),
     });
-    syncZoom();
     opts.onMarker?.(markerCount);
     opts.onScores?.(illustrativeScores(x, z));
     opts.onSignal?.(engine.inside());
@@ -301,22 +251,14 @@ export function createCurrentField(canvas: HTMLCanvasElement, opts: CurrentField
     return Number.isFinite(x) && Number.isFinite(z) ? { x, z } : null;
   }
 
-  function pointerDistance() {
-    const items = [...pointers.values()];
-    if (items.length < 2) return 0;
-    return Math.hypot(items[0]!.x - items[1]!.x, items[0]!.y - items[1]!.y);
-  }
-
   const onPointerDown = (e: PointerEvent) => {
     if (successLocked || (e.pointerType === "mouse" && e.button !== 0)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.size === 2) {
-      pinching = true;
-      lastPinchDistance = pointerDistance();
+    if (pointers.size > 1) {
       dragging = false;
       dragId = -1;
       dragMoved = false;
-    } else if (pointers.size === 1) {
+    } else {
       dragging = true;
       dragMoved = false;
       dragId = e.pointerId;
@@ -333,12 +275,7 @@ export function createCurrentField(canvas: HTMLCanvasElement, opts: CurrentField
   const onPointerMove = (e: PointerEvent) => {
     if (successLocked) return;
     if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pinching || pointers.size >= 2) {
-      const distance = pointerDistance();
-      if (lastPinchDistance > 0 && distance > 0) zoomBy(lastPinchDistance / distance);
-      lastPinchDistance = distance;
-      return;
-    }
+    if (pointers.size >= 2) return;
     const { nx, ny } = localCoordinates(e);
     engine.look(nx, ny);
     if (dragging && e.pointerId === dragId) {
@@ -372,21 +309,12 @@ export function createCurrentField(canvas: HTMLCanvasElement, opts: CurrentField
         if (point) placeAt(point);
       }
     }
-    if (pointers.size < 2) {
-      pinching = false;
-      lastPinchDistance = 0;
-    }
   }
 
   const onPointerUp = (e: PointerEvent) => endPointer(e, false);
   const onPointerCancel = (e: PointerEvent) => endPointer(e, true);
   const onPointerLeave = () => {
-    if (!dragging && !pinching) engine.look(0, 0);
-  };
-  const onWheel = (e: WheelEvent) => {
-    e.preventDefault();
-    const delta = Math.max(-120, Math.min(120, e.deltaY));
-    zoomBy(Math.exp(delta * 0.0016));
+    if (!dragging) engine.look(0, 0);
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (successLocked) return;
@@ -396,12 +324,6 @@ export function createCurrentField(canvas: HTMLCanvasElement, opts: CurrentField
     } else if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       placeAt(probeTarget);
-    } else if (e.key === "+" || e.key === "=" || e.key === "ArrowUp") {
-      e.preventDefault();
-      zoomBy(0.84);
-    } else if (e.key === "-" || e.key === "_" || e.key === "ArrowDown") {
-      e.preventDefault();
-      zoomBy(1.19);
     } else if (e.key === "Home" || e.key === "0") {
       e.preventDefault();
       api.resetView();
@@ -413,7 +335,6 @@ export function createCurrentField(canvas: HTMLCanvasElement, opts: CurrentField
   canvas.addEventListener("pointerup", onPointerUp);
   canvas.addEventListener("pointercancel", onPointerCancel);
   canvas.addEventListener("pointerleave", onPointerLeave);
-  canvas.addEventListener("wheel", onWheel, { passive: false });
   canvas.addEventListener("keydown", onKeyDown);
 
   const api: CurrentFieldController = {
@@ -457,25 +378,16 @@ export function createCurrentField(canvas: HTMLCanvasElement, opts: CurrentField
           arc: 0,
           plan: target === EMPTY ? 1 : 0,
         });
-        syncZoom();
       } else if (next === "busy") {
-        if (!successLocked) {
-          engine.zoomBy(0.95);
-          syncZoom();
-        }
+        // Let the validation state show in the UI; the camera stays still.
       } else if (previous === "busy" && !successLocked) {
         applyScene();
       }
     },
     resetView() {
       if (disposed || successLocked) return;
+      engine.set({ cam: { ...FULL_CAMERA } });
       applyScene();
-    },
-    zoomIn() {
-      zoomBy(0.84);
-    },
-    zoomOut() {
-      zoomBy(1.19);
     },
     dispose() {
       if (disposed) return;
@@ -485,7 +397,6 @@ export function createCurrentField(canvas: HTMLCanvasElement, opts: CurrentField
       canvas.removeEventListener("pointerup", onPointerUp);
       canvas.removeEventListener("pointercancel", onPointerCancel);
       canvas.removeEventListener("pointerleave", onPointerLeave);
-      canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("keydown", onKeyDown);
       engine.stop();
     },

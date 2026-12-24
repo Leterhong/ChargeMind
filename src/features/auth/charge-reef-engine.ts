@@ -22,9 +22,6 @@ export interface ChargeReefApi {
   ripple: (x: number, z: number) => void;
   pick: (px: number, py: number) => [number, number] | null;
   inside: () => number;
-  zoomBy: (factor: number) => void;
-  zoomTo: (distance: number) => void;
-  getDist: () => number;
   stop: () => void;
 }
 
@@ -296,7 +293,9 @@ export function startCity(canvas: HTMLCanvasElement, options: { still?: boolean;
   const dummy = new THREE.Object3D();
   const tmpColor = new THREE.Color();
 
-  let goalCam: CameraState = { x: 0, z: -1, dist: 108, yaw: 0.46, pitch: 0.68 };
+  // A fixed full-island orbit. All user-facing zoom is removed; the framing is
+  // derived from the viewport aspect so the entire reef stays fully visible.
+  let goalCam: CameraState = { x: 0, z: 0, dist: 240, yaw: 0.55, pitch: 0.78 };
   const cam: CameraState = { ...goalCam };
   let lookX = 0;
   let lookY = 0;
@@ -407,6 +406,12 @@ export function startCity(canvas: HTMLCanvasElement, options: { still?: boolean;
     renderer.setSize(Math.round(width), Math.round(height), false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+  }
+
+  function fitDistance() {
+    const tanHalfFov = Math.tan((33.4 * Math.PI) / 360);
+    // Keep ~10% breathing room around the 120 × 138 world-unit island on narrow screens.
+    return Math.max(240, 132 / (2 * tanHalfFov * Math.max(0.25, width / height)));
   }
 
   function heightForWorld(x: number, z: number) {
@@ -536,9 +541,11 @@ export function startCity(canvas: HTMLCanvasElement, options: { still?: boolean;
     }
     const a = still ? 1 : 1 - Math.exp(-dt * 2.35);
     const b = still ? 1 : 1 - Math.exp(-dt * 7.5);
-    for (const key of ["x", "z", "dist", "yaw", "pitch"] as const) {
+    for (const key of ["x", "z", "yaw", "pitch"] as const) {
       cam[key] += (goalCam[key] - cam[key]) * a;
     }
+    const framedDistance = goalCam.dist >= 100 ? Math.max(goalCam.dist, fitDistance()) : goalCam.dist;
+    cam.dist += (framedDistance - cam.dist) * a;
     for (const key of ["x", "z", "r", "on", "fill"] as const) {
       probe[key] += (wantProbe[key] - probe[key]) * b;
     }
@@ -640,17 +647,6 @@ export function startCity(canvas: HTMLCanvasElement, options: { still?: boolean;
         if (Math.hypot(c.x - probe.x, c.z - probe.z) <= probe.r) count += 1;
       }
       return count;
-    },
-    zoomBy(factor) {
-      goalCam.dist = clamp(goalCam.dist * factor, 12, 420);
-      if (still) render(0);
-    },
-    zoomTo(distance) {
-      goalCam.dist = clamp(distance, 12, 420);
-      if (still) render(0);
-    },
-    getDist() {
-      return goalCam.dist;
     },
     stop() {
       if (dead) return;

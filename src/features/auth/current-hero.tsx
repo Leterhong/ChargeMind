@@ -8,8 +8,6 @@ import {
   MousePointer2,
   Radar,
   RotateCcw,
-  ZoomIn,
-  ZoomOut,
   type LucideIcon,
 } from "lucide-react";
 import type {
@@ -36,13 +34,13 @@ const MODES: ReadonlyArray<{
   {
     id: "demand",
     label: "供需底图",
-    description: "移动指针扫描柱群，高亮柱随需求热度亮起；点击落点后镜头自动对焦。",
+    description: "整座电场全面可见：移动指针扫描柱群，高亮柱随需求热度亮起；点击柱群选择落点。",
     icon: MapPinned,
   },
   {
     id: "coverage",
     label: "覆盖半径",
-    description: "拉远看整座电场：服务半径随指针移动，圈内点亮、圈外降温；滚轮或按钮继续缩放。",
+    description: "整座电场全面可见：服务半径随指针移动，圈内点亮、圈外降温。",
     icon: Radar,
   },
   {
@@ -83,7 +81,6 @@ export function CurrentHero({ variant = "login", focusField = null, phase = "idl
   const [siteCount, setSiteCount] = useState(1);
   const [signalCount, setSignalCount] = useState(0);
   const [scores, setScores] = useState<SixDimScores | null>(null);
-  const [zoomPercent, setZoomPercent] = useState(100);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -112,9 +109,6 @@ export function CurrentHero({ variant = "login", focusField = null, phase = "idl
           },
           onScores: (next) => {
             if (!cancelled) setScores(next);
-          },
-          onZoom: (percent) => {
-            if (!cancelled) setZoomPercent(percent);
           },
         });
         if (cancelled) {
@@ -174,7 +168,7 @@ export function CurrentHero({ variant = "login", focusField = null, phase = "idl
           className="cm-auth-canvas"
           role="application"
           tabIndex={fallback ? -1 : 0}
-          aria-label={`ChargeMind 能量电场互动模型，当前为「${current.label}」。移动指针扫描柱群，左右拖动旋转电场，点击柱群更新候选落点与示意评分；滚轮、加减键或控制台按钮缩放，Home 重置视角。演示数据为示意。`}
+          aria-label={`ChargeMind 能量电场互动模型，当前为「${current.label}」。整座电场全面展示；移动指针扫描柱群，左右拖动旋转电场，点击柱群更新候选落点与示意评分；方向键旋转，Home 重置视角。演示数据为示意。`}
         />
       </div>
       <div className="cm-auth-wash" aria-hidden="true" />
@@ -235,36 +229,16 @@ export function CurrentHero({ variant = "login", focusField = null, phase = "idl
                   );
                 })}
               </div>
-              <div className="cm-console-tools" role="group" aria-label="缩放和视角">
+              <div className="cm-console-tools" role="group" aria-label="视角">
                 <button
                   type="button"
                   className="cm-console-reset"
-                  aria-label="缩小能量电场"
-                  title="缩小（-）"
-                  disabled={fallback}
-                  onClick={() => controllerRef.current?.zoomOut()}
-                >
-                  <ZoomOut size={16} strokeWidth={1.8} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className="cm-console-reset"
-                  aria-label="重置 3D 视角"
+                  aria-label="重置视角"
                   title="重置视角（Home）"
                   disabled={fallback}
                   onClick={() => controllerRef.current?.resetView()}
                 >
                   <RotateCcw size={16} strokeWidth={1.8} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className="cm-console-reset"
-                  aria-label="放大能量电场"
-                  title="放大（+）"
-                  disabled={fallback}
-                  onClick={() => controllerRef.current?.zoomIn()}
-                >
-                  <ZoomIn size={16} strokeWidth={1.8} aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -288,9 +262,6 @@ export function CurrentHero({ variant = "login", focusField = null, phase = "idl
               <span className="cm-console-live">
                 <span className="cm-live-dot" aria-hidden="true" />
                 能量电场 · 示意数据
-                <em className="cm-zoom-readout" aria-label={`当前缩放 ${zoomPercent}%`}>
-                  缩放 {zoomPercent}%
-                </em>
               </span>
               <span
                 className="cm-console-marker"
@@ -314,7 +285,7 @@ export function CurrentHero({ variant = "login", focusField = null, phase = "idl
             {fallback
               ? "无需 3D 也可登录并继续使用全部功能"
               : status === "ready"
-                ? "移动指针 · 拖动旋转 · 点击落点 · 滚轮/按钮缩放"
+                ? "移动指针 · 拖动旋转 · 点击落点"
                 : "正在载入能量电场…"}
           </p>
         </div>
