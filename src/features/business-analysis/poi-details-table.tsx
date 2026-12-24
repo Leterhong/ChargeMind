@@ -16,6 +16,25 @@ interface PoiFilters {
 
 const EMPTY_FILTERS: PoiFilters = { q: "", category: "all", source: "all" };
 
+// 来源是 POI 的采集/入库渠道，不是充电品牌或运营商。
+const SOURCE_LABELS: Record<string, string> = {
+  amap_webservice: "高德实时",
+  amap_cache: "高德缓存",
+  stage0_verified_sample: "阶段0核对样本",
+  db_sample: "库内样本",
+  user_input: "用户录入",
+};
+const SOURCE_ORDER = ["amap_webservice", "amap_cache", "stage0_verified_sample", "db_sample", "user_input"];
+
+function sourceLabel(source: string) {
+  return SOURCE_LABELS[source] ?? "其他来源";
+}
+
+function sourceRank(source: string) {
+  const index = SOURCE_ORDER.indexOf(source);
+  return index < 0 ? SOURCE_ORDER.length : index;
+}
+
 export function PoiDetailsTable({
   initial,
   categories,
@@ -34,6 +53,7 @@ export function PoiDetailsTable({
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const cacheRef = useRef(new Map<string, PoiPageData>());
+  const orderedSources = [...sources].sort((a, b) => sourceRank(a) - sourceRank(b));
 
   // Debounce text search; select filters apply immediately.
   useEffect(() => {
@@ -106,7 +126,7 @@ export function PoiDetailsTable({
           <div>
             <CardTitle>POI 明细（{data.totalAll.toLocaleString()} 条）</CardTitle>
             <CardDescription>
-              全部来自真实调用结果；坐标 GCJ02，地址由高德逆地理编码补全。支持按名称、类别、来源、地址筛选；默认展开，每页 20 条，使用上一页 / 下一页翻页。
+              全部来自真实调用结果；坐标 GCJ02，地址由高德逆地理编码补全。支持按名称、类别、数据来源、地址筛选；默认展开，每页 20 条，使用上一页 / 下一页翻页。
             </CardDescription>
           </div>
           <button
@@ -149,14 +169,14 @@ export function PoiDetailsTable({
               </select>
             </label>
             <label className="flex flex-col gap-0.5 text-[10.5px] text-ink-muted">
-              来源
+              数据来源
               <select
                 value={filters.source}
                 onChange={(e) => changeSelect("source", e.target.value)}
                 className="h-8 rounded-lg border border-surface-border bg-white px-2 text-[12px] text-ink"
               >
                 <option value="all">全部来源</option>
-                {sources.map((s) => <option key={s} value={s}>{s}</option>)}
+                {orderedSources.map((s) => <option key={s} value={s}>{sourceLabel(s)}</option>)}
               </select>
             </label>
             <span className="pb-1.5 text-[11px] text-ink-muted" role="status" aria-live="polite">
@@ -181,7 +201,7 @@ export function PoiDetailsTable({
                   <th>地址</th>
                   <th>类别</th>
                   <th>行政区</th>
-                  <th>来源</th>
+                  <th>数据来源</th>
                 </tr>
               </thead>
               <tbody>
@@ -195,7 +215,7 @@ export function PoiDetailsTable({
                       </Badge>
                     </td>
                     <td>{p.adcode ?? "—"}</td>
-                    <td className="text-xs text-ink-muted">{p.source}</td>
+                    <td className="text-xs text-ink-muted" title={p.source}>{sourceLabel(p.source)}</td>
                   </tr>
                 ))}
                 {data.items.length === 0 && (
