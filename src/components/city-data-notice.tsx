@@ -35,12 +35,25 @@ export async function CityDataNotice({ cityKey }: { cityKey: string }) {
       ? `${city.name} 数据受限（${city.unsupportedReason ?? "港澳台地区"}）`
       : `${city.name} 数据尚未完整建立`;
 
+  const emptyCity = status.poiCount === 0 && status.chargingStationCount === 0 && status.candidateCount === 0 && city.dataConfidence === "full";
+
   return (
     <div className="flex flex-wrap items-start justify-between gap-2 rounded-card border border-amber-200 bg-amber-50 px-3 py-2.5 text-[12.5px] leading-relaxed text-warning" role="status">
       <div className="min-w-0 flex-1">
-        <span className="font-semibold">{title}</span>
-        {status.missing.length > 0 && <span className="ml-1">：{status.missing.join("；")}。</span>}
-        <span className="ml-1">已暂停依赖缺失数据的正式分析，不会生成误导性的评分或排名。</span>
+        {emptyCity ? (
+          <>
+            <span className="font-semibold">{city.name} · 尚无城市数据</span>
+            <span className="ml-1">
+              需求 POI、充电站与候选点还未采集，依赖这些数据的分析暂不可用。请先前往「全国城市」发起采集，完成后回到这里查看。
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="font-semibold">{title}</span>
+            {status.missing.length > 0 && <span className="ml-1">：{status.missing.join("；")}。</span>}
+            <span className="ml-1">已暂停依赖缺失数据的正式分析，不会生成误导性的评分或排名。</span>
+          </>
+        )}
       </div>
       <Link
         href="/cities"

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { ChevronDown, ChevronUp, LoaderCircle, Search } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/primitives";
@@ -145,6 +146,21 @@ export function PoiDetailsTable({
       </CardHeader>
       {open && (
         <CardContent className="space-y-3" aria-busy={loading}>
+          {emptyCity ? (
+            <div role="status" className="flex min-h-[150px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-surface-border bg-surface-muted/30 px-4 text-center">
+              <p className="text-sm font-medium text-ink">该城市暂无 POI 数据</p>
+              <p className="max-w-md text-xs leading-relaxed text-ink-muted">
+                先到「全国城市」发起需求采集；完成后，这里会显示 POI 明细，并支持搜索、筛选与翻页。
+              </p>
+              <Link
+                href="/cities"
+                className="mt-1 inline-flex h-8 items-center rounded-lg border border-surface-border bg-white px-3 text-[12px] font-medium text-primary-deep transition hover:border-primary/40"
+              >
+                前往全国城市采集
+              </Link>
+            </div>
+          ) : (
+            <>
           <div className="flex flex-wrap items-end gap-2">
             <label className="flex min-w-[200px] flex-1 flex-col gap-0.5 text-[10.5px] text-ink-muted">
               搜索名称 / 行政区
@@ -274,6 +290,8 @@ export function PoiDetailsTable({
             >
               清除筛选
             </button>
+          )}
+            </>
           )}
         </CardContent>
       )}
