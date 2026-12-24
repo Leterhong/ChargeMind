@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { resolveCity } from "@/lib/city";
 import { getCityStatus } from "@/services/city-status";
 
@@ -35,10 +36,18 @@ export async function CityDataNotice({ cityKey }: { cityKey: string }) {
       : `${city.name} 数据尚未完整建立`;
 
   return (
-    <div className="rounded-card border border-amber-200 bg-amber-50 px-3 py-2.5 text-[12.5px] leading-relaxed text-warning" role="status">
-      <span className="font-semibold">{title}</span>
-      {status.missing.length > 0 && <span className="ml-1">：{status.missing.join("；")}。</span>}
-      <span className="ml-1">已暂停依赖缺失数据的正式分析，不会生成误导性的评分或排名；可先到「全国城市」页发起采集任务。</span>
+    <div className="flex flex-wrap items-start justify-between gap-2 rounded-card border border-amber-200 bg-amber-50 px-3 py-2.5 text-[12.5px] leading-relaxed text-warning" role="status">
+      <div className="min-w-0 flex-1">
+        <span className="font-semibold">{title}</span>
+        {status.missing.length > 0 && <span className="ml-1">：{status.missing.join("；")}。</span>}
+        <span className="ml-1">已暂停依赖缺失数据的正式分析，不会生成误导性的评分或排名。</span>
+      </div>
+      <Link
+        href="/cities"
+        className="shrink-0 rounded-full border border-amber-200 bg-white px-2.5 py-1 text-[11.5px] font-medium text-warning transition hover:border-warning/50"
+      >
+        前往全国城市采集
+      </Link>
     </div>
   );
 }

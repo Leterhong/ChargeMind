@@ -1,6 +1,7 @@
 import { requireAdminPage } from "@/lib/page-guard";
 import { prisma } from "@/lib/prisma";
 import { getCurrentCityKey } from "@/lib/city-context";
+import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { SupplyChart } from "@/features/dashboard/supply-chart";
 import { PoiCategoryChart } from "@/features/business-analysis/category-chart";
@@ -20,6 +21,8 @@ export default async function BusinessAnalysisPage() {
     prisma.supplySnapshot.findMany({ where: { cityKey }, orderBy: { collectedAt: "desc" } }),
     listPoiPage({ cityKey, page: 1 }),
   ]);
+  const hasPois = initialPois.totalAll > 0;
+  const latestSnapshot = snapshots[0];
 
   return (
     <div className="space-y-4 p-5">
@@ -28,7 +31,9 @@ export default async function BusinessAnalysisPage() {
         <Card className="flex flex-col">
           <CardHeader>
             <CardTitle>库内需求锚点结构</CardTitle>
-            <CardDescription>阶段0真实样本（深圳·科技园片区），按业务类别聚合</CardDescription>
+            <CardDescription>
+              {hasPois ? "当前城市库内 POI，按业务类别聚合" : "当前城市暂无 POI 数据"}
+            </CardDescription>
           </CardHeader>
           <CardContent className="flex min-h-0 flex-1 flex-col">
             <PoiCategoryChart counts={facets.categoryCounts} className="min-h-64 w-full flex-1" />
@@ -36,19 +41,30 @@ export default async function BusinessAnalysisPage() {
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle>1km 围栏供给快照</CardTitle>
+            <CardTitle>供给盘点快照</CardTitle>
             <CardDescription>
-              {snapshots[0] ? `${snapshots[0].areaName} · ${snapshots[0].collectedAt.toISOString().slice(0, 10)}` : "暂无快照"}
+              {latestSnapshot ? `${latestSnapshot.areaName} · ${latestSnapshot.collectedAt.toISOString().slice(0, 10)}` : "暂无供给盘点数据"}
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {snapshots[0] ? (
+            {latestSnapshot ? (
               <>
-                <SupplyChart counts={snapshots[0].categoryCounts as Record<string, number>} />
-                {snapshots[0].note && <p className="mt-2 text-xs text-ink-muted">{snapshots[0].note}</p>}
+                <SupplyChart counts={latestSnapshot.categoryCounts as Record<string, number>} />
+                {latestSnapshot.note && <p className="mt-2 text-xs text-ink-muted">{latestSnapshot.note}</p>}
               </>
             ) : (
-              <div className="py-8 text-center text-sm text-ink-muted">运行 npm run db:seed 导入阶段0快照</div>
+              <div className="flex min-h-[236px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-surface-border bg-surface-muted/30 px-4 text-center">
+                <p className="text-sm font-medium text-ink">暂无供给盘点快照</p>
+                <p className="max-w-md text-xs leading-relaxed text-ink-muted">
+                  该城市尚未完成充电站供给采集；前往「全国城市」发起采集任务，完成后这里会显示分类盘点。
+                </p>
+                <Link
+                  href="/cities"
+                  className="mt-1 inline-flex h-8 items-center rounded-lg border border-surface-border bg-white px-3 text-[12px] font-medium text-primary-deep transition hover:border-primary/40"
+                >
+                  前往全国城市采集
+                </Link>
+              </div>
             )}
           </CardContent>
         </Card>

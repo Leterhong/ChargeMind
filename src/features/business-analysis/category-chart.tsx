@@ -31,6 +31,17 @@ export function PoiCategoryChart({ counts, className }: { counts: Record<string,
     ...(rest > 0 ? [{ name: "其他类别", value: rest }] : []),
   ];
 
+  if (total === 0) {
+    return (
+      <div
+        className={`${className ?? "h-64 w-full"} flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-surface-border bg-surface-muted/30 px-4 text-center`}
+      >
+        <p className="text-sm font-medium text-ink">暂无需求 POI</p>
+        <p className="max-w-xs text-xs leading-relaxed text-ink-muted">当前城市尚未完成需求数据采集，完成后这里会按类别显示结构。</p>
+      </div>
+    );
+  }
+
   return (
     <EChart
       className={className ?? "h-64 w-full"}

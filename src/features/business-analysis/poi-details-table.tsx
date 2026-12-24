@@ -118,6 +118,7 @@ export function PoiDetailsTable({
   }
 
   const hasFilters = Boolean(filters.q) || filters.category !== "all" || filters.source !== "all";
+  const emptyCity = data.totalAll === 0;
 
   return (
     <Card>
@@ -126,7 +127,9 @@ export function PoiDetailsTable({
           <div>
             <CardTitle>POI 明细（{data.totalAll.toLocaleString()} 条）</CardTitle>
             <CardDescription>
-              全部来自真实调用结果；坐标 GCJ02，地址由高德逆地理编码补全。支持按名称、类别、数据来源、地址筛选；默认展开，每页 20 条，使用上一页 / 下一页翻页。
+              {emptyCity
+                ? "当前城市暂无 POI 数据；完成需求采集后，可按名称、类别、数据来源与地址筛选，每页 20 条。"
+                : "全部来自真实调用结果；坐标 GCJ02，地址由高德逆地理编码补全。支持按名称、类别、数据来源、地址筛选；默认展开，每页 20 条，使用上一页 / 下一页翻页。"}
             </CardDescription>
           </div>
           <button
@@ -220,7 +223,9 @@ export function PoiDetailsTable({
                 ))}
                 {data.items.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-[12px] text-ink-muted">没有匹配的 POI，请调整筛选条件</td>
+                    <td colSpan={5} className="py-8 text-center text-[12px] text-ink-muted">
+                      {emptyCity ? "当前城市暂无 POI 数据，完成采集后会在这里显示。" : "没有匹配的 POI，请调整筛选条件"}
+                    </td>
                   </tr>
                 )}
               </tbody>
