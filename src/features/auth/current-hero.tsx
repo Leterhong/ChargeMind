@@ -36,19 +36,19 @@ const MODES: ReadonlyArray<{
   {
     id: "demand",
     label: "供需底图",
-    description: "移动指针扫描街区，蓝圈内楼群随需求热度亮起；点击落点后镜头自动对焦。",
+    description: "移动指针扫描柱群，高亮柱随需求热度亮起；点击落点后镜头自动对焦。",
     icon: MapPinned,
   },
   {
     id: "coverage",
     label: "覆盖半径",
-    description: "拉远看全城：服务半径随指针移动，圈内亮起、圈外降温；滚轮或按钮继续缩放。",
+    description: "拉远看整座电场：服务半径随指针移动，圈内点亮、圈外降温；滚轮或按钮继续缩放。",
     icon: Radar,
   },
   {
     id: "evidence",
     label: "六维评审",
-    description: "从需求、覆盖、竞争、可达、商业、可行六项给候选点打分。点击任意地面，候选点、证据弧线与示意分数一起重算。",
+    description: "从需求、覆盖、竞争、可达、商业、可行六项给候选点打分。点击任意柱群，候选点、证据弧线与示意分数一起重算。",
     icon: Gauge,
   },
 ];
@@ -63,10 +63,10 @@ const SCORE_DIMS: ReadonlyArray<{ key: keyof SixDimScores; label: string }> = [
 ];
 
 const LEGEND: ReadonlyArray<{ tone: string; label: string }> = [
-  { tone: "demand", label: "高亮楼群" },
-  { tone: "station", label: "公园绿地" },
-  { tone: "candidate", label: "充电候选" },
-  { tone: "gap", label: "车流轨迹" },
+  { tone: "demand", label: "需求柱群" },
+  { tone: "station", label: "生态绿柱" },
+  { tone: "candidate", label: "候选落点" },
+  { tone: "gap", label: "能量微尘" },
 ];
 
 type SceneStatus = "loading" | "ready" | "fallback";
@@ -124,7 +124,7 @@ export function CurrentHero({ variant = "login", focusField = null, phase = "idl
         controllerRef.current = instance;
       } catch (error) {
         if (!cancelled) {
-          console.warn("ChargeMind city model could not start", error);
+          console.warn("ChargeMind reef scene could not start", error);
           setStatus("fallback");
         }
       }
@@ -174,7 +174,7 @@ export function CurrentHero({ variant = "login", focusField = null, phase = "idl
           className="cm-auth-canvas"
           role="application"
           tabIndex={fallback ? -1 : 0}
-          aria-label={`城市充电投资互动模型，当前为「${current.label}」。移动指针扫描楼群，左右拖动旋转城市，点击地面更新候选落点与示意评分；滚轮、加减键或控制台按钮缩放，Home 重置视角。演示数据为示意。`}
+          aria-label={`ChargeMind 能量电场互动模型，当前为「${current.label}」。移动指针扫描柱群，左右拖动旋转电场，点击柱群更新候选落点与示意评分；滚轮、加减键或控制台按钮缩放，Home 重置视角。演示数据为示意。`}
         />
       </div>
       <div className="cm-auth-wash" aria-hidden="true" />
@@ -200,12 +200,12 @@ export function CurrentHero({ variant = "login", focusField = null, phase = "idl
               都有<span className="cm-title-accent">依据</span>。
             </span>
           </h1>
-          <p className="cm-auth-lede">一座会回应你的城市模型——登录，继续你的充电投资研判。</p>
+          <p className="cm-auth-lede">一片会回应你的能量电场——登录，继续你的充电投资研判。</p>
         </div>
 
         <div className="cm-hero-controls">
           <div className="cm-field-legend" aria-hidden="true">
-            <span className="cm-legend-place">城市模型 · 示意</span>
+            <span className="cm-legend-place">能量电场 · 示意</span>
             {LEGEND.map((item) => (
               <span key={item.tone} className="cm-legend-item">
                 <i data-tone={item.tone} />
@@ -214,7 +214,7 @@ export function CurrentHero({ variant = "login", focusField = null, phase = "idl
             ))}
           </div>
 
-          <section className="cm-hero-console" aria-label="城市充电投资模型互动演示">
+          <section className="cm-hero-console" aria-label="ChargeMind 能量电场互动演示">
             <div className="cm-console-top">
               <div className="cm-console-modes" role="group" aria-label="切换演示场景">
                 {MODES.map((item) => {
@@ -239,7 +239,7 @@ export function CurrentHero({ variant = "login", focusField = null, phase = "idl
                 <button
                   type="button"
                   className="cm-console-reset"
-                  aria-label="缩小城市模型"
+                  aria-label="缩小能量电场"
                   title="缩小（-）"
                   disabled={fallback}
                   onClick={() => controllerRef.current?.zoomOut()}
@@ -259,7 +259,7 @@ export function CurrentHero({ variant = "login", focusField = null, phase = "idl
                 <button
                   type="button"
                   className="cm-console-reset"
-                  aria-label="放大城市模型"
+                  aria-label="放大能量电场"
                   title="放大（+）"
                   disabled={fallback}
                   onClick={() => controllerRef.current?.zoomIn()}
@@ -287,7 +287,7 @@ export function CurrentHero({ variant = "login", focusField = null, phase = "idl
             <div className="cm-console-meta">
               <span className="cm-console-live">
                 <span className="cm-live-dot" aria-hidden="true" />
-                演示城市 · 示意数据
+                能量电场 · 示意数据
                 <em className="cm-zoom-readout" aria-label={`当前缩放 ${zoomPercent}%`}>
                   缩放 {zoomPercent}%
                 </em>
@@ -315,7 +315,7 @@ export function CurrentHero({ variant = "login", focusField = null, phase = "idl
               ? "无需 3D 也可登录并继续使用全部功能"
               : status === "ready"
                 ? "移动指针 · 拖动旋转 · 点击落点 · 滚轮/按钮缩放"
-                : "正在载入城市模型…"}
+                : "正在载入能量电场…"}
           </p>
         </div>
       </div>

@@ -1,4 +1,4 @@
-import { SPOTS, startCity } from "./city-demo-engine";
+import { SPOTS, startCity } from "./charge-reef-engine";
 
 export type HeroMode = "demand" | "coverage" | "evidence";
 export type AuthVariant = "login" | "register";
@@ -90,18 +90,18 @@ const EMPTY: [number, number] = [Number(SPOTS.empty[0]), Number(SPOTS.empty[1])]
 const ZOOM_MIN = 38;
 const ZOOM_MAX = 380;
 
-// A smaller, calmer aerial framing than the supplied demo: the city is a full brand scene,
-// not a block-level close-up. The blue scan, orange candidate, mint parks and people remain.
+// Calm aerial framing for ChargeMind's original Charge Reef: a hexagonal energy field,
+// not a city block demo. Cobalt demand, teal ecology and an amber candidate share one scene.
 const MODE_PRESETS: Record<HeroMode, ModePreset> = {
   demand: {
-    cam: { x: STORE[0], z: STORE[1] - 1, dist: 108, yaw: 0.46, pitch: 0.68 },
+    cam: { x: STORE[0] - 11.1, z: STORE[1] - 11.2, dist: 108, yaw: 0.46, pitch: 0.68 },
     probeR: 10.5,
     arc: 0,
     plan: 0,
     tone: [0.06, 0.27, 0.98],
   },
   coverage: {
-    cam: { x: 8, z: -2, dist: 238, yaw: 0.55, pitch: 0.78 },
+    cam: { x: 8 - 13.1, z: -2 - 8.9, dist: 276, yaw: 0.55, pitch: 0.78 },
     probeR: 22,
     arc: 0,
     plan: 0,
@@ -115,7 +115,7 @@ const MODE_PRESETS: Record<HeroMode, ModePreset> = {
     tone: [0.04, 0.28, 0.95],
   },
 };
-const REGISTER_CAMERA: CameraState = { x: EMPTY[0], z: EMPTY[1] - 1, dist: 158, yaw: 0.35, pitch: 0.68 };
+const REGISTER_CAMERA: CameraState = { x: EMPTY[0] - 8.2, z: EMPTY[1] - 7.2, dist: 158, yaw: 0.35, pitch: 0.68 };
 const REGISTER_PROBE_R = 13;
 
 // Field focus gives the scan a small pulse around its anchor, never a jump to the edge.
@@ -139,7 +139,7 @@ function illustrativeScores(x: number, z: number): SixDimScores {
 }
 
 /**
- * ChargeMind hero controller around the user-supplied WebGL city model.
+ * ChargeMind hero controller around the original Three.js Charge Reef scene.
  * Visible console modes are primary; the account sheet still drives quiet focus pulses
  * and a cinematic dive into the workspace on success.
  */
@@ -175,7 +175,7 @@ export function createCurrentField(canvas: HTMLCanvasElement, opts: CurrentField
       });
     }
     const now = performance.now();
-    if (now - lastSignalAt > 230) {
+    if (lastSignalAt === 0 || now - lastSignalAt > 230) {
       lastSignalAt = now;
       opts.onSignal?.(frameApi.inside());
     }
@@ -183,7 +183,7 @@ export function createCurrentField(canvas: HTMLCanvasElement, opts: CurrentField
   try {
     engine = start(canvas, { still: opts.reducedMotion, onFrame });
   } catch (error) {
-    console.warn("ChargeMind city model could not start", error);
+    console.warn("ChargeMind reef scene could not start", error);
     throw error;
   }
 
@@ -191,11 +191,10 @@ export function createCurrentField(canvas: HTMLCanvasElement, opts: CurrentField
     const span = Math.hypot(candidate.x - STORE[0], candidate.z - STORE[1]);
     return {
       ...MODE_PRESETS.evidence.cam,
-      // Bias the frame slightly upward so the candidate, arc and demand anchor
-      // sit above the legend and console instead of sliding behind them.
-      x: (candidate.x + STORE[0]) / 2 + 4.5,
-      z: (candidate.z + STORE[1]) / 2 - 6,
-      dist: Math.max(185, Math.min(380, 132 + span * 0.95)),
+      // Leave the upper-left copy zone clear and keep the evidence arc above the console.
+      x: (candidate.x + STORE[0]) / 2 + 8,
+      z: (candidate.z + STORE[1]) / 2 - 17.2,
+      dist: Math.max(240, Math.min(390, 158 + span * 0.9)),
     };
   }
 

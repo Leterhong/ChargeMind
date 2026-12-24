@@ -139,9 +139,7 @@ select {
   pointer-events: none;
   background:
     linear-gradient(90deg, rgba(237, 242, 248, 0) 0%, rgba(237, 242, 248, 0) 74%, rgba(237, 242, 248, 0.94) 100%),
-    radial-gradient(ellipse 55% 34% at 27% 23%, rgba(237, 242, 248, 0.96) 0%, rgba(237, 242, 248, 0.72) 55%, rgba(237, 242, 248, 0) 100%),
-    radial-gradient(ellipse 47% 31% at 24% 89%, rgba(237, 242, 248, 0.96) 0%, rgba(237, 242, 248, 0.58) 55%, rgba(237, 242, 248, 0) 100%),
-    linear-gradient(180deg, rgba(237, 242, 248, 0.86) 0%, rgba(237, 242, 248, 0) 25%);
+    linear-gradient(180deg, rgba(237, 242, 248, 0.52) 0%, rgba(237, 242, 248, 0) 17%);
 }
 
 .cm-auth-hero-content {
@@ -252,7 +250,21 @@ select {
 }
 
 .cm-hero-copy {
+  position: relative;
+  isolation: isolate;
+  width: fit-content;
+  max-width: 100%;
   margin-top: clamp(26px, 4.6vh, 52px);
+}
+
+.cm-hero-copy::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -22px -64px -26px -40px;
+  background: radial-gradient(ellipse 72% 70% at 42% 52%, rgba(237, 242, 248, 0.84) 0%, rgba(237, 242, 248, 0.64) 48%, rgba(237, 242, 248, 0.26) 72%, rgba(237, 242, 248, 0) 88%);
+  filter: blur(2px);
+  pointer-events: none;
 }
 
 .cm-auth-title {
