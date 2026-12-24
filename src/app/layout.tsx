@@ -1,4 +1,8 @@
 import type { Metadata } from "next";
+import "@fontsource-variable/noto-sans-sc";
+import "@fontsource/zcool-qingke-huangyou";
+import "@fontsource/barlow-condensed/600.css";
+import "@fontsource/barlow-condensed/700.css";
 import "./globals.css";
 import { AppShell } from "@/components/layout/app-shell";
 import { DEFAULT_CITY_ADCODE, resolveCity } from "@/lib/city";

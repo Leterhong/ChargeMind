@@ -1,12 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ShieldCheck } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRight,
+  Eye,
+  EyeOff,
+  LoaderCircle,
+  LockKeyhole,
+  ShieldCheck,
+} from "lucide-react";
 import { api, ApiClientError } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/primitives";
 import { safeNextPath } from "@/lib/safe-redirect";
+import { CurrentHero } from "./current-hero";
 
 interface Me {
   authenticated: boolean;
@@ -19,6 +28,7 @@ interface Me {
  */
 export function LoginForm({ next }: { next: string }) {
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [me, setMe] = useState<Me | null>(null);
@@ -50,62 +60,80 @@ export function LoginForm({ next }: { next: string }) {
   }
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-surface-muted p-6">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 flex items-center gap-2.5">
-          <img src="/mascot.svg" alt="电策吉祥物" className="h-12 w-12 shrink-0" />
-          <div className="leading-tight">
-            <div className="text-[17px] font-bold text-primary-deep">电策</div>
-            <div className="text-[11.5px] text-ink-muted">充电设施智能选址决策平台</div>
+    <div className="cm-auth-shell cm-admin-shell">
+      <CurrentHero />
+      <section className="cm-auth-side" aria-label="管理员登录">
+        <div className="cm-auth-card">
+          <div className="cm-auth-heading" style={{ marginTop: 0 }}>
+            <h1 className="cm-auth-card-title">管理员登录</h1>
+            <p className="cm-auth-card-desc">
+              单管理员访问控制。登录凭据仅存于服务端环境变量，前端不保存任何密码。
+            </p>
           </div>
-        </div>
-
-        <div className="rounded-card border border-surface-border bg-surface p-5 shadow-sm">
-          <h1 className="text-[15px] font-semibold text-ink">管理员登录</h1>
-          <p className="mt-1 text-[12px] leading-relaxed text-ink-muted">
-            本系统为单管理员访问控制。登录凭据仅存于服务端环境变量，前端不保存任何密码。
-          </p>
 
           {me && !me.passwordConfigured && (
-            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[12px] leading-relaxed text-warning" role="alert">
-              服务端尚未配置 <code className="font-mono">ADMIN_PASSWORD</code>，当前无法登录。请在服务器 <code className="font-mono">.env</code> 中设置后重启容器。
+            <div className="cm-auth-error mb-4" role="alert">
+              <AlertCircle size={16} aria-hidden="true" />
+              <span>
+                服务端尚未配置 <code className="font-mono">ADMIN_PASSWORD</code>，当前无法登录。请在服务器{" "}
+                <code className="font-mono">.env</code> 中设置后重启容器。
+              </span>
             </div>
           )}
 
-          <form onSubmit={submit} className="mt-4 space-y-3">
-            <div className="space-y-1">
+          <form onSubmit={submit} className="cm-auth-form">
+            <div className="cm-auth-field">
               <Label htmlFor="admin-password">管理员密码</Label>
-              <Input
-                id="admin-password"
-                type="password"
-                autoComplete="current-password"
-                autoFocus
-                placeholder="请输入管理员密码"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                disabled={busy}
-              />
+              <div className="cm-auth-control">
+                <LockKeyhole size={17} aria-hidden="true" />
+                <Input
+                  id="admin-password"
+                  className="cm-auth-input cm-auth-input-with-action"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  autoFocus
+                  placeholder="请输入管理员密码"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  disabled={busy}
+                  aria-invalid={Boolean(err)}
+                  aria-describedby={err ? "admin-login-error" : undefined}
+                />
+                <button
+                  type="button"
+                  className="cm-auth-reveal"
+                  aria-label={showPassword ? "隐藏密码" : "显示密码"}
+                  title={showPassword ? "隐藏密码" : "显示密码"}
+                  onClick={() => setShowPassword((value) => !value)}
+                >
+                  {showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+                </button>
+              </div>
             </div>
 
             {err && (
-              <div className="rounded-lg border border-red-100 bg-red-50 p-2.5 text-[12px] text-danger" role="alert">
-                {err}
+              <div id="admin-login-error" className="cm-auth-error" role="alert">
+                <AlertCircle size={16} aria-hidden="true" />
+                <span>{err}</span>
               </div>
             )}
 
-            <Button type="submit" className="w-full" disabled={busy || !password}>
-              {busy ? "验证中…" : "登录"}
+            <Button type="submit" className="cm-auth-submit" disabled={busy || !password}>
+              {busy && <LoaderCircle size={17} className="cm-spin" aria-hidden="true" />}
+              <span>{busy ? "正在验证…" : "进入管理控制台"}</span>
+              {!busy && <ArrowRight size={17} aria-hidden="true" />}
             </Button>
           </form>
 
-          <div className="mt-4 flex items-start gap-1.5 border-t border-surface-border pt-3 text-[11px] leading-relaxed text-ink-muted">
-            <ShieldCheck size={13} className="mt-0.5 shrink-0 text-accent" />
+          <div className="cm-admin-auth-note">
+            <ShieldCheck size={15} aria-hidden="true" />
             <span>
               会话为 HttpOnly 签名 Cookie，8 小时过期；同 IP 连续 5 次失败将临时限流。所有敏感操作均写入审计日志。
             </span>
           </div>
         </div>
-      </div>
+        <p className="cm-auth-side-note">电策 · 管理员控制台</p>
+      </section>
     </div>
   );
 }

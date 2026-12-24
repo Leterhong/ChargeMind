@@ -7,7 +7,7 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
       type={type}
       ref={ref}
       className={cn(
-        "flex h-9 w-full rounded-lg border border-surface-border bg-surface px-3 text-sm text-ink placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50",
+        "flex h-10 w-full rounded-xl border border-[#d9e3ef] bg-[#f8fafd] px-3.5 text-[13.5px] text-ink transition-[border-color,background-color,box-shadow] duration-150 placeholder:text-ink-muted hover:border-[#bccde2] hover:bg-surface focus:border-primary focus:bg-surface focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/10 disabled:cursor-not-allowed disabled:opacity-55",
         className,
       )}
       {...props}
@@ -21,7 +21,7 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTML
     <textarea
       ref={ref}
       className={cn(
-        "flex min-h-[72px] w-full rounded-lg border border-surface-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+        "flex min-h-[84px] w-full rounded-xl border border-[#d9e3ef] bg-[#f8fafd] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-ink transition-[border-color,background-color,box-shadow] duration-150 placeholder:text-ink-muted hover:border-[#bccde2] hover:bg-surface focus:border-primary focus:bg-surface focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/10 disabled:cursor-not-allowed disabled:opacity-55",
         className,
       )}
       {...props}
@@ -35,7 +35,7 @@ export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttrib
     <select
       ref={ref}
       className={cn(
-        "flex h-9 w-full rounded-lg border border-surface-border bg-surface px-2.5 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+        "flex h-10 w-full rounded-xl border border-[#d9e3ef] bg-[#f8fafd] px-3 text-[13.5px] text-ink transition-[border-color,background-color,box-shadow] duration-150 hover:border-[#bccde2] hover:bg-surface focus:border-primary focus:bg-surface focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/10 disabled:cursor-not-allowed disabled:opacity-55",
         className,
       )}
       {...props}

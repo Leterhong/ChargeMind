@@ -16,6 +16,34 @@ export const DEMAND_CATEGORY_KEYS = [
   "gas_station",
 ] as const;
 
+type BoundaryRing = { points: Array<[number, number]>; minX: number; maxX: number; minY: number; maxY: number };
+
+function parseBoundary(polyline: string): BoundaryRing[] {
+  const rings: BoundaryRing[] = [];
+  for (const segment of polyline.split("|")) {
+    const points = segment
+      .split(";")
+      .map((pair) => pair.split(",").map(Number) as [number, number])
+      .filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+    if (points.length < 3) continue;
+    const xs = points.map((p) => p[0]);
+    const ys = points.map((p) => p[1]);
+    rings.push({ points, minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) });
+  }
+  return rings;
+}
+
+function pointInRing(lng: number, lat: number, ring: BoundaryRing) {
+  let inside = false;
+  const points = ring.points;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const a = points[i]!;
+    const b = points[j]!;
+    if ((a[1] > lat) !== (b[1] > lat) && lng < ((b[0] - a[0]) * (lat - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
+}
+
 /**
  * 需求 POI 代表性评估（V2.5 数据质量）。
  *
@@ -23,7 +51,7 @@ export const DEMAND_CATEGORY_KEYS = [
  * 该评估**不修改** V2.4 的机会评分，只输出代表性等级与风险说明，供 Agent 降低结论可信度。
  */
 export async function assessDataQuality(cityAdcode: string): Promise<DataQualityAssessment> {
-  const [facilityRows, demandGroups, dataset, cacheCenters] = await Promise.all([
+  const [facilityRows, demandGroups, dataset, cacheCenters, boundaryRows] = await Promise.all([
     prisma.poi.findMany({
       where: { cityKey: cityAdcode, category: "charging_station" },
       select: { lng: true, lat: true },
@@ -39,6 +67,9 @@ export async function assessDataQuality(cityAdcode: string): Promise<DataQuality
       FROM "PoiQueryCache"
       WHERE endpoint = '/v3/place/around'
     `.catch(() => [{ n: 0n }]),
+    prisma.regionBoundary
+      .findMany({ where: { adcode: cityAdcode }, select: { polyline: true }, take: 1 })
+      .catch(() => [] as Array<{ polyline: string }>),
   ]);
 
   const demandCategories: Record<string, number> = {};
@@ -66,8 +97,32 @@ export async function assessDataQuality(cityAdcode: string): Promise<DataQuality
       const key = `${Math.floor((p.lng - bbox.minLng) / cellDeg)}:${Math.floor((p.lat - bbox.minLat) / cellDeg)}`;
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
-    const totalCells = Math.max(1, Math.ceil((bbox.maxLng - bbox.minLng) / cellDeg) * Math.ceil((bbox.maxLat - bbox.minLat) / cellDeg));
-    occupancy500m = Math.min(1, counts.size / totalCells);
+    const cols = Math.ceil((bbox.maxLng - bbox.minLng) / cellDeg);
+    const rows = Math.ceil((bbox.maxLat - bbox.minLat) / cellDeg);
+    const bboxCells = Math.max(1, cols * rows);
+    // Coverage must not depend on how many peripheral facilities happened to be collected:
+    // use the eligible 500m cells whose centres fall inside the cached city boundary.
+    // Fall back to the facility bbox only when no boundary has been cached for this city.
+    const rings = boundaryRows[0]?.polyline ? parseBoundary(boundaryRows[0].polyline) : [];
+    if (rings.length > 0) {
+      let eligibleCells = 0;
+      let occupiedEligibleCells = 0;
+      for (let col = 0; col < cols; col++) {
+        for (let row = 0; row < rows; row++) {
+          const lng = bbox.minLng + (col + 0.5) * cellDeg;
+          const lat = bbox.minLat + (row + 0.5) * cellDeg;
+          const inside = rings.some(
+            (ring) => lng >= ring.minX && lng <= ring.maxX && lat >= ring.minY && lat <= ring.maxY && pointInRing(lng, lat, ring),
+          );
+          if (!inside) continue;
+          eligibleCells += 1;
+          if (counts.has(`${col}:${row}`)) occupiedEligibleCells += 1;
+        }
+      }
+      occupancy500m = eligibleCells > 0 ? Math.min(1, occupiedEligibleCells / eligibleCells) : Math.min(1, counts.size / bboxCells);
+    } else {
+      occupancy500m = Math.min(1, counts.size / bboxCells);
+    }
     const sorted = [...counts.values()].sort((a, b) => b - a);
     const topN = Math.max(1, Math.ceil(sorted.length * 0.05));
     const topSum = sorted.slice(0, topN).reduce((a, b) => a + b, 0);
@@ -98,7 +153,7 @@ export async function assessDataQuality(cityAdcode: string): Promise<DataQuality
 
   const notes: string[] = [];
   notes.push(
-    `需求 POI 来自周边检索缓存（${Number(cacheCenters[0]?.n ?? 0)} 个不同检索中心），空间分布不均匀，不能代表全城真实需求。`,
+    `需求 POI 由周边检索、各区县分类检索、细分类型检索与定向空格补采组成（周边缓存 ${Number(cacheCenters[0]?.n ?? 0)} 个检索中心）；500m 格网占用率以市级行政边界内的有效 500m 格网为分母（无边界缓存时回退为设施外包框），并与头部集中度共同衡量空间代表性。POI 数量不等同于真实车辆需求。`,
   );
   if (occupancy500m < 0.12) notes.push(`500m 格网占用率仅 ${(occupancy500m * 100).toFixed(1)}%，大量区域没有需求样本。`);
   if (topGridShare > 0.6) notes.push(`前 5% 有样本格网集中了 ${(topGridShare * 100).toFixed(0)}% 的需求 POI，存在明显空间偏置。`);

@@ -161,12 +161,12 @@ export function AmapView({
     const div = document.createElement("div");
     div.style.cssText = "max-width:260px;font-size:12.5px;line-height:1.6;padding:4px 2px";
     const title = document.createElement("div");
-    title.style.cssText = "font-weight:600;color:#0b3d6e";
+    title.style.cssText = "font-weight:600;color:#0a1834";
     title.textContent = p.name;
     div.appendChild(title);
     if (p.detail) {
       const d = document.createElement("div");
-      d.style.color = "#6b7686";
+      d.style.color = "#5f6f87";
       d.textContent = p.detail;
       div.appendChild(d);
     }
@@ -199,7 +199,7 @@ export function AmapView({
             anchor: "bottom-center",
             bubble: true,
             cursor: "pointer",
-            content: `<div style="width:20px;height:20px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${selected ? "#0b3d6e" : p.color};border:2px solid #fff;box-shadow:0 2px 6px rgba(11,61,110,.4)"></div>`,
+            content: `<div style="width:20px;height:20px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${selected ? "#0a1834" : p.color};border:2px solid #fff;box-shadow:0 2px 6px rgba(11,61,110,.4)"></div>`,
           });
         } else {
           overlay = new AMap.CircleMarker({
@@ -207,7 +207,7 @@ export function AmapView({
             radius: selected ? 9 : 6,
             fillColor: p.color,
             fillOpacity: 0.9,
-            strokeColor: selected ? "#0b3d6e" : "#ffffff",
+            strokeColor: selected ? "#0a1834" : "#ffffff",
             strokeWeight: selected ? 3 : 1.5,
             bubble: true,
             cursor: "pointer",
@@ -243,10 +243,10 @@ export function AmapView({
       const circle = new AMap.Circle({
         center: analysisCircle.center,
         radius: analysisCircle.radiusM,
-        strokeColor: "#1668dc",
+        strokeColor: "#1f4bff",
         strokeWeight: 1.5,
         strokeStyle: "dashed",
-        fillColor: "#1668dc",
+        fillColor: "#1f4bff",
         fillOpacity: 0.05,
         bubble: true,
       });
@@ -282,10 +282,10 @@ export function AmapView({
             [e, n],
             [w, n],
           ],
-          strokeColor: cell.covered ? "#0e9f8a" : "#e02b2b",
+          strokeColor: cell.covered ? "#00a889" : "#e45042",
           strokeWeight: 0.5,
           strokeOpacity: 0.5,
-          fillColor: cell.covered ? "#0e9f8a" : "#e02b2b",
+          fillColor: cell.covered ? "#00a889" : "#e45042",
           fillOpacity: 0.14,
           bubble: true,
         });
@@ -347,12 +347,12 @@ export function AmapView({
             const div = document.createElement("div");
             div.style.cssText = "max-width:260px;font-size:12.5px;line-height:1.6;padding:4px 2px";
             const title = document.createElement("div");
-            title.style.cssText = "font-weight:600;color:#0b3d6e";
+            title.style.cssText = "font-weight:600;color:#0a1834";
             title.textContent = cell.label ?? "分析格网";
             div.appendChild(title);
             if (cell.detail) {
               const d = document.createElement("div");
-              d.style.color = "#6b7686";
+              d.style.color = "#5f6f87";
               d.textContent = cell.detail;
               div.appendChild(d);
             }
@@ -385,7 +385,7 @@ export function AmapView({
     if (routeLine && routeLine.length >= 2) {
       const line = new AMap.Polyline({
         path: routeLine,
-        strokeColor: "#0b3d6e",
+        strokeColor: "#0a1834",
         strokeWeight: 4,
         strokeOpacity: 0.85,
         bubble: true,

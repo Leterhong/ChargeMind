@@ -1,26 +1,56 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import {
+  AlertCircle,
+  ArrowRight,
+  Eye,
+  EyeOff,
+  LoaderCircle,
+  LockKeyhole,
+  Mail,
+  UserRound,
+} from "lucide-react";
 import { api, ApiClientError } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/primitives";
 import { safeNextPath } from "@/lib/safe-redirect";
+import { CurrentHero } from "@/features/auth/current-hero";
+import type { AuthPhase, FocusField } from "@/features/auth/current-field-engine";
 
 /** 账号入口：邮箱注册/登录为主，旧访客邀请码作为兼容回退保留。 */
 export function EmailAuthForm({ next, legacyInviteEnabled }: { next: string; legacyInviteEnabled: boolean }) {
   const [mode, setMode] = useState<"login" | "register">("login");
+  const [showPassword, setShowPassword] = useState(false);
+  const emailRef = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [focusField, setFocusField] = useState<FocusField>(null);
+  const [phase, setPhase] = useState<AuthPhase>("idle");
 
   const [code, setCode] = useState("");
   const [legacyBusy, setLegacyBusy] = useState(false);
   const [legacyErr, setLegacyErr] = useState<string | null>(null);
+
+  // 桌面端可直接开始输入；移动端不抢焦点，避免页面打开就被滚动到表单。
+  useEffect(() => {
+    if (window.matchMedia("(min-width: 981px) and (pointer: fine)").matches) {
+      emailRef.current?.focus({ preventScroll: true });
+    }
+  }, []);
+
+  async function finishEntry() {
+    setPhase("success");
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    await new Promise((resolve) => setTimeout(resolve, reduced ? 320 : 1050));
+    window.location.assign(safeNextPath(next));
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -31,14 +61,16 @@ export function EmailAuthForm({ next, legacyInviteEnabled }: { next: string; leg
     }
     setBusy(true);
     setErr(null);
+    setPhase("busy");
     try {
       if (mode === "login") {
         await api.post("/api/auth/email/login", { email: email.trim(), password });
       } else {
         await api.post("/api/auth/register", { email: email.trim(), password, name: name.trim() || undefined });
       }
-      window.location.assign(safeNextPath(next));
+      await finishEntry();
     } catch (e) {
+      setPhase("idle");
       if (e instanceof ApiClientError) {
         if (e.code === "RATE_LIMITED") setErr("尝试过于频繁，请稍后再试");
         else if (e.code === "EMAIL_TAKEN") setErr("该邮箱已注册，请切换到登录");
@@ -57,10 +89,12 @@ export function EmailAuthForm({ next, legacyInviteEnabled }: { next: string; leg
     if (!code.trim() || legacyBusy) return;
     setLegacyBusy(true);
     setLegacyErr(null);
+    setPhase("busy");
     try {
       await api.post("/api/auth/visitor", { code: code.trim() });
-      window.location.assign(safeNextPath(next));
+      await finishEntry();
     } catch (e) {
+      setPhase("idle");
       if (e instanceof ApiClientError) {
         if (e.code === "RATE_LIMITED") setLegacyErr("尝试过于频繁，请稍后再试");
         else if (e.code === "NOT_CONFIGURED") setLegacyErr("旧访客邀请码入口未启用，请使用邮箱登录或联系管理员");
@@ -73,144 +107,231 @@ export function EmailAuthForm({ next, legacyInviteEnabled }: { next: string; leg
     }
   }
 
+  function switchMode(nextMode: "login" | "register") {
+    setMode(nextMode);
+    setErr(null);
+    setFocusField(null);
+    setPhase("idle");
+  }
+
+  const blurField = (field: Exclude<FocusField, null>) => {
+    setFocusField((current) => (current === field ? null : current));
+  };
+
+  const passwordType = showPassword ? "text" : "password";
+  const canSubmit = !busy && Boolean(email.trim()) && Boolean(password);
+
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-surface-muted p-6">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 flex items-center gap-2.5">
-          <img src="/mascot.svg" alt="电策吉祥物" className="h-12 w-12 shrink-0" />
-          <div className="leading-tight">
-            <div className="text-[17px] font-bold text-primary-deep">电策</div>
-            <div className="text-[11.5px] text-ink-muted">城市充电投资决策平台</div>
-          </div>
+    <div className="cm-auth-shell">
+      <CurrentHero variant={mode} focusField={focusField} phase={phase} />
+
+      <section className="cm-auth-side" aria-label="账号登录">
+        <div className="cm-auth-side-brand">
+          <Link href="/login" className="cm-brand-link" aria-label="电策登录页">
+            <span className="cm-brand-mark">
+              <img src="/mascot.svg" alt="" width={38} height={38} />
+            </span>
+            <span className="cm-brand-copy">
+              <span className="cm-brand-name">电策</span>
+              <span className="cm-brand-latin">CHARGE MIND</span>
+            </span>
+          </Link>
+          <span className="cm-brand-context">城市充电投资决策平台</span>
         </div>
 
-        <div className="rounded-card border border-surface-border bg-surface p-5 shadow-sm">
-          <div className="mb-4 grid grid-cols-2 rounded-lg bg-surface-muted p-1 text-[13px]">
+        <div className="cm-auth-card">
+          <div className="cm-auth-tabs" role="group" aria-label="登录或注册">
             <button
               type="button"
-              onClick={() => {
-                setMode("login");
-                setErr(null);
-              }}
-              className={`rounded-md px-3 py-1.5 font-medium transition-colors ${mode === "login" ? "bg-surface text-primary-deep shadow-card" : "text-ink-muted hover:text-ink"}`}
+              aria-pressed={mode === "login"}
+              onClick={() => switchMode("login")}
+              className="cm-auth-tab"
             >
               登录
             </button>
             <button
               type="button"
-              onClick={() => {
-                setMode("register");
-                setErr(null);
-              }}
-              className={`rounded-md px-3 py-1.5 font-medium transition-colors ${mode === "register" ? "bg-surface text-primary-deep shadow-card" : "text-ink-muted hover:text-ink"}`}
+              aria-pressed={mode === "register"}
+              onClick={() => switchMode("register")}
+              className="cm-auth-tab"
             >
               注册
             </button>
           </div>
 
-          <h1 className="text-[15px] font-semibold text-ink">{mode === "login" ? "邮箱登录" : "创建账号"}</h1>
-          <p className="mt-1 text-[12px] leading-relaxed text-ink-muted">
-            使用邮箱注册账号；模型配置、调查、报告和投资案例跟随账号保存，更换设备登录也能继续使用。
-          </p>
+          <div className="cm-auth-heading">
+            <h2 className="cm-auth-card-title">{mode === "login" ? "欢迎回来" : "创建你的工作区"}</h2>
+            <p className="cm-auth-card-desc">
+              {mode === "login" ? "登录后，继续你的城市研判与投资决策。" : "模型配置、调查、报告与投资案例，跟随账号保存。"}
+            </p>
+          </div>
 
-          <form onSubmit={submit} className="mt-4 space-y-3">
+          <form onSubmit={submit} className="cm-auth-form" noValidate>
             {mode === "register" && (
-              <div className="space-y-1">
+              <div className="cm-auth-field">
                 <Label htmlFor="account-name">显示名称（可选）</Label>
-                <Input
-                  id="account-name"
-                  autoComplete="name"
-                  placeholder="如：张工"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  disabled={busy}
-                />
+                <div className="cm-auth-control">
+                  <UserRound size={17} aria-hidden="true" />
+                  <Input
+                    id="account-name"
+                    className="cm-auth-input"
+                    autoComplete="name"
+                    placeholder="如：张工"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    onFocus={() => setFocusField("name")}
+                    onBlur={() => blurField("name")}
+                    disabled={busy}
+                  />
+                </div>
               </div>
             )}
-            <div className="space-y-1">
+            <div className="cm-auth-field">
               <Label htmlFor="account-email">邮箱</Label>
-              <Input
-                id="account-email"
-                type="email"
-                autoComplete="email"
-                placeholder="name@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                disabled={busy}
-                autoFocus
-              />
+              <div className="cm-auth-control">
+                <Mail size={17} aria-hidden="true" />
+                <Input
+                  id="account-email"
+                  ref={emailRef}
+                  className="cm-auth-input"
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  placeholder="name@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  onFocus={() => setFocusField("email")}
+                  onBlur={() => blurField("email")}
+                  disabled={busy}
+                  aria-invalid={Boolean(err)}
+                />
+              </div>
             </div>
-            <div className="space-y-1">
+            <div className="cm-auth-field">
               <Label htmlFor="account-password">密码</Label>
-              <Input
-                id="account-password"
-                type="password"
-                autoComplete={mode === "login" ? "current-password" : "new-password"}
-                placeholder={mode === "login" ? "请输入密码" : "至少 8 位"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                disabled={busy}
-              />
+              <div className="cm-auth-control">
+                <LockKeyhole size={17} aria-hidden="true" />
+                <Input
+                  id="account-password"
+                  className="cm-auth-input cm-auth-input-with-action"
+                  type={passwordType}
+                  autoComplete={mode === "login" ? "current-password" : "new-password"}
+                  placeholder={mode === "login" ? "请输入密码" : "至少 8 位"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  onFocus={() => setFocusField("password")}
+                  onBlur={() => blurField("password")}
+                  disabled={busy}
+                  aria-invalid={Boolean(err)}
+                  aria-describedby={err ? "account-error" : undefined}
+                />
+                <button
+                  type="button"
+                  className="cm-auth-reveal"
+                  aria-label={showPassword ? "隐藏密码" : "显示密码"}
+                  title={showPassword ? "隐藏密码" : "显示密码"}
+                  onClick={() => setShowPassword((value) => !value)}
+                >
+                  {showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+                </button>
+              </div>
             </div>
             {mode === "register" && (
-              <div className="space-y-1">
+              <div className="cm-auth-field">
                 <Label htmlFor="account-confirm">确认密码</Label>
-                <Input
-                  id="account-confirm"
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder="再次输入密码"
-                  value={confirm}
-                  onChange={(e) => setConfirm(e.target.value)}
-                  disabled={busy}
-                />
+                <div className="cm-auth-control">
+                  <LockKeyhole size={17} aria-hidden="true" />
+                  <Input
+                    id="account-confirm"
+                    className="cm-auth-input"
+                    type={passwordType}
+                    autoComplete="new-password"
+                    placeholder="再次输入密码"
+                    value={confirm}
+                    onChange={(e) => setConfirm(e.target.value)}
+                    onFocus={() => setFocusField("confirm")}
+                    onBlur={() => blurField("confirm")}
+                    disabled={busy}
+                  />
+                </div>
               </div>
             )}
 
             {err && (
-              <div className="rounded-lg border border-red-100 bg-red-50 p-2.5 text-[12px] text-danger" role="alert">
-                {err}
+              <div id="account-error" className="cm-auth-error" role="alert">
+                <AlertCircle size={16} aria-hidden="true" />
+                <span>{err}</span>
               </div>
             )}
-            <Button type="submit" className="w-full" disabled={busy || !email.trim() || !password}>
-              {busy ? "处理中…" : mode === "login" ? "登录" : "注册并登录"}
+            <Button type="submit" className="cm-auth-submit" disabled={!canSubmit}>
+              {busy && <LoaderCircle size={17} className="cm-spin" aria-hidden="true" />}
+              <span>{busy ? (phase === "success" ? "正在进入…" : "正在验证…") : mode === "login" ? "登录并继续" : "注册并登录"}</span>
+              {!busy && <ArrowRight size={17} strokeWidth={2} aria-hidden="true" />}
             </Button>
           </form>
 
-          <p className="mt-3 text-[11px] leading-relaxed text-ink-muted">
+          <p className="cm-auth-fineprint">
             如果你之前在同一浏览器使用过旧访客邀请码，注册或登录邮箱账号后会自动接管该浏览器下的历史工作区数据。
           </p>
 
           {legacyInviteEnabled && (
-            <details className="mt-4 border-t border-surface-border pt-3">
-              <summary className="cursor-pointer text-[12px] text-ink-muted hover:text-ink">已有旧访客邀请码？使用旧入口</summary>
-              <form onSubmit={legacySubmit} className="mt-3 space-y-2">
-                <div className="space-y-1">
+            <details className="cm-auth-legacy">
+              <summary>已有旧访客邀请码？使用旧入口</summary>
+              <form onSubmit={legacySubmit} className="cm-auth-form cm-auth-legacy-form">
+                <div className="cm-auth-field">
                   <Label htmlFor="legacy-visitor-code">访客邀请码</Label>
-                  <Input
-                    id="legacy-visitor-code"
-                    type="password"
-                    autoComplete="off"
-                    placeholder="请输入旧邀请码"
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    disabled={legacyBusy}
-                  />
+                  <div className="cm-auth-control">
+                    <LockKeyhole size={17} aria-hidden="true" />
+                    <Input
+                      id="legacy-visitor-code"
+                      className="cm-auth-input"
+                      type="password"
+                      autoComplete="off"
+                      placeholder="请输入旧邀请码"
+                      value={code}
+                      onChange={(e) => setCode(e.target.value)}
+                      disabled={legacyBusy}
+                    />
+                  </div>
                 </div>
-                {legacyErr && <div className="rounded-lg bg-red-50 p-2 text-[12px] text-danger">{legacyErr}</div>}
+                {legacyErr && (
+                  <div className="cm-auth-error" role="alert">
+                    <AlertCircle size={16} aria-hidden="true" />
+                    <span>{legacyErr}</span>
+                  </div>
+                )}
                 <Button type="submit" variant="outline" className="w-full" disabled={legacyBusy || !code.trim()}>
-                  {legacyBusy ? "验证中…" : "使用旧入口进入"}
+                  {legacyBusy ? (phase === "success" ? "正在进入…" : "验证中…") : "使用旧入口进入"}
                 </Button>
               </form>
             </details>
           )}
-        </div>
 
-        <p className="mt-4 text-center text-[11px] text-ink-muted">
-          管理员请走 <Link href="/admin/login" className="text-primary hover:underline">管理员入口</Link>
-        </p>
-        <p className="mt-2 text-center text-[11px] text-ink-muted">真实数据 · 空间智能 · 自己的模型 Key</p>
-      </div>
+          <div className="cm-auth-card-foot">
+            <span>真实数据 · 受控分析 · 可追溯 AI</span>
+            <Link href="/admin/login" className="cm-auth-admin-link">
+              管理员入口 <ArrowRight size={13} aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+        <p className="cm-auth-side-note">电策 · 城市充电投资决策平台</p>
+      </section>
+      {phase === "success" && (
+        <div className="cm-auth-transition" role="status" aria-live="assertive">
+          <div className="cm-auth-transition-inner">
+            <span className="cm-auth-transition-mark">
+              <img src="/mascot.svg" alt="" width={46} height={46} />
+            </span>
+            <div className="cm-auth-transition-copy">
+              <span className="cm-auth-transition-brand">
+                电策 <small>CHARGE MIND</small>
+              </span>
+              <p>正在进入你的决策工作台</p>
+            </div>
+          </div>
+          <span className="cm-auth-transition-line" aria-hidden="true" />
+        </div>
+      )}
     </div>
   );
 }

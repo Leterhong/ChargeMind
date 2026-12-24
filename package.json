@@ -33,6 +33,7 @@
     "verify:map-api": "node scripts/verify-v27-map-api.mjs",
     "verify:lifecycle": "tsx scripts/verify-v27-phase3.ts",
     "verify:phase3-api": "node scripts/verify-v27-phase3-api.mjs",
+    "collect:demand": "tsx scripts/collect-demand-citywide.mts",
     "test:unit": "tsx scripts/unit-tests.ts",
     "test:e2e": "node scripts/e2e-tests.mjs",
     "db:studio": "prisma studio"
@@ -41,6 +42,9 @@
     "seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
+    "@fontsource-variable/noto-sans-sc": "^5.3.2",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/zcool-qingke-huangyou": "^5.3.0",
     "@prisma/client": "^6.5.0",
     "@radix-ui/react-dialog": "^1.1.6",
     "@radix-ui/react-label": "^2.1.2",
@@ -56,6 +60,7 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "tailwind-merge": "^2.6.0",
+    "three": "^0.188.0",
     "zod": "^3.24.2",
     "zustand": "^5.0.3"
   },
@@ -63,6 +68,7 @@
     "@types/node": "^22.13.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "@types/three": "^0.181.0",
     "autoprefixer": "^10.4.20",
     "pinyin-pro": "^3.29.5",
     "postcss": "^8.5.3",

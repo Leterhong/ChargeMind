@@ -19,7 +19,7 @@ export default async function AiAgentPage({ searchParams }: { searchParams?: Pro
   // 回退为展示城市码，数据区域由空态/提示承担。
   const city = (await resolveCity(cityKey)) ?? { adcode: cityKey, name: cityKey };
   const ownerKey = await currentOwnerKey();
-  const initialTaskId = requestedTaskId
+  const requestedTask = requestedTaskId
     ? (await prisma.agentTask.findFirst({ where: { id: requestedTaskId, cityAdcode: cityKey, ...ownerScope(session, ownerKey) }, select: { id: true } }))?.id ?? null
     : null;
   const [investigations, legacyTasks, unlinkedReports, models, amap] = await Promise.all([
@@ -52,6 +52,12 @@ export default async function AiAgentPage({ searchParams }: { searchParams?: Pro
     }),
     getAmapJsapiSetting(),
   ]);
+  // Open the newest completed investigation so the evidence map is the first thing
+  // a returning user sees instead of an empty workspace. An explicit ?task= still wins.
+  const latestInvestigationTaskId =
+    investigations.flatMap((inv) => inv.versions).find((version) => version.status === "succeeded")?.taskId ?? null;
+  const latestLegacyTaskId = legacyTasks.find((task) => task.status === "succeeded")?.id ?? null;
+  const initialTaskId = requestedTask ?? latestInvestigationTaskId ?? latestLegacyTaskId;
 
   return (
     <InvestmentWorkbench

@@ -1,6 +1,14 @@
 import { requireAdminPage } from "@/lib/page-guard";
 import Link from "next/link";
-import { MapPin, Database, Bot, KeyRound } from "lucide-react";
+import {
+  ArrowUpRight,
+  Bot,
+  Database,
+  KeyRound,
+  MapPin,
+  Radar,
+  ShieldCheck,
+} from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { getServerEnv } from "@/lib/env";
 import { getAmapJsapiSetting } from "@/services/app-settings";
@@ -56,24 +64,87 @@ export default async function DashboardPage() {
     { label: "JSAPI 地图", ok: jsapi.source !== "none", hint: jsapi.source === "db" ? "已配置（设置页）" : jsapi.source === "env" ? "已配置（环境变量）" : "未配置：可在设置页填写 Web端 JS API Key", icon: MapPin },
     { label: "AI 模型", ok: modelCount > 0, hint: modelCount > 0 ? `${modelCount} 个启用配置` : "未配置（不会发起模型调用）", icon: Bot },
   ];
+  const repLabel = quality.level === "high" ? "较高" : quality.level === "medium" ? "中等" : "偏低";
+  const repCaveat =
+    quality.level === "high"
+      ? "代表性较高"
+      : quality.level === "medium"
+        ? "代表性中等，仍需留意覆盖"
+        : "代表性偏低，结论需降级";
+  const radarStrong = quality.level === "high" ? "较高" : quality.sufficient ? "可用" : "不足";
+  const radarSub = quality.level === "high" ? "数据代表性" : quality.sufficient ? "可用于研判" : "先补数据";
+  const collectedLabel = dataset?.lastCollectedAt ? new Date(dataset.lastCollectedAt).toLocaleDateString("zh-CN") : "无";
 
   return (
-    <div className="mx-auto max-w-[1680px] space-y-4 p-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-primary-deep">城市投资态势</h1>
-          <p className="mt-1 text-xs text-ink-muted">
-            {cityStatus.cityName}（adcode {cityStatus.adcode}{cityStatus.centerVerified ? "" : "，中心为示意坐标"}） · 全部指标仅统计本城数据 · 数据非收益/ROI
+    <div className="cm-dashboard">
+      <section className="cm-dash-hero" aria-labelledby="dashboard-title">
+        <div className="cm-dash-hero-main">
+          <div className="cm-dash-hero-topline">
+            <span className="cm-dash-city">
+              <MapPin size={14} strokeWidth={1.9} aria-hidden="true" />
+              {cityStatus.cityName} · adcode {cityStatus.adcode}
+              {!cityStatus.centerVerified && " · 中心为示意坐标"}
+            </span>
+            <span className="cm-dash-rep">
+              <span className="cm-dash-rep-dot" data-level={quality.level} aria-hidden="true" />
+              数据{quality.sufficient ? "可用于研判" : "尚不足"} · 代表性{repLabel}
+            </span>
+          </div>
+
+          <h1 id="dashboard-title">城市投资态势</h1>
+          <p className="cm-dash-lede">
+            全部指标仅统计本城数据 · 数据非收益/ROI · {repCaveat}。最近采集 {collectedLabel}。
+          </p>
+
+          <div className="cm-dash-actions">
+            <Link href="/site-selection" className="cm-dash-action-primary">
+              进入智能选址 <ArrowUpRight size={15} aria-hidden="true" />
+            </Link>
+            <Link href="/ai-agent" className="cm-dash-action-ghost">
+              <Bot size={15} aria-hidden="true" /> 发起 AI 投资调查
+            </Link>
+          </div>
+        </div>
+
+        <div className="cm-dash-hero-visual">
+          <div className="cm-dash-radar">
+            <svg viewBox="0 0 200 200" fill="none" aria-hidden="true">
+              <defs>
+                <radialGradient id="cm-radar-disc" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(100 100) rotate(90) scale(86)">
+                  <stop stopColor="#1F4BFF" stopOpacity="0.25" />
+                  <stop offset="1" stopColor="#1F4BFF" stopOpacity="0" />
+                </radialGradient>
+              </defs>
+              <circle cx="100" cy="100" r="86" fill="url(#cm-radar-disc)" stroke="rgba(175,201,241,0.32)" />
+              <circle cx="100" cy="100" r="62" stroke="rgba(175,201,241,0.24)" strokeDasharray="3 7" />
+              <circle cx="100" cy="100" r="38" stroke="rgba(175,201,241,0.23)" />
+              <path d="M100 14V186M14 100H186" stroke="rgba(175,201,241,0.17)" />
+              <path d="M39.3 39.3L160.7 160.7M160.7 39.3L39.3 160.7" stroke="rgba(175,201,241,0.11)" />
+              <g className="cm-radar-sweep">
+                <path d="M100 100L100 14A86 86 0 0 1 166 57Z" fill="rgba(200,241,105,0.14)" />
+                <path d="M100 100L100 14" stroke="#C8F169" strokeOpacity="0.7" strokeWidth="1.2" />
+              </g>
+              <circle cx="100" cy="100" r="5" fill="#C8F169" />
+              <circle cx="100" cy="100" r="10" stroke="#C8F169" strokeOpacity="0.35" />
+              <circle cx="137" cy="72" r="4.5" fill="#FFAD36" />
+              <circle cx="137" cy="72" r="9" stroke="#FFAD36" strokeOpacity="0.35" />
+              <circle cx="69" cy="133" r="4" fill="#66C7FF" />
+              <circle cx="69" cy="133" r="8.5" stroke="#66C7FF" strokeOpacity="0.3" />
+              <circle cx="154" cy="137" r="3" fill="#C8F169" fillOpacity="0.7" />
+            </svg>
+            <div className="cm-dash-radar-copy" data-state={quality.sufficient ? "ready" : "limited"}>
+              <strong data-wide="true">{radarStrong}</strong>
+              <span>{radarSub}</span>
+            </div>
+          </div>
+          <p className="cm-dash-visual-caption">
+            {quality.level === "high" ? "空间分析示意 · 非真实地图" : `代表性${repLabel} · 结论需结合覆盖范围`}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Badge tone={quality.level === "high" ? "teal" : quality.level === "medium" ? "blue" : "amber"}>数据代表性 {quality.level}</Badge>
-          <Badge tone="gray">采集 {dataset?.lastCollectedAt ? new Date(dataset.lastCollectedAt).toLocaleDateString("zh-CN") : "无"}</Badge>
-        </div>
-      </div>
+      </section>
 
       {!cityStatus.hasData && (
-        <div className="rounded-card border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-warning">
+        <div className="cm-dash-banner rounded-card border border-amber-200 bg-[#fff8e9] p-3.5 text-xs leading-relaxed text-warning">
           <div className="font-semibold">{cityStatus.cityName}尚未建立数据，本页指标为 0 属正常现象（不会用其他城市数据代替）</div>
           <ul className="mt-1 list-disc pl-4">
             {cityStatus.missing.map((m) => (
@@ -83,24 +154,32 @@ export default async function DashboardPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        {kpis.map((k) => (
-          <Link key={k.label} href={k.href}>
-            <Card className="h-full transition-shadow hover:shadow-pop">
-              <CardContent className="p-4">
-                <div className="text-xs text-ink-muted">{k.label}</div>
-                <div className="mt-1 text-2xl font-bold text-primary-deep">{k.value}</div>
-                <div className="mt-1 text-[10px] text-ink-muted">{k.hint}</div>
-              </CardContent>
-            </Card>
-          </Link>
-        ))}
+      <div className="mt-6 space-y-2.5">
+        <div className="cm-dash-section-head">
+          <div>
+            <h2>城市决策底图</h2>
+            <p>由当前城市库内数据汇总，每一项都能进入对应的工作台继续核查。</p>
+          </div>
+          <Badge tone="gray">采集 {collectedLabel}</Badge>
+        </div>
+        <div className="cm-metric-board">
+          {kpis.map((k) => (
+            <Link key={k.label} href={k.href} className="cm-metric-cell">
+              <span className="cm-metric-label">
+                {k.label}
+                <ArrowUpRight size={14} strokeWidth={1.9} aria-hidden="true" />
+              </span>
+              <span className="cm-metric-value block">{k.value}</span>
+              <span className="cm-metric-hint block">{k.hint}</span>
+            </Link>
+          ))}
+        </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+      <div className="cm-dashboard-grid cm-dashboard-grid-main mt-4">
+        <Card>
           <CardHeader>
-            <CardTitle>供给盘点 · {snapshot?.areaName ?? "暂无快照"}</CardTitle>
+            <CardTitle className="cm-card-title-lg">供给盘点 · {snapshot?.areaName ?? "暂无快照"}</CardTitle>
             <CardDescription>
               {snapshot
                 ? `阶段0真实统计（${snapshot.collectedAt.toISOString().slice(0, 10)}），POI 记录口径，非枪数`
@@ -111,109 +190,155 @@ export default async function DashboardPage() {
             {snapshot ? (
               <SupplyChart counts={snapshot.categoryCounts as Record<string, number>} />
             ) : (
-              <div className="py-8 text-center text-sm text-ink-muted">暂无供给快照数据</div>
+              <div className="flex h-64 flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed border-[#d7e2ef] bg-[#f8fafd] text-center">
+                <span className="grid h-11 w-11 place-items-center rounded-full bg-[#eaf0fb] text-[#6683ae]">
+                  <Radar size={20} strokeWidth={1.7} aria-hidden="true" />
+                </span>
+                <div>
+                  <p className="text-[13px] font-semibold text-[#3e5572]">暂无供给快照数据</p>
+                  <p className="mt-1 text-[11px] text-ink-muted">请先运行数据种子，或到设置页配置取数</p>
+                </div>
+              </div>
             )}
-            {snapshot?.note && <p className="mt-2 text-xs text-ink-muted">{snapshot.note}</p>}
+            {snapshot?.note && <p className="mt-3 text-xs leading-relaxed text-ink-muted">{snapshot.note}</p>}
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle>系统配置状态</CardTitle>
+            <CardTitle className="cm-card-title-lg">系统配置状态</CardTitle>
             <CardDescription>未配置项不影响其他功能，按提示补齐即可</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3">
-            {configs.map((c) => {
-              const Icon = c.icon;
-              return (
-                <div key={c.label} className="flex items-center gap-2.5 text-sm">
-                  <Icon size={16} className="shrink-0 text-ink-muted" />
-                  <span className="font-medium">{c.label}</span>
-                  <Badge tone={c.ok ? "teal" : "amber"} className="ml-auto">
-                    {c.ok ? "就绪" : "待配置"}
-                  </Badge>
-                  <span className="hidden text-xs text-ink-muted xl:inline">{c.hint}</span>
-                </div>
-              );
-            })}
-            <p className="border-t border-surface-border pt-3 text-xs leading-relaxed text-ink-muted">
+          <CardContent>
+            <div className="cm-config-list">
+              {configs.map((c) => {
+                const Icon = c.icon;
+                return (
+                  <div key={c.label} className="cm-config-row">
+                    <span className="cm-config-icon" data-ok={c.ok}>
+                      <Icon size={16} strokeWidth={1.8} aria-hidden="true" />
+                    </span>
+                    <span className="cm-config-text">
+                      <strong>{c.label}</strong>
+                      <span title={c.hint}>{c.hint}</span>
+                    </span>
+                    <span className="cm-config-dot" data-ok={c.ok} title={c.ok ? "就绪" : "待配置"} />
+                    <span className="sr-only">{c.ok ? "就绪" : "待配置"}</span>
+                  </div>
+                );
+              })}
+            </div>
+            <p className="mt-3 border-t border-[#e7edf5] pt-3 text-[11px] leading-relaxed text-[#62758e]">
               数据合规：业务数据仅经高德开放平台 API 获取；平台内分析数据不外带。
             </p>
           </CardContent>
         </Card>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card>
+      <div className="cm-dashboard-grid cm-dashboard-grid-even mt-4">
+        <Card className="flex flex-col">
           <CardHeader>
-            <CardTitle>数据质量与代表性</CardTitle>
+            <CardTitle className="cm-card-title-lg">数据质量与代表性</CardTitle>
             <CardDescription>需求 POI 是代理指标，不等于真实需求</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-2 text-xs">
-            <div className="grid grid-cols-2 gap-2">
-              <div className="rounded-md bg-surface-muted p-2">
-                <div className="text-[11px] text-ink-muted">500m 格网占用</div>
-                <div className="mt-0.5 text-lg font-semibold text-primary-deep">{(quality.occupancy500m * 100).toFixed(1)}%</div>
+          <CardContent className="flex flex-1 flex-col">
+            <div className="cm-quality-grid">
+              <div className="cm-quality-cell">
+                <span>500m 格网占用</span>
+                <strong>{(quality.occupancy500m * 100).toFixed(1)}%</strong>
               </div>
-              <div className="rounded-md bg-surface-muted p-2">
-                <div className="text-[11px] text-ink-muted">头部 5% 集中度</div>
-                <div className="mt-0.5 text-lg font-semibold text-primary-deep">{(quality.topGridShare * 100).toFixed(0)}%</div>
+              <div className="cm-quality-cell">
+                <span>头部 5% 集中度</span>
+                <strong>{(quality.topGridShare * 100).toFixed(0)}%</strong>
               </div>
-              <div className="rounded-md bg-surface-muted p-2">
-                <div className="text-[11px] text-ink-muted">覆盖区县</div>
-                <div className="mt-0.5 text-lg font-semibold text-primary-deep">{quality.districtsCovered}</div>
+              <div className="cm-quality-cell">
+                <span>覆盖区县</span>
+                <strong>{quality.districtsCovered}</strong>
               </div>
-              <div className="rounded-md bg-surface-muted p-2">
-                <div className="text-[11px] text-ink-muted">需求 POI</div>
-                <div className="mt-0.5 text-lg font-semibold text-primary-deep">{quality.demandPoiCount}</div>
+              <div className="cm-quality-cell">
+                <span>需求 POI</span>
+                <strong>{quality.demandPoiCount}</strong>
               </div>
             </div>
-            <p className="rounded-md bg-amber-50 p-2 leading-relaxed text-amber-800">
-              {quality.notes[0] ?? "数据代表性需结合覆盖范围判断。"}
+            <p className="cm-quality-note">{quality.notes[0] ?? "数据代表性需结合覆盖范围判断。"}</p>
+            <p className="cm-quality-thresholds">
+              {quality.level === "high" ? "已达到「高」：" : "提升为「高」需同时满足："}市域内 500m 格网占用 ≥35% · 头部 5%
+              集中度 ≤60% · 覆盖 ≥3 个区县。当前{" "}
+              {(quality.occupancy500m * 100).toFixed(1)}% · {(quality.topGridShare * 100).toFixed(0)}% ·{" "}
+              {quality.districtsCovered} 个。
             </p>
-            <Link href="/ai-agent" className="inline-flex items-center gap-1 text-primary hover:underline">
-              进入 AI 投资调查 <span aria-hidden>→</span>
-            </Link>
+            <div className="mt-auto flex flex-wrap gap-x-4 gap-y-2 self-start pt-3.5">
+              <Link href="/ai-agent" className="cm-link-arrow">
+                进入 AI 投资调查 <ArrowUpRight size={14} aria-hidden="true" />
+              </Link>
+              <Link href="/cities" className="cm-link-arrow">
+                扩容城市数据 <ArrowUpRight size={14} aria-hidden="true" />
+              </Link>
+            </div>
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="flex flex-col">
           <CardHeader>
-            <CardTitle>最近调查</CardTitle>
+            <CardTitle className="cm-card-title-lg">最近调查</CardTitle>
             <CardDescription>同一投资问题的版本链</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-2 text-xs">
+          <CardContent className="flex flex-1 flex-col">
             {investigations.length === 0 ? (
-              <p className="text-ink-muted">暂无调查，可到 AI 助手创建。</p>
+              <p className="rounded-xl border border-dashed border-[#d7e2ef] bg-[#f8fafd] px-4 py-6 text-center text-xs text-ink-muted">
+                暂无调查，可到 AI 助手创建。
+              </p>
             ) : (
-              investigations.map((inv) => (
-                <Link key={inv.id} href="/ai-agent" className="block rounded-md border border-surface-border px-2 py-1.5 hover:bg-surface-muted">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate font-medium text-ink">{inv.title}</span>
-                    <Badge tone="blue">V{inv.currentRevision}</Badge>
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-ink-muted">{inv.taskCount} 个版本 · {new Date(inv.updatedAt).toLocaleDateString("zh-CN")}</div>
-                </Link>
-              ))
+              <div className="cm-dash-list">
+                {investigations.map((inv, index) => (
+                  <Link key={inv.id} href="/ai-agent" className="cm-dash-list-item">
+                    <span className="cm-dash-list-index">{String(index + 1).padStart(2, "0")}</span>
+                    <span className="cm-dash-list-body">
+                      <span className="cm-dash-list-title">{inv.title}</span>
+                      <span className="cm-dash-list-meta">
+                        {inv.taskCount} 个版本 · {new Date(inv.updatedAt).toLocaleDateString("zh-CN")}
+                      </span>
+                    </span>
+                    <Badge tone="blue" className="mt-0.5 shrink-0">V{inv.currentRevision}</Badge>
+                  </Link>
+                ))}
+              </div>
             )}
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="flex flex-col">
           <CardHeader>
-            <CardTitle>最近决策报告</CardTitle>
+            <CardTitle className="cm-card-title-lg">最近决策报告</CardTitle>
             <CardDescription>仅列出已归属任务的报告</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-2 text-xs">
+          <CardContent className="flex flex-1 flex-col">
             {recentReports.length === 0 ? (
-              <p className="text-ink-muted">暂无报告。</p>
+              <p className="rounded-xl border border-dashed border-[#d7e2ef] bg-[#f8fafd] px-4 py-6 text-center text-xs text-ink-muted">
+                暂无报告。
+              </p>
             ) : (
-              recentReports.map((r) => (
-                <a key={r.id} href={`/api/reports/${r.id}/export`} target="_blank" rel="noreferrer" className="block rounded-md border border-surface-border px-2 py-1.5 text-ink hover:bg-surface-muted">
-                  <div className="truncate font-medium">{r.title}</div>
-                  <div className="mt-0.5 text-[11px] text-ink-muted">{new Date(r.createdAt).toLocaleString("zh-CN")}</div>
-                </a>
-              ))
+              <div className="cm-dash-list">
+                {recentReports.map((r) => (
+                  <a
+                    key={r.id}
+                    href={`/api/reports/${r.id}/export`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="cm-dash-list-item"
+                  >
+                    <span className="cm-dash-list-index">
+                      <ShieldCheck size={14} strokeWidth={1.8} aria-hidden="true" />
+                    </span>
+                    <span className="cm-dash-list-body">
+                      <span className="cm-dash-list-title">{r.title}</span>
+                      <span className="cm-dash-list-meta">{new Date(r.createdAt).toLocaleString("zh-CN")}</span>
+                    </span>
+                    <ArrowUpRight size={15} className="mt-1 shrink-0 text-[#8198b8]" aria-hidden="true" />
+                    <span className="sr-only">（在新窗口打开）</span>
+                  </a>
+                ))}
+              </div>
             )}
           </CardContent>
         </Card>

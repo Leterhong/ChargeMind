@@ -15,10 +15,10 @@ export interface PoiDetailRow {
   source: string;
 }
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 20;
 
 export function PoiDetailsTable({ pois }: { pois: PoiDetailRow[] }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("all");
   const [source, setSource] = useState("all");
@@ -53,7 +53,7 @@ export function PoiDetailsTable({ pois }: { pois: PoiDetailRow[] }) {
           <div>
             <CardTitle>POI 明细（{pois.length.toLocaleString()} 条）</CardTitle>
             <CardDescription>
-              全部来自真实调用结果；坐标 GCJ02，地址由高德逆地理编码补全。支持按名称、类别、来源、地址筛选，默认折叠；展开后每页 50 条。
+              全部来自真实调用结果；坐标 GCJ02，地址由高德逆地理编码补全。支持按名称、类别、来源、地址筛选；默认展开，每页 20 条，使用上一页 / 下一页翻页。
             </CardDescription>
           </div>
           <button
@@ -144,7 +144,9 @@ export function PoiDetailsTable({ pois }: { pois: PoiDetailRow[] }) {
           </div>
 
           <div className="flex items-center justify-between gap-2 text-[11.5px] text-ink-muted">
-            <span>第 {current} / {totalPages} 页</span>
+            <span>
+              第 {current} / {totalPages} 页 · 每页 {PAGE_SIZE} 条
+            </span>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"

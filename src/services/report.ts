@@ -222,13 +222,13 @@ export function renderReportHtml(title: string, content: ReportContent): string 
 <style>
   :root { color-scheme: light; }
   * { box-sizing: border-box; }
-  body { margin: 0; padding: 32px 40px; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; color: #1d2733; background: #fff; line-height: 1.65; font-size: 13.5px; }
+  body { margin: 0; padding: 32px 40px; font-family: -apple-system, "Noto Sans SC Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; color: #0b1930; background: #fff; line-height: 1.65; font-size: 13.5px; }
   h1 { font-size: 22px; margin: 0 0 6px; letter-spacing: .2px; }
-  .meta { color: #6b7686; font-size: 12px; margin-bottom: 22px; border-bottom: 1px solid #e5e9f0; padding-bottom: 12px; }
+  .meta { color: #5f6f87; font-size: 12px; margin-bottom: 22px; border-bottom: 1px solid #e5e9f0; padding-bottom: 12px; }
   section { margin-bottom: 22px; }
-  h2 { font-size: 15px; margin: 0 0 8px; padding-left: 9px; border-left: 3px solid #1668dc; }
+  h2 { font-size: 15px; margin: 0 0 8px; padding-left: 9px; border-left: 3px solid #1f4bff; }
   p { margin: 6px 0; }
-  .note { color: #6b7686; font-size: 12px; background: #f5f7fa; padding: 8px 10px; border-radius: 6px; }
+  .note { color: #5f6f87; font-size: 12px; background: #f5f7fa; padding: 8px 10px; border-radius: 6px; }
   table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 12px; }
   th, td { border: 1px solid #e5e9f0; padding: 6px 8px; text-align: left; vertical-align: top; }
   th { background: #f5f7fa; font-weight: 600; white-space: nowrap; }

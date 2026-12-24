@@ -17,12 +17,12 @@ import type {
 } from "@/lib/ai-agent/spatial-context";
 
 const COLORS = {
-  blue: "#1668dc",
-  deep: "#0b3d6e",
-  teal: "#0e9f8a",
-  amber: "#c07f13",
-  red: "#d64545",
-  gray: "#6b7686",
+  blue: "#1f4bff",
+  deep: "#0a1834",
+  teal: "#00a889",
+  amber: "#b4740a",
+  red: "#cf443b",
+  gray: "#5f6f87",
   slate: "#4b5563",
   coverage: "#5b7c99",
   violetFree: "#2f8f9d",
@@ -232,12 +232,12 @@ export function SpatialMapWorkbench({
     const div = document.createElement("div");
     div.style.cssText = "max-width:300px;font-size:12.5px;line-height:1.65;padding:3px 2px";
     const h = document.createElement("div");
-    h.style.cssText = "font-weight:600;color:#0b3d6e";
+    h.style.cssText = "font-weight:600;color:#0a1834";
     h.textContent = title;
     div.appendChild(h);
     for (const line of lines) {
       const d = document.createElement("div");
-      d.style.color = "#6b7686";
+      d.style.color = "#5f6f87";
       d.textContent = line;
       div.appendChild(d);
     }
@@ -975,7 +975,7 @@ export function SpatialMapWorkbench({
             return (
               <label key={m.id} className={cn("mb-1 block cursor-pointer rounded px-1 py-1 hover:bg-surface-muted", !visible[m.id] && "opacity-65")} title={`${m.hint}\n来源：${m.source}`}>
                 <span className="flex items-center gap-1.5">
-                  <input type="checkbox" checked={visible[m.id]} onChange={(e) => setVisible((v) => ({ ...v, [m.id]: e.target.checked }))} className="h-3 w-3 accent-[#1668dc]" />
+                  <input type="checkbox" checked={visible[m.id]} onChange={(e) => setVisible((v) => ({ ...v, [m.id]: e.target.checked }))} className="h-3 w-3 accent-[#1f4bff]" />
                   <span className="h-2 w-2 rounded-full" style={{ background: m.color }} />
                   <span className="min-w-0 flex-1 truncate font-medium text-ink">{m.label}</span>
                   <Badge tone={status.tone}>{status.text}</Badge>
@@ -997,10 +997,10 @@ export function SpatialMapWorkbench({
         <summary className="cursor-pointer select-none font-medium text-ink">图例与数据口径</summary>
         <div className="pt-1">
           <div className="flex flex-wrap gap-x-2 gap-y-1">
-            <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#0e9f8a]" />候选 / 机会</span>
-            <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#1668dc]" />持续 / 距离环</span>
-            <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#c07f13]" />竞争 / 变化</span>
-            <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#d64545]" />盲区 / 淘汰</span>
+            <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#00a889]" />候选 / 机会</span>
+            <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#1f4bff]" />持续 / 距离环</span>
+            <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#b4740a]" />竞争 / 变化</span>
+            <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#cf443b]" />盲区 / 淘汰</span>
             <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#5b7c99]" />站点覆盖推导</span>
           </div>
           <div className="mt-1 border-t border-surface-border pt-1">

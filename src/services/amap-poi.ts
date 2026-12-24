@@ -182,6 +182,32 @@ export async function aroundByCategory(opts: {
   return { pois: list, pages, deduped: rawTotal - list.length, status, source, fromCache: anyCache && !anyLive, fetchedAt: fetchedAt.toISOString() };
 }
 
+/**
+ * 周边分类检索的一页。供需要精细控制请求预算的补齐采集脚本逐页调用。
+ * 与 aroundByCategory 共用缓存、日志与同样的排序口径（sortrule=distance）。
+ */
+export async function aroundSearchPage(opts: {
+  location: string;
+  radiusM: number;
+  codes: string[];
+  page: number;
+}): Promise<{ pois: RawPoi[]; count: number; fromCache: boolean }> {
+  const res = await callCached<BaseResp & { pois?: RawPoi[]; count?: string }>("/v3/place/around", {
+    location: opts.location,
+    types: opts.codes.join("|"),
+    radius: String(Math.min(Math.max(opts.radiusM, 100), 50000)),
+    offset: "25",
+    page: String(opts.page),
+    extensions: "base",
+    sortrule: "distance",
+  });
+  return {
+    pois: res.body.pois ?? [],
+    count: Number(res.body.count ?? 0),
+    fromCache: res.fromCache,
+  };
+}
+
 /** 关键词检索（地点搜索/消歧），单页。 */
 export async function searchText(keywords: string, city: string): Promise<RawPoi[]> {
   const res = await callCached<BaseResp & { pois?: RawPoi[] }>("/v3/place/text", {
@@ -193,6 +219,31 @@ export async function searchText(keywords: string, city: string): Promise<RawPoi
     extensions: "base",
   });
   return res.body.pois ?? [];
+}
+
+/**
+ * 城市级分类检索（/v3/place/text）的一页。
+ * 用于补充采集：周边检索适合以候选点为中心，城市级分类检索则能在有限请求内铺开到更多区县和格网。
+ * 每页最多 25 条；调用方负责按页推进、限速与配额检查。
+ */
+export async function textSearchPage(opts: {
+  city: string;
+  codes: string[];
+  page: number;
+}): Promise<{ pois: RawPoi[]; count: number; fromCache: boolean }> {
+  const res = await callCached<BaseResp & { pois?: RawPoi[]; count?: string }>("/v3/place/text", {
+    types: opts.codes.join("|"),
+    city: opts.city,
+    citylimit: "true",
+    offset: "25",
+    page: String(opts.page),
+    extensions: "base",
+  });
+  return {
+    pois: res.body.pois ?? [],
+    count: Number(res.body.count ?? 0),
+    fromCache: res.fromCache,
+  };
 }
 
 /** 驾车路径（可达性分析用），返回首条方案摘要。 */

@@ -1,0 +1,406 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-24T10:05:00+08:00",
+  "title": "Design System: 电策 ChargeMind",
+  "extensions": {
+    "colorMeta": {
+      "map-paper": {
+        "role": "neutral",
+        "displayName": "Map Paper",
+        "canonical": "oklch(96% 0.009 245)",
+        "tonalRamp": [
+          "#0a1421",
+          "#223247",
+          "#536883",
+          "#8a9eb8",
+          "#b8c8db",
+          "#d9e4f0",
+          "#edf2f8",
+          "#fafcff"
+        ]
+      },
+      "map-land": {
+        "role": "neutral",
+        "displayName": "Map Land Plate",
+        "canonical": "oklch(92% 0.025 250)",
+        "tonalRamp": [
+          "#172d4d",
+          "#294b77",
+          "#4d76a8",
+          "#789cc8",
+          "#a8c2e2",
+          "#cce0f4",
+          "#dbe7f7",
+          "#f3f8ff"
+        ]
+      },
+      "map-blue": {
+        "role": "primary",
+        "displayName": "Demand Blue",
+        "canonical": "oklch(51% 0.27 265)",
+        "tonalRamp": [
+          "#09164f",
+          "#102c9e",
+          "#1940dc",
+          "#2453ff",
+          "#5c7dff",
+          "#97acff",
+          "#ced8ff",
+          "#eef2ff"
+        ]
+      },
+      "map-teal": {
+        "role": "secondary",
+        "displayName": "Charging Teal",
+        "canonical": "oklch(65% 0.12 215)",
+        "tonalRamp": [
+          "#04252f",
+          "#084557",
+          "#076c84",
+          "#0098b8",
+          "#2bbbd3",
+          "#6fd7e8",
+          "#b6edf5",
+          "#e1f9fd"
+        ]
+      },
+      "map-amber": {
+        "role": "secondary",
+        "displayName": "Peak Amber",
+        "canonical": "oklch(78% 0.16 73)",
+        "tonalRamp": [
+          "#3d2200",
+          "#693d05",
+          "#9a5b09",
+          "#c77912",
+          "#ec941d",
+          "#f6b45f",
+          "#fbd5a2",
+          "#fff3df"
+        ]
+      },
+      "cobalt-action": {
+        "role": "primary",
+        "displayName": "Cobalt Action",
+        "canonical": "oklch(48% 0.27 265)",
+        "tonalRamp": [
+          "#081665",
+          "#0c2292",
+          "#1234c7",
+          "#1f4bff",
+          "#4d70ff",
+          "#8199ff",
+          "#b5c5ff",
+          "#eaf0ff"
+        ]
+      },
+      "rail-night": {
+        "role": "primary",
+        "displayName": "Rail Night",
+        "canonical": "oklch(15% 0.035 255)",
+        "tonalRamp": [
+          "#02070f",
+          "#071426",
+          "#0c213d",
+          "#14345c",
+          "#234d80",
+          "#587ca9",
+          "#a8bedb",
+          "#e8eff8"
+        ]
+      },
+      "signal-lime": {
+        "role": "secondary",
+        "displayName": "Signal Lime",
+        "canonical": "oklch(90% 0.19 123)",
+        "tonalRamp": [
+          "#26360a",
+          "#415d11",
+          "#628e1a",
+          "#8ec52f",
+          "#b8e64f",
+          "#d3f786",
+          "#e7fbb6",
+          "#f6fee3"
+        ]
+      },
+      "station-amber": {
+        "role": "secondary",
+        "displayName": "Station Amber",
+        "canonical": "oklch(80% 0.16 73)",
+        "tonalRamp": [
+          "#3d2200",
+          "#693d05",
+          "#9a5b09",
+          "#cf7f12",
+          "#ffad36",
+          "#ffc66c",
+          "#ffdfaa",
+          "#fff5e1"
+        ]
+      },
+      "grid-teal": {
+        "role": "secondary",
+        "displayName": "Grid Teal",
+        "canonical": "oklch(62% 0.13 180)",
+        "tonalRamp": [
+          "#002b22",
+          "#005243",
+          "#008069",
+          "#00a889",
+          "#24c5a6",
+          "#6ddbc5",
+          "#b1efe2",
+          "#e1f6f0"
+        ]
+      },
+      "atlas-mist": {
+        "role": "neutral",
+        "displayName": "Atlas Mist",
+        "canonical": "oklch(96% 0.009 245)",
+        "tonalRamp": [
+          "#0a1421",
+          "#223247",
+          "#536883",
+          "#8a9eb8",
+          "#b8c8db",
+          "#d9e4f0",
+          "#edf2f8",
+          "#fafcff"
+        ]
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "Ink Primary",
+        "canonical": "oklch(21% 0.04 260)",
+        "tonalRamp": [
+          "#040912",
+          "#0b1930",
+          "#1a2c4a",
+          "#334a6c",
+          "#5f6f87",
+          "#8b9ab0",
+          "#bcc8d8",
+          "#eef2f7"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Atlas Display",
+        "purpose": "品牌时刻与页面级大标题，仅使用站酷庆科黄油体。"
+      },
+      "headline": {
+        "displayName": "Auth & Section Headline",
+        "purpose": "认证卡片标题与分平台标题。"
+      },
+      "title": {
+        "displayName": "Workbench Title",
+        "purpose": "卡片标题与弹层标题。"
+      },
+      "body": {
+        "displayName": "Workbench Sans",
+        "purpose": "全部正文、表单、表格与按钮文字。"
+      },
+      "data": {
+        "displayName": "Measured Data",
+        "purpose": "仅测量值、指标与计数使用 Barlow Condensed。"
+      },
+      "label": {
+        "displayName": "Field & State Label",
+        "purpose": "表单标签、分组标题与微状态。"
+      }
+    },
+    "shadows": [
+      {
+        "name": "card",
+        "value": "0 1px 2px rgba(10,24,52,.03), 0 18px 40px -30px rgba(10,24,52,.28)",
+        "purpose": "白色工作台卡片的默认层级。"
+      },
+      {
+        "name": "auth-card",
+        "value": "0 34px 78px -30px rgba(7,22,48,.32), 0 8px 24px -18px rgba(7,22,48,.2)",
+        "purpose": "登录卡片的悬浮层级。"
+      },
+      {
+        "name": "console",
+        "value": "0 32px 62px -28px rgba(7,20,38,.72), inset 0 1px 0 rgba(255,255,255,.06)",
+        "purpose": "登录互动控制台的仪器面投影。"
+      },
+      {
+        "name": "action",
+        "value": "0 18px 30px -20px rgba(31,75,255,.95)",
+        "purpose": "主按钮的沉底投影。"
+      }
+    ],
+    "motion": [
+      {
+        "name": "cm-ease",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "场景切换与面板过渡的标准缓出。"
+      },
+      {
+        "name": "state-fast",
+        "value": "180ms",
+        "purpose": "按钮、输入、导航和模式胶囊的状态变化。"
+      },
+      {
+        "name": "canvas-fade",
+        "value": "700ms ease",
+        "purpose": "WebGL 场景首次 Ready 后淡入。"
+      },
+      {
+        "name": "reduced-motion",
+        "value": "prefers-reduced-motion: reduce",
+        "purpose": "关闭自动摆动、涟漪、雷达旋转与脉冲，只保留静态画面和直接操控。"
+      },
+      {
+        "name": "field-breathing",
+        "value": "sine flow at 0.36–0.46 Hz",
+        "purpose": "粒子地形的缓慢呼吸与指针引力抬升；减少动态效果时冻结。"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "mobile",
+        "value": "640px"
+      },
+      {
+        "name": "dashboard-compact",
+        "value": "680px"
+      },
+      {
+        "name": "tablet",
+        "value": "768px"
+      },
+      {
+        "name": "auth-stack",
+        "value": "980px"
+      },
+      {
+        "name": "auth-narrow-desktop",
+        "value": "1180px"
+      },
+      {
+        "name": "dashboard-metrics-3-col",
+        "value": "1280px"
+      },
+      {
+        "name": "auth-reverse-split",
+        "value": "980px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "钴蓝实底主操作；用于进入工作台或提交决定性动作。",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">进入智能选址<svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M7 7h10v10\"/><path d=\"M7 17 17 7\"/></svg></button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:40px;padding:0 16px;border:0;border-radius:12px;background:var(--cm-primary,#1f4bff);color:#fff;font:500 14px/1 'Noto Sans SC Variable','Microsoft YaHei',sans-serif;box-shadow:0 12px 22px -16px rgba(31,75,255,.9);cursor:pointer;transition:background-color 180ms ease,transform 180ms ease}.ds-btn-primary:hover{background:#1439dd}.ds-btn-primary:active{transform:translateY(1px)}.ds-btn-primary:focus-visible{outline:2px solid rgba(31,75,255,.45);outline-offset:2px}"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "白底完整边线次操作；与主按钮共享尺寸和圆角。",
+      "html": "<button class=\"ds-btn-outline\" type=\"button\">保存为案例</button>",
+      "css": ".ds-btn-outline{display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 16px;border:1px solid #d9e3ef;border-radius:12px;background:#fff;color:var(--cm-ink,#0b1930);font:500 14px/1 'Noto Sans SC Variable','Microsoft YaHei',sans-serif;cursor:pointer;transition:background-color 180ms ease,border-color 180ms ease}.ds-btn-outline:hover{border-color:#bdcee3;background:#f7faff}.ds-btn-outline:focus-visible{outline:2px solid rgba(31,75,255,.45);outline-offset:2px}"
+    },
+    {
+      "name": "Surface Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "工作台白面卡片；完整边线和低对比阴影，不嵌套同类卡片。",
+      "html": "<article class=\"ds-card\"><h3>数据质量与代表性</h3><p>需求 POI 是代理指标，不等于真实需求。</p><div class=\"ds-card-metric\"><span>500m 格网占用</span><strong>0.6%</strong></div></article>",
+      "css": ".ds-card{width:260px;padding:20px;border:1px solid var(--cm-border,#dfe7f1);border-radius:16px;background:#fff;color:var(--cm-ink,#0b1930);font-family:'Noto Sans SC Variable','Microsoft YaHei',sans-serif;box-shadow:0 1px 2px rgba(10,24,52,.03),0 18px 40px -30px rgba(10,24,52,.28)}.ds-card h3{margin:0 0 6px;color:#0a1834;font-size:15.5px;font-weight:600;letter-spacing:-.015em}.ds-card p{margin:0;color:#5f6f87;font-size:12px;line-height:1.6}.ds-card-metric{margin-top:14px;padding:11px;border:1px solid #e9eef6;border-radius:11px;background:#f8fafd}.ds-card-metric span{display:block;color:#687b95;font-size:10.5px}.ds-card-metric strong{display:block;margin-top:3px;color:#0a1834;font:600 24px/1 'Barlow Condensed','Bahnschrift',sans-serif}"
+    },
+    {
+      "name": "Field Input",
+      "kind": "input",
+      "refersTo": "input-auth",
+      "description": "认证表单输入：50px 高、内联图标、浅底和钴蓝焦点环。",
+      "html": "<label class=\"ds-field\"><span>邮箱</span><span class=\"ds-field-control\"><svg viewBox=\"0 0 24 24\" width=\"17\" height=\"17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"/><path d=\"m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7\"/></svg><input type=\"email\" placeholder=\"name@example.com\"/></span></label>",
+      "css": ".ds-field{display:flex;flex-direction:column;gap:7px;width:280px;font-family:'Noto Sans SC Variable','Microsoft YaHei',sans-serif}.ds-field>span:first-child{color:#263950;font-size:12.5px;font-weight:600}.ds-field-control{position:relative;display:block}.ds-field-control svg{position:absolute;left:15px;top:50%;transform:translateY(-50%);color:#73859e;pointer-events:none}.ds-field-control input{box-sizing:border-box;width:100%;height:50px;padding:0 42px;border:1px solid #d8e2ee;border-radius:13px;background:#f8fafd;color:#0b1930;font:400 14px/1 'Noto Sans SC Variable','Microsoft YaHei',sans-serif;outline:none;transition:border-color 180ms ease,background-color 180ms ease,box-shadow 180ms ease}.ds-field-control input::placeholder{color:#687a92}.ds-field-control input:hover{border-color:#b9c9dd;background:#fff}.ds-field-control input:focus{border-color:#1f4bff;background:#fff;box-shadow:0 0 0 4px rgba(31,75,255,.12)}"
+    },
+    {
+      "name": "Active Rail Item",
+      "kind": "nav",
+      "refersTo": "sidebar-item-active",
+      "description": "墨蓝导航轨中的当前页面项；完整底块加青柠状态点，不用侧边色条。",
+      "html": "<nav class=\"ds-rail-nav\" aria-label=\"示例导航\"><a class=\"ds-nav-item ds-nav-item-active\" href=\"#\" aria-current=\"page\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" aria-hidden=\"true\"><rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/></svg><span>总览</span><i aria-hidden=\"true\"></i></a></nav>",
+      "css": ".ds-rail-nav{width:212px;padding:8px 10px;border-radius:14px;background:#071426;font-family:'Noto Sans SC Variable','Microsoft YaHei',sans-serif}.ds-nav-item{display:flex;align-items:center;gap:10px;height:40px;padding:0 10px;border-radius:12px;color:#b8c8dd;font-size:13.5px;text-decoration:none;box-sizing:border-box}.ds-nav-item svg{color:#8199b9}.ds-nav-item:hover{background:rgba(255,255,255,.06);color:#fff}.ds-nav-item-active{background:rgba(255,255,255,.095);color:#fff;font-weight:600;box-shadow:inset 0 0 0 1px rgba(159,188,238,.16)}.ds-nav-item-active svg{color:#c8f169}.ds-nav-item-active i{width:6px;height:6px;margin-left:auto;border-radius:50%;background:#c8f169}.ds-nav-item:focus-visible{outline:2px solid rgba(200,241,105,.7);outline-offset:2px}"
+    },
+    {
+      "name": "Metric Board Cell",
+      "kind": "custom",
+      "refersTo": "card",
+      "description": "总览测量板单元；测量网格分隔出六个数据口径，每个单元可真实跳转。",
+      "html": "<a class=\"ds-metric-cell\" href=\"#\"><span class=\"ds-metric-label\">库内 POI<svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M7 7h10v10\"/><path d=\"M7 17 17 7\"/></svg></span><strong>7767</strong><small>仅当前城市</small></a>",
+      "css": ".ds-metric-cell{display:block;box-sizing:border-box;width:190px;padding:19px 18px 17px;border:1px solid #dfe7f1;background:#fff;color:inherit;text-decoration:none;font-family:'Noto Sans SC Variable','Microsoft YaHei',sans-serif;transition:background-color 180ms ease}.ds-metric-cell:hover{background:#f4f8ff}.ds-metric-cell:focus-visible{outline:2px solid #1f4bff;outline-offset:-3px}.ds-metric-label{display:flex;align-items:center;justify-content:space-between;color:#516580;font-size:12px;font-weight:500}.ds-metric-label svg{color:#92a3ba}.ds-metric-cell:hover svg{color:#1f4bff}.ds-metric-cell strong{display:block;margin-top:10px;color:#0a1834;font:600 49px/.95 'Barlow Condensed','Bahnschrift',sans-serif}.ds-metric-cell small{display:block;margin-top:9px;color:#72829a;font-size:10.5px}"
+    },
+    {
+      "name": "Auth Transition Overlay",
+      "kind": "overlay",
+      "description": "登录/注册成功后的全屏圆形纸幕：从账号卡片方向展开，雾蓝纸面+点阵上显示吉祥物、电策 CHARGE MIND、正在进入你的决策工作台与流动蓝线；减少动态效果时直接出现。",
+      "html": "<div class=\"ds-auth-transition\"><div class=\"ds-auth-transition-inner\"><span class=\"ds-auth-transition-mark\">吉祥物</span><div><b>电策 <small>CHARGE MIND</small></b><p>正在进入你的决策工作台</p></div></div><span class=\"ds-auth-transition-line\"></span></div>",
+      "css": ".ds-auth-transition{display:flex;align-items:center;justify-content:center;width:520px;height:260px;background:#edf2f8;border-radius:20px;color:#0a1834}.ds-auth-transition-inner{display:flex;align-items:center;gap:14px}.ds-auth-transition-mark{display:grid;place-items:center;width:64px;height:64px;border-radius:20px;background:#fff;box-shadow:0 18px 38px -26px rgba(10,24,52,.5)}.ds-auth-transition b{font-size:20px}.ds-auth-transition b small{font:600 11px 'Barlow Condensed',sans-serif;letter-spacing:.12em;color:#5c6e88}.ds-auth-transition p{margin:4px 0 0;color:#41536e;font-size:12px}.ds-auth-transition-line{width:160px;height:2px;margin-left:22px;background:linear-gradient(90deg,transparent,#1f4bff,transparent)}"
+    },
+    {
+      "name": "Brand City Console",
+      "kind": "console",
+      "description": "登录页左下角的深色城市控制台：模式胶囊、缩放/重置、说明、可选六维评分、实时探测/候选与缩放百分比；图例在上，提示在下。",
+      "html": "<div class=\"ds-city-console\"><div class=\"ds-city-top\"><button class=\"is-active\">供需底图</button><button>覆盖半径</button><button>六维评审</button><span class=\"ds-city-zoom\">− ↺ ＋</span></div><p>移动指针扫描街区，蓝圈内楼群随需求热度亮起；点击落点后镜头自动对焦。</p><div class=\"ds-city-meta\"><span>● 演示城市 · 示意数据 <b>缩放 100%</b></span><span>探测 28 / 候选 01</span></div></div>",
+      "css": ".ds-city-console{width:520px;margin:24px;padding:18px 20px;border-radius:21px;background:#08192a;color:#edf4ff;font:12px \"Noto Sans SC\",sans-serif;box-shadow:0 28px 52px -28px rgba(7,20,38,.7)}.ds-city-top{display:flex;align-items:center;gap:6px}.ds-city-top button{border:0;border-radius:999px;padding:8px 11px;background:transparent;color:#d1dcf0;font:inherit}.ds-city-top button.is-active{background:#c8f169;color:#08192a}.ds-city-zoom{margin-left:auto;color:#dbe7f7}.ds-city-console p{margin:14px 0;line-height:1.7}.ds-city-meta{display:flex;justify-content:space-between;padding-top:12px;border-top:1px solid rgba(143,166,200,.24);color:#9eb1cc;font-size:10.5px}.ds-city-meta b{color:#c8f169;font-weight:600}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Responsive Brand City / 回应式品牌城市",
+    "overview": "登录主视觉以用户提供的 WebGL 城市模型为起点，但已经不是参考 demo 的 1:1 复刻：更远、更小的空中取景、更宽更柔和的玻璃带立面（取代像素窗格）、电策钴蓝高亮与薄荷绿地，共同组成自己的品牌首页。左下角重新显示深色互动控制台：模式切换（供需底图 / 覆盖半径 / 六维评审）、图例、缩放/重置、缩放百分比读数、探测/候选计数与六维示意评分；六维评审的说明直接写明需求、覆盖、竞争、可达、商业、可行六项。交互升级：点击落点自动对焦、评审模式为候选点/证据弧/需求锚点自动构图并避开控制台、所有模式实时指针扫描、分值弹入、滚轮/按钮/键盘缩放、表单焦点只做小幅探针脉冲、成功提交镜头俯冲并用圆形纸幕进入工作台。",
+    "keyCharacteristics": [
+      "左侧主视觉是品牌化的日间微缩城市：从更远的空中取景，玻璃带立面、电策钴蓝高亮、薄荷公园、橙色候选楼与实时阴影；取意参考模型但不做像素级复刻。",
+      "可见的深色控制台回到左下：图例、三种模式、缩小/重置/放大、模式说明、六维评分（仅评审模式）、探测/候选与实时缩放百分比（100% → 142% 等）。",
+      "交互升级：点击落点后非评审模式在当前缩放下自动对焦，评审模式自动构图候选点与需求锚点并向上留出安全区；所有模式都支持指针扫描；分值变化弹入；手机端三个模式压成一行。",
+      "表单焦点只做探针小幅脉冲与涟漪（不再把城市推到边缘或搞得很大）；切到注册仍显示另一街区的橙色候选楼；成功提交仍是镜头俯冲 + 圆形纸幕过渡。",
+      "管理员登录复用同一套壳层与英雄区；登录页的深色只出现在左下角仪器面；左侧与右侧共享雾蓝纸面。"
+    ],
+    "rules": [
+      {
+        "name": "The Cartographic Restraint Rule",
+        "body": "钴蓝只标记主动作、当前分析对象与焦点；一块界面里不让两种以上的高饱和色争抢「最重要」。",
+        "section": "colors"
+      },
+      {
+        "name": "The Signal Is Small Rule",
+        "body": "信号青柠和站台琥珀只以点、胶囊、细环、单个数字或线端出现；要做大背景，就用墨蓝。",
+        "section": "colors"
+      },
+      {
+        "name": "The One Display Voice Rule",
+        "body": "黄油体只用于品牌时刻与页面级大标题；卡片内小标题、表单标签、按钮、表格与面包屑全部回到 Noto Sans SC，绝不用展示字体凑层级。",
+        "section": "typography"
+      },
+      {
+        "name": "The Measured Numeral Rule",
+        "body": "只有测量值、指标、计数与时间数字使用 Barlow Condensed；文字段中的普通数字沿用正文。",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Do 在展示 3D 演示内容时写明「示意」，并保留「非真实地图」「非收益/ROI」等口径边界。",
+      "Do 区分「数据可用于研判」与「数据代表性高」；代表性低时明确说明需降级，并把提升阈值与扩容入口放在质量卡里，绝不改大写高。",
+      "Do 让城市模型、可见控制台与表单联动都服务充电选址语境；六维评审的说明要讲清六项是什么、点击后如何重算。",
+      "Do 让每个动作都落到真实可用的路由、表单或按钮；主按钮在总览中直接指向 /site-selection 与 /ai-agent。",
+      "Do 延续 16px 卡片圆角、1px 完整边框与软偏移阴影；任何新页面先复用 Card、Button、Input 与一致的真实状态语义。"
+    ],
+    "donts": [
+      "Don't 把毛玻璃、渐变文字、霓虹泛光或六张同尺寸图标卡当成「高级感」。",
+      "Don't 把「示意数据」改写成看起来真实的车流、订单、功率或 ROI 数字。",
+      "Don't 用展示字体设置按钮、标签、表格或长段正文；也不要在任何页面添加无功能的 CTA、搜索或装饰性导航。",
+      "Don't 在总览开场带用普通网格线背景、左侧色条、0 偏移阴影或用大标题替换可操作任务；也不要用「高」替换真实评估为低的代表性标签。",
+      "Don't 让登录动画再次变成大片挤满画面的像素块或跳到边缘/控制台背后的蓝色探针；不要回到没有控制台的纯展示，也不要复刻参考 demo 的原始画面而不加自己的品牌处理。"
+    ]
+  },
+  "description": "城市充电投资决策平台 — 以浅色纸面承载可缩放 WebGL 城市模型与可追溯投资决策的工作台"
+}

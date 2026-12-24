@@ -18,25 +18,63 @@ export const CATEGORY_LABELS: Record<string, string> = {
   sports: "运动场馆",
 };
 
+const COLORS = ["#1f4bff", "#00a889", "#ffad36", "#7a6af6", "#e45042", "#3d8fd6", "#8ea3bd", "#e6b73c", "#60758f"];
+const DATA_FONT = '"Barlow Condensed", "Bahnschrift", sans-serif';
+
 export function PoiCategoryChart({ counts, className }: { counts: Record<string, number>; className?: string }) {
-  const entries = Object.entries(counts);
+  const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  const total = entries.reduce((sum, [, value]) => sum + value, 0);
+  const top = entries.slice(0, 8);
+  const rest = entries.slice(8).reduce((sum, [, value]) => sum + value, 0);
+  const slices = [
+    ...top.map(([key, value]) => ({ name: CATEGORY_LABELS[key] ?? key, value })),
+    ...(rest > 0 ? [{ name: "其他类别", value: rest }] : []),
+  ];
+
   return (
     <EChart
       className={className ?? "h-64 w-full"}
       option={{
-        tooltip: { trigger: "item" },
-        legend: { bottom: 0, textStyle: { color: "#6b7686", fontSize: 12 } },
+        animationDuration: 550,
+        animationEasing: "cubicOut",
+        tooltip: {
+          trigger: "item",
+          valueFormatter: (value) => `${Number(value).toLocaleString("zh-CN")} 条`,
+        },
+        legend: {
+          bottom: 0,
+          left: "center",
+          icon: "circle",
+          itemWidth: 8,
+          itemHeight: 8,
+          itemGap: 14,
+          textStyle: { color: "#566982", fontSize: 11.5 },
+        },
+        title: {
+          text: total.toLocaleString("zh-CN"),
+          subtext: "库内 POI",
+          left: "center",
+          top: "32%",
+          textAlign: "center",
+          itemGap: 3,
+          textStyle: { color: "#0a1834", fontFamily: DATA_FONT, fontWeight: 600, fontSize: 29 },
+          subtextStyle: { color: "#687b95", fontSize: 11, fontWeight: 400 },
+        },
         series: [
           {
             type: "pie",
-            radius: ["42%", "68%"],
-            center: ["50%", "44%"],
-            data: entries.map(([k, v], i) => ({
-              name: CATEGORY_LABELS[k] ?? k,
-              value: v,
-              itemStyle: { color: ["#e02b2b", "#1668dc", "#0e9f8a", "#8a94a6", "#c07f13"][i % 5] },
+            radius: ["55%", "77%"],
+            center: ["50%", "43%"],
+            avoidLabelOverlap: true,
+            padAngle: 2,
+            itemStyle: { borderRadius: 5, borderColor: "#fff", borderWidth: 2 },
+            emphasis: { scale: true, scaleSize: 4 },
+            label: { show: false },
+            labelLine: { show: false },
+            data: slices.map((item, index) => ({
+              ...item,
+              itemStyle: { color: COLORS[index % COLORS.length] },
             })),
-            label: { color: "#1d2733", fontSize: 12 },
           },
         ],
       }}

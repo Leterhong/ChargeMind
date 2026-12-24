@@ -29,15 +29,15 @@ export function Topbar({ city }: { city: ShellCity }) {
   }
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-surface-border bg-surface px-4">
-      <Button variant="ghost" size="icon" onClick={toggle} aria-label="切换侧边栏">
+    <header className="cm-app-topbar relative z-30 flex h-16 shrink-0 items-center gap-3 border-b border-[#dfe7f1] px-4 sm:px-5">
+      <Button variant="ghost" size="icon" onClick={toggle} aria-label="切换侧边栏" className="cm-app-icon-button rounded-xl">
         <PanelLeft size={17} />
       </Button>
       <div className="leading-tight">
-        <div className="text-[14.5px] font-semibold text-ink">{current?.label ?? "电策"}</div>
+        <div className="text-[15px] font-bold tracking-[-0.015em] text-primary-deep">{current?.label ?? "电策"}</div>
         <div className="hidden text-[11px] text-ink-muted sm:block">{current?.desc ?? ""}</div>
       </div>
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
         {/* 全局城市选择器：全站唯一入口，切换后服务端按新城市重新取数 */}
         <CitySelector
           compact
@@ -51,7 +51,8 @@ export function Topbar({ city }: { city: ShellCity }) {
             <AlertTriangle size={12} /> 城市已回退
           </span>
         )}
-        <Button variant="ghost" size="sm" onClick={logout} disabled={busy} aria-label="退出登录">
+        <span aria-hidden="true" className="mx-1 hidden h-5 w-px bg-[#e1e8f1] sm:block" />
+        <Button variant="ghost" size="sm" onClick={logout} disabled={busy} aria-label="退出登录" className="cm-app-icon-button rounded-lg">
           <LogOut size={14} />
           <span className="hidden sm:inline">退出</span>
         </Button>

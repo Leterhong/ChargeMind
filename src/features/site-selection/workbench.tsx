@@ -137,7 +137,7 @@ interface Props {
 }
 
 const BASE_COLORS: Record<string, string> = {
-  charging_station: "#e02b2b", metro_station: "#1668dc", industrial_park: "#0e9f8a", searched: "#c07f13",
+  charging_station: "#e45042", metro_station: "#1f4bff", industrial_park: "#00a889", searched: "#b4740a",
 };
 
 const STATUS_TONE: Record<QueryStatus, { label: string; cls: string }> = {
@@ -169,9 +169,9 @@ function distM(a: { lng: number; lat: number }, b: { lng: number; lat: number })
 }
 
 function proxyHeatColor(index: number): string {
-  if (index >= 75) return "#e02b2b";
-  if (index >= 50) return "#e8853d";
-  if (index >= 25) return "#1668dc";
+  if (index >= 75) return "#e45042";
+  if (index >= 50) return "#f08c3a";
+  if (index >= 25) return "#1f4bff";
   return "#9bc2f0";
 }
 
@@ -592,16 +592,16 @@ export function SelectionWorkbench({
       visible: layerVisible[`base:${cat}`] !== false,
     }));
     ls.push({
-      id: "candidates", label: "选址候选", color: "#1668dc",
-        points: candidates.map((c) => ({ id: c.id, name: c.displayName ?? c.name, lng: c.lng, lat: c.lat, color: "#1668dc", kind: "candidate" as const, detail: c.note ?? undefined })),
+      id: "candidates", label: "选址候选", color: "#1f4bff",
+        points: candidates.map((c) => ({ id: c.id, name: c.displayName ?? c.name, lng: c.lng, lat: c.lat, color: "#1f4bff", kind: "candidate" as const, detail: c.note ?? undefined })),
       visible: layerVisible["candidates"] !== false,
     });
     if (searchResults.length > 0) {
       ls.push({
-        id: "search", label: `搜索结果（${searchResults.length}）`, color: "#c07f13",
+        id: "search", label: `搜索结果（${searchResults.length}）`, color: "#b4740a",
         points: searchResults
           .filter((p) => p.lng !== null && p.lat !== null)
-          .map((p) => ({ id: `sr:${p.id}`, name: p.name, lng: p.lng!, lat: p.lat!, color: "#c07f13", kind: "poi" as const, detail: p.address ?? "搜索结果" })),
+          .map((p) => ({ id: `sr:${p.id}`, name: p.name, lng: p.lng!, lat: p.lat!, color: "#b4740a", kind: "poi" as const, detail: p.address ?? "搜索结果" })),
         visible: layerVisible["search"] !== false,
       });
     }
@@ -624,8 +624,8 @@ export function SelectionWorkbench({
     }
     if (picked) {
       ls.push({
-        id: "picked", label: "当前选点", color: "#0b3d6e",
-        points: [{ id: "picked-point", name: "分析选点", lng: picked.lng, lat: picked.lat, color: "#0b3d6e", kind: "picked", detail: nearby ? "已执行周边分析" : "点击「周边分析」触发真实查询" }],
+        id: "picked", label: "当前选点", color: "#0a1834",
+        points: [{ id: "picked-point", name: "分析选点", lng: picked.lng, lat: picked.lat, color: "#0a1834", kind: "picked", detail: nearby ? "已执行周边分析" : "点击「周边分析」触发真实查询" }],
         visible: true,
       });
     }
@@ -1024,9 +1024,9 @@ export function SelectionWorkbench({
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-ink-muted">
                   <span className="font-medium">地图格网色阶：</span>
                   <span className="inline-flex items-center gap-1"><i className="inline-block h-2 w-2 rounded-sm" style={{ background: "#9bc2f0" }} /> &lt;25</span>
-                  <span className="inline-flex items-center gap-1"><i className="inline-block h-2 w-2 rounded-sm" style={{ background: "#1668dc" }} /> 25-49</span>
-                  <span className="inline-flex items-center gap-1"><i className="inline-block h-2 w-2 rounded-sm" style={{ background: "#e8853d" }} /> 50-74</span>
-                  <span className="inline-flex items-center gap-1"><i className="inline-block h-2 w-2 rounded-sm" style={{ background: "#e02b2b" }} /> ≥75</span>
+                  <span className="inline-flex items-center gap-1"><i className="inline-block h-2 w-2 rounded-sm" style={{ background: "#1f4bff" }} /> 25-49</span>
+                  <span className="inline-flex items-center gap-1"><i className="inline-block h-2 w-2 rounded-sm" style={{ background: "#f08c3a" }} /> 50-74</span>
+                  <span className="inline-flex items-center gap-1"><i className="inline-block h-2 w-2 rounded-sm" style={{ background: "#e45042" }} /> ≥75</span>
                 </div>
 
                 <details className="text-[10.5px] leading-relaxed text-ink-muted">

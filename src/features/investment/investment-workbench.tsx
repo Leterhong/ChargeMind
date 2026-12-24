@@ -240,28 +240,28 @@ export function InvestmentWorkbench({ cityKey, cityName, candidates }: Props) {
     if (!result) return null;
     return {
       tooltip: { trigger: "axis" },
-      legend: { top: 0, textStyle: { fontSize: 11, color: "#6b7686" } },
+      legend: { top: 0, textStyle: { fontSize: 11, color: "#5f6f87" } },
       grid: { left: 56, right: 20, top: 36, bottom: 28 },
       xAxis: {
         type: "category",
         data: result.cashFlows.map((c) => (c.year === 0 ? "期初" : `第${c.year}年`)),
-        axisLabel: { fontSize: 10, color: "#6b7686" },
+        axisLabel: { fontSize: 10, color: "#5f6f87" },
       },
-      yAxis: { type: "value", name: "万元", axisLabel: { fontSize: 10, color: "#6b7686" } },
+      yAxis: { type: "value", name: "万元", axisLabel: { fontSize: 10, color: "#5f6f87" } },
       series: [
         {
           name: "年度现金流",
           type: "bar",
           data: result.cashFlows.map((c) => c.cashFlowWan),
-          itemStyle: { color: "#1668dc" },
+          itemStyle: { color: "#1f4bff" },
         },
         {
           name: "累计现金流",
           type: "line",
           smooth: true,
           data: result.cashFlows.map((c) => c.cumulativeWan),
-          lineStyle: { width: 2, color: "#0e9f8a" },
-          itemStyle: { color: "#0e9f8a" },
+          lineStyle: { width: 2, color: "#00a889" },
+          itemStyle: { color: "#00a889" },
         },
       ],
     };

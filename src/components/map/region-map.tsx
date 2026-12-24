@@ -124,7 +124,7 @@ export function RegionMap({ center, zoom, markers, boundary, onMarkerClick, jsap
         anchor: "bottom-center",
         cursor: "pointer",
         title: mk.name,
-        content: `<div style="padding:2px 8px;border-radius:999px;background:#0b3d6e;color:#fff;font-size:12px;box-shadow:0 1px 4px rgba(11,61,110,.35);white-space:nowrap">${mk.name.replace(/[<>"&]/g, "")}</div>`,
+        content: `<div style="padding:2px 8px;border-radius:999px;background:#0a1834;color:#fff;font-size:12px;box-shadow:0 1px 4px rgba(11,61,110,.35);white-space:nowrap">${mk.name.replace(/[<>"&]/g, "")}</div>`,
       });
       marker.on("click", () => onMarkerClickRef.current(mk.adcode, mk.level));
       map.add(marker);
@@ -151,10 +151,10 @@ export function RegionMap({ center, zoom, markers, boundary, onMarkerClick, jsap
           (ring) =>
             new AMap.Polygon({
               path: ring,
-              strokeColor: "#0b3d6e",
+              strokeColor: "#0a1834",
               strokeWeight: 1.5,
               strokeOpacity: 0.85,
-              fillColor: "#1668dc",
+              fillColor: "#1f4bff",
               fillOpacity: 0.06,
               bubble: true,
             }),

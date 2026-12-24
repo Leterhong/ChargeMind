@@ -56,12 +56,12 @@ const KIND_LABEL: Record<Kind, string> = {
 };
 
 const R_COLORS: Record<string, string> = {
-  high: "#e02b2b",
+  high: "#e45042",
   medium: "#e8a33d",
   low: "#8c9bb0",
   insufficient: "#cbd5e1",
-  A: "#0e9f8a",
-  B: "#1668dc",
+  A: "#00a889",
+  B: "#1f4bff",
   C: "#8c9bb0",
 };
 
@@ -78,9 +78,9 @@ function fmtTime(iso: string): string {
 }
 
 function demandColor(index: number): string {
-  if (index >= 75) return "#e02b2b";
-  if (index >= 50) return "#e8853d";
-  if (index >= 25) return "#1668dc";
+  if (index >= 75) return "#e45042";
+  if (index >= 50) return "#f08c3a";
+  if (index >= 25) return "#1f4bff";
   return "#9bc2f0";
 }
 
@@ -180,9 +180,9 @@ export function SpatialWorkbench({ cityKey, cityName, center, jsapiKey, security
       {
         id: "facilities",
         label: `充电设施（样本 ${facilitySample.length}/${facilityTotal}）`,
-        color: "#e02b2b",
+        color: "#e45042",
         visible: showFacilities,
-        points: facilitySample.map((f) => ({ id: f.id, name: f.name, lng: f.lng, lat: f.lat, color: "#e02b2b", kind: "poi" as const })),
+        points: facilitySample.map((f) => ({ id: f.id, name: f.name, lng: f.lng, lat: f.lat, color: "#e45042", kind: "poi" as const })),
       },
     ],
     [facilitySample, facilityTotal, showFacilities],
@@ -220,7 +220,7 @@ export function SpatialWorkbench({ cityKey, cityName, center, jsapiKey, security
         centerLng: a.centerLng,
         centerLat: a.centerLat,
         cellM: a.cellM,
-        color: R_COLORS[a.grade] ?? "#1668dc",
+        color: R_COLORS[a.grade] ?? "#1f4bff",
         opacity: 0.5,
         label: `机会 ${a.score}（${a.grade} 级 · 置信度 ${a.confidence}）`,
         detail: a.reasons.join("；"),
@@ -376,9 +376,9 @@ export function SpatialWorkbench({ cityKey, cityName, center, jsapiKey, security
             {kind === "density" && (
               <>
                 <span className="inline-block h-2 w-3 rounded-sm" style={{ background: "#9bc2f0" }} /> 低
-                <span className="inline-block h-2 w-3 rounded-sm" style={{ background: "#1668dc" }} /> 中
-                <span className="inline-block h-2 w-3 rounded-sm" style={{ background: "#e8853d" }} /> 较高
-                <span className="inline-block h-2 w-3 rounded-sm" style={{ background: "#e02b2b" }} /> 高
+                <span className="inline-block h-2 w-3 rounded-sm" style={{ background: "#1f4bff" }} /> 中
+                <span className="inline-block h-2 w-3 rounded-sm" style={{ background: "#f08c3a" }} /> 较高
+                <span className="inline-block h-2 w-3 rounded-sm" style={{ background: "#e45042" }} /> 高
               </>
             )}
             {kind === "blindspots" && (

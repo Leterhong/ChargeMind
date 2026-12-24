@@ -131,11 +131,11 @@ export function DecisionWorkbench({ candidates, dimensions, defaultWeights }: Pr
   const radarOption = score
     ? {
         tooltip: {},
-        legend: { bottom: 0, textStyle: { fontSize: 11, color: "#6b7686" } },
+        legend: { bottom: 0, textStyle: { fontSize: 11, color: "#5f6f87" } },
         radar: {
           indicator: dimensions.map((d) => ({ name: d.label, max: 100 })),
           radius: "62%",
-          axisName: { color: "#1d2733", fontSize: 11 },
+          axisName: { color: "#0b1930", fontSize: 11 },
         },
         series: [
           {
