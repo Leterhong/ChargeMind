@@ -20,11 +20,11 @@ export function AppShell({ children, city }: { children: React.ReactNode; city: 
     return <>{children}</>;
   }
   return (
-    <div className="flex h-dvh overflow-hidden">
+    <div className="fixed inset-0 flex overflow-hidden">
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar city={city} />
-        <main className="cm-app-canvas min-h-0 min-w-0 flex-1 overflow-y-auto">{children}</main>
+        <main className="cm-app-canvas min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">{children}</main>
       </div>
     </div>
   );
