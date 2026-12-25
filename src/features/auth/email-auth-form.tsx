@@ -19,10 +19,12 @@ import { Label } from "@/components/ui/primitives";
 import { safeNextPath } from "@/lib/safe-redirect";
 import { CurrentHero } from "@/features/auth/current-hero";
 import type { AuthPhase, FocusField } from "@/features/auth/current-field-engine";
+import { LoginForm } from "./login-form";
 
 /** 账号入口：邮箱注册/登录为主，旧访客邀请码作为兼容回退保留。 */
 export function EmailAuthForm({ next, legacyInviteEnabled }: { next: string; legacyInviteEnabled: boolean }) {
   const [mode, setMode] = useState<"login" | "register">("login");
+  const [adminView, setAdminView] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const emailRef = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState("");
@@ -44,6 +46,23 @@ export function EmailAuthForm({ next, legacyInviteEnabled }: { next: string; leg
       emailRef.current?.focus({ preventScroll: true });
     }
   }, []);
+
+  // The admin entry switches in the same React tree (and updates the real URL)
+  // so no route-loading skeleton is shown between the user login and admin login.
+  useEffect(() => {
+    const syncPath = () => setAdminView(window.location.pathname === "/admin/login");
+    window.addEventListener("popstate", syncPath);
+    return () => window.removeEventListener("popstate", syncPath);
+  }, []);
+
+  useEffect(() => {
+    if (!adminView) return;
+    const previousTitle = document.title;
+    document.title = "管理员登录 · 电策";
+    return () => {
+      document.title = previousTitle;
+    };
+  }, [adminView]);
 
   async function finishEntry() {
     setPhase("success");
@@ -120,6 +139,15 @@ export function EmailAuthForm({ next, legacyInviteEnabled }: { next: string; leg
 
   const passwordType = showPassword ? "text" : "password";
   const canSubmit = !busy && Boolean(email.trim()) && Boolean(password);
+
+  function openAdminLogin(e: React.MouseEvent<HTMLAnchorElement>) {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    window.history.pushState(null, "", "/admin/login");
+    setAdminView(true);
+  }
+
+  if (adminView) return <LoginForm next={next} />;
 
   return (
     <div className="cm-auth-shell">
@@ -309,7 +337,7 @@ export function EmailAuthForm({ next, legacyInviteEnabled }: { next: string; leg
 
           <div className="cm-auth-card-foot">
             <span>真实数据 · 受控分析 · 可追溯 AI</span>
-            <Link href="/admin/login" className="cm-auth-admin-link">
+            <Link href="/admin/login" className="cm-auth-admin-link" onClick={openAdminLogin}>
               管理员入口 <ArrowRight size={13} aria-hidden="true" />
             </Link>
           </div>
