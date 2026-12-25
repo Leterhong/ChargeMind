@@ -1049,35 +1049,6 @@ select {
   transform: translateX(3px);
 }
 
-.cm-auth-fineprint {
-  margin: 17px 1px 0;
-  color: #5e7089;
-  font-size: 11.5px;
-  line-height: 1.75;
-}
-
-.cm-auth-legacy {
-  margin-top: 17px;
-  padding-top: 15px;
-  border-top: 1px solid #e7edf5;
-}
-
-.cm-auth-legacy summary {
-  color: #5c6f89;
-  font-size: 12px;
-  line-height: 1.6;
-  cursor: pointer;
-  transition: color 150ms ease;
-}
-
-.cm-auth-legacy summary:hover {
-  color: var(--cm-ink);
-}
-
-.cm-auth-legacy-form {
-  margin-top: 13px;
-}
-
 .cm-auth-card-foot {
   display: flex;
   flex-wrap: wrap;

@@ -21,8 +21,8 @@ import { CurrentHero } from "@/features/auth/current-hero";
 import type { AuthPhase, FocusField } from "@/features/auth/current-field-engine";
 import { LoginForm } from "./login-form";
 
-/** 账号入口：邮箱注册/登录为主，旧访客邀请码作为兼容回退保留。 */
-export function EmailAuthForm({ next, legacyInviteEnabled }: { next: string; legacyInviteEnabled: boolean }) {
+/** 账号入口：邮箱注册 / 登录。 */
+export function EmailAuthForm({ next }: { next: string }) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [adminView, setAdminView] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -35,10 +35,6 @@ export function EmailAuthForm({ next, legacyInviteEnabled }: { next: string; leg
   const [err, setErr] = useState<string | null>(null);
   const [focusField, setFocusField] = useState<FocusField>(null);
   const [phase, setPhase] = useState<AuthPhase>("idle");
-
-  const [code, setCode] = useState("");
-  const [legacyBusy, setLegacyBusy] = useState(false);
-  const [legacyErr, setLegacyErr] = useState<string | null>(null);
 
   // 桌面端可直接开始输入；移动端不抢焦点，避免页面打开就被滚动到表单。
   useEffect(() => {
@@ -100,29 +96,6 @@ export function EmailAuthForm({ next, legacyInviteEnabled }: { next: string; leg
         setErr("操作失败，请稍后重试");
       }
       setBusy(false);
-    }
-  }
-
-  async function legacySubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!code.trim() || legacyBusy) return;
-    setLegacyBusy(true);
-    setLegacyErr(null);
-    setPhase("busy");
-    try {
-      await api.post("/api/auth/visitor", { code: code.trim() });
-      await finishEntry();
-    } catch (e) {
-      setPhase("idle");
-      if (e instanceof ApiClientError) {
-        if (e.code === "RATE_LIMITED") setLegacyErr("尝试过于频繁，请稍后再试");
-        else if (e.code === "NOT_CONFIGURED") setLegacyErr("旧访客邀请码入口未启用，请使用邮箱登录或联系管理员");
-        else if (e.status === 401) setLegacyErr("邀请码错误");
-        else setLegacyErr(e.message);
-      } else {
-        setLegacyErr("登录失败，请稍后重试");
-      }
-      setLegacyBusy(false);
     }
   }
 
@@ -297,43 +270,6 @@ export function EmailAuthForm({ next, legacyInviteEnabled }: { next: string; leg
               {!busy && <ArrowRight size={17} strokeWidth={2} aria-hidden="true" />}
             </Button>
           </form>
-
-          <p className="cm-auth-fineprint">
-            如果你之前在同一浏览器使用过旧访客邀请码，注册或登录邮箱账号后会自动接管该浏览器下的历史工作区数据。
-          </p>
-
-          {legacyInviteEnabled && (
-            <details className="cm-auth-legacy">
-              <summary>已有旧访客邀请码？使用旧入口</summary>
-              <form onSubmit={legacySubmit} className="cm-auth-form cm-auth-legacy-form">
-                <div className="cm-auth-field">
-                  <Label htmlFor="legacy-visitor-code">访客邀请码</Label>
-                  <div className="cm-auth-control">
-                    <LockKeyhole size={17} aria-hidden="true" />
-                    <Input
-                      id="legacy-visitor-code"
-                      className="cm-auth-input"
-                      type="password"
-                      autoComplete="off"
-                      placeholder="请输入旧邀请码"
-                      value={code}
-                      onChange={(e) => setCode(e.target.value)}
-                      disabled={legacyBusy}
-                    />
-                  </div>
-                </div>
-                {legacyErr && (
-                  <div className="cm-auth-error" role="alert">
-                    <AlertCircle size={16} aria-hidden="true" />
-                    <span>{legacyErr}</span>
-                  </div>
-                )}
-                <Button type="submit" variant="outline" className="w-full" disabled={legacyBusy || !code.trim()}>
-                  {legacyBusy ? (phase === "success" ? "正在进入…" : "验证中…") : "使用旧入口进入"}
-                </Button>
-              </form>
-            </details>
-          )}
 
           <div className="cm-auth-card-foot">
             <span>真实数据 · 受控分析 · 可追溯 AI</span>

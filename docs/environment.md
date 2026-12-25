@@ -19,7 +19,6 @@
 | `AMAP_WEBSERVICE_KEY` | 可选（取数功能需要） | 空 | 高德「Web 服务」Key，仅服务端使用。用于行政区划、POI 检索/周边/逆地理/路径等。未配置时接口返回 409 `NOT_CONFIGURED`，相关数据维度为“不可评估”；Docker 首次启动也不会自动导入行政区划。 |
 | `NEXT_PUBLIC_AMAP_JSAPI_KEY` | 可选（地图功能需要） | 空 | 高德「Web 端（JS API）」Key，构建期注入浏览器，属官方设计的前端公开配置。未配置时地图显示配置指引，其余功能不受影响。 |
 | `NEXT_PUBLIC_AMAP_SECURITY_CODE` | 可选（与 JSAPI Key 配套） | 空 | JSAPI 安全密钥，与上面的 Key 成对使用。JSAPI 配置也可以在设置页运行时写入数据库，**数据库配置优先于环境变量且免重新构建**。 |
-| `VISITOR_ACCESS_CODE` | 可选（旧版兼容） | 空 | 旧版访客邀请码入口。当前普通用户使用邮箱注册/登录；配置后 `/login` 显示折叠的旧邀请码入口，同一浏览器旧访客数据会在首次邮箱注册/登录后迁移。 |
 | `AMAP_COLLECTION_MINUTE_LIMIT` | 可选（Worker） | `60` | 采集 Worker 的每分钟请求保护阈值。是本地配额护栏，不是高德官方额度；Compose 将其注入 `worker` 服务。 |
 | `AMAP_COLLECTION_DAY_LIMIT` | 可选（Worker） | `5000` | 采集 Worker 的每日请求保护阈值。与分钟阈值一样用于本地限流；上游仍可能因账号自身配额返回错误。 |
 

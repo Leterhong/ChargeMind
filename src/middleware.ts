@@ -20,7 +20,6 @@ const PUBLIC_EXACT = new Set([
   "/api/auth/login",
   "/api/auth/register",
   "/api/auth/email/login",
-  "/api/auth/visitor",
   "/api/auth/me",
   "/api/health",
 ]);

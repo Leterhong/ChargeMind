@@ -16,5 +16,5 @@ export default async function LoginPage({
 }) {
   const sp = await searchParams;
   const next = typeof sp.next === "string" ? safeNextPath(sp.next) : "/dashboard";
-  return <EmailAuthForm next={next} legacyInviteEnabled={Boolean(process.env.VISITOR_ACCESS_CODE)} />;
+  return <EmailAuthForm next={next} />;
 }
