@@ -66,13 +66,13 @@ export default async function CityDetailPage({ params }: { params: Promise<{ adc
 
       <div className="grid gap-4 lg:grid-cols-3">
         {/* 左：地图 */}
-        <div className="lg:col-span-2">
+        <div className="flex flex-col lg:col-span-2">
           <div className="mb-2 flex items-center gap-2">
             <h1 className="text-lg font-semibold text-ink">{region.name}</h1>
             <span className="text-xs text-ink-muted">{adcode}</span>
             {region.dataConfidence !== "full" && <Badge tone="amber">数据受限</Badge>}
           </div>
-          <div className="rounded-card border border-surface-border p-1">
+          <div className="min-h-[380px] flex-1 rounded-card border border-surface-border p-1">
             {/* 地图由客户端组件渲染；此处用 RegionMap 需要 jsapi 配置，通过子组件传递 */}
             <CityMapInline jsapiKey={cfg.jsapiKey} securityCode={cfg.securityCode} name={region.name} center={[region.centerLng ?? city.center?.[0] ?? 113, region.centerLat ?? city.center?.[1] ?? 35]} boundary={boundary} />
           </div>

@@ -17,7 +17,7 @@ export function CityMapInline({
   boundary: { polyline: string } | null;
 }) {
   return (
-    <div className="relative">
+    <div className="relative h-full">
       <RegionMap
         center={center}
         zoom={11}
@@ -30,7 +30,7 @@ export function CityMapInline({
         onMarkerClick={() => undefined}
         jsapiKey={jsapiKey}
         securityCode={securityCode}
-        className="h-[360px]"
+        className="h-full min-h-[360px]"
       />
     </div>
   );
