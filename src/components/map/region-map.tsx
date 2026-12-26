@@ -38,6 +38,8 @@ export interface RegionPoiMarker {
   lng: number;
   lat: number;
   address?: string | null;
+  category?: string;
+  color?: string;
 }
 
 interface Props {
@@ -158,7 +160,7 @@ export function RegionMap({ center, zoom, markers, boundary, onMarkerClick, poiM
       const marker = new AMap.CircleMarker({
         center: [poi.lng, poi.lat],
         radius: 4.5,
-        fillColor: "#e45042",
+        fillColor: poi.color ?? "#e45042",
         fillOpacity: 0.9,
         strokeColor: "#ffffff",
         strokeWeight: 1.2,

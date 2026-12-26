@@ -39,7 +39,7 @@ export default async function CityDetailPage({ params }: { params: Promise<{ adc
   const city = await resolveCity(adcode);
   if (!city) notFound();
 
-  const [chain, stats, dataset, tasks, boundary, cfg, districts, ownAmap, chargingRows] = await Promise.all([
+  const [chain, stats, dataset, tasks, boundary, cfg, districts, ownAmap, cityPoiRows] = await Promise.all([
     ancestorChain(adcode),
     computeDatasetStats(city.adcode),
     (getDataset(city.adcode) ?? refreshDataset(city.adcode)).catch(() => null),
@@ -49,14 +49,30 @@ export default async function CityDetailPage({ params }: { params: Promise<{ adc
     listChildren(city.adcode, "district"),
     getUserAmapConfig(ownerKey),
     prisma.poi.findMany({
-      where: { cityKey: city.adcode, category: "charging_station" },
+      where: { cityKey: city.adcode },
       orderBy: { id: "asc" },
-      select: { id: true, name: true, lng: true, lat: true, address: true },
+      select: { id: true, name: true, category: true, lng: true, lat: true, address: true },
     }),
   ]);
-  const chargingSample = chargingRows.length <= 800
-    ? chargingRows
-    : chargingRows.filter((_, index) => index % Math.ceil(chargingRows.length / 800) === 0).slice(0, 800);
+  // 地图要给全部已采集类别（充电站、住宅、办公楼、停车场…）；每类均匀抽样约 120 个点，
+  // 真正数量仍取 stats.categoryCounts（全量），不让 2.8 万点再次拖慢页面。
+  const poiByCategory = new Map<string, typeof cityPoiRows>();
+  for (const row of cityPoiRows) {
+    const list = poiByCategory.get(row.category);
+    if (list) list.push(row);
+    else poiByCategory.set(row.category, [row]);
+  }
+  const cityPoiSample: Array<(typeof cityPoiRows)[number]> = [];
+  for (const list of poiByCategory.values()) {
+    if (list.length <= 120) {
+      cityPoiSample.push(...list);
+      continue;
+    }
+    const step = Math.ceil(list.length / 120);
+    for (let i = 0; i < list.length && cityPoiSample.length < (poiByCategory.size * 120); i += step) {
+      cityPoiSample.push(list[i]!);
+    }
+  }
 
   const status = dataset?.status ?? (stats.recordCount === 0 ? "not_started" : stats.completeness >= 1 ? "completed" : "partial");
   const categoryEntries = POI_CATEGORIES.map((c) => ({ key: c.key, label: c.label, count: stats.categoryCounts[c.key] ?? 0 })).sort((a, b) => b.count - a.count);
@@ -93,8 +109,9 @@ export default async function CityDetailPage({ params }: { params: Promise<{ adc
               name={region.name}
               center={[region.centerLng ?? city.center?.[0] ?? 113, region.centerLat ?? city.center?.[1] ?? 35]}
               boundary={boundary}
-              poiMarkers={chargingSample}
-              poiTotal={stats.categoryCounts.charging_station ?? chargingRows.length}
+              poiMarkers={cityPoiSample.map((p) => ({ id: p.id, name: p.name, lng: p.lng, lat: p.lat, address: p.address, category: p.category }))}
+              poiCounts={stats.categoryCounts}
+              poiTotal={stats.recordCount}
             />
           </div>
           {region.dataConfidence !== "full" && region.unsupportedReason && (

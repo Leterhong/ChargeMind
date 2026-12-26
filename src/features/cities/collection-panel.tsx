@@ -334,6 +334,9 @@ export function CollectionPanel({
         <span className="text-[11px] font-normal text-ink-muted">针对 {cityName} 发起 POI 采集（结果进入全城共享数据集，其他访问者同步可见；消耗你配置的高德配额）</span>
         {active && <Loader2 size={13} className="animate-spin text-primary" />}
       </div>
+      <p className="mt-1 text-[10.5px] leading-relaxed text-ink-muted">
+        采集结果写入服务器 PostgreSQL 的共享 Poi 表（不是个人浏览器存储）。退出登录、清除 Key 或取消任务都不会删除已入库的数据；应用内没有删除 POI 的入口，只有平台数据库管理员可以清理。
+      </p>
 
       <div className="mt-3 flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-[11px] text-ink-muted">
