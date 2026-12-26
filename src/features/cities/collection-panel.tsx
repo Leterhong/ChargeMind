@@ -55,6 +55,7 @@ const STATUS_META: Record<string, { label: string; tone: "blue" | "teal" | "gray
   paused: { label: "已暂停", tone: "amber" },
   waiting_quota: { label: "等待配额", tone: "amber" },
 };
+const LIVE_STATUSES = new Set(["running", "queued", "waiting_quota", "paused"]);
 
 function fmtTime(v: string | null): string {
   if (!v) return "—";
@@ -68,18 +69,140 @@ function failureInfo(task: CollectionTaskView): { reason: string | null; count: 
   return { reason: errors[0]?.reason ?? null, count: errors.length, notes };
 }
 
+function TaskTable({
+  rows,
+  busy,
+  onRetry,
+  onPause,
+  onResume,
+  onCancel,
+}: {
+  rows: CollectionTaskView[];
+  busy: boolean;
+  onRetry: (id: string) => void;
+  onPause: (id: string) => void;
+  onResume: (id: string) => void;
+  onCancel: (id: string) => void;
+}) {
+  return (
+    <div className="mt-3 overflow-x-auto">
+      <table className="w-full min-w-[860px] text-[12.5px]">
+        <thead>
+          <tr className="border-b border-surface-border text-left text-[11px] text-ink-muted">
+            <th className="py-1.5 pr-2">状态</th>
+            <th className="py-1.5 pr-2">范围 / 类别</th>
+            <th className="py-1.5 pr-2">进度</th>
+            <th className="py-1.5 pr-2 text-right">成功 / 失败</th>
+            <th className="py-1.5 pr-2 text-right">缓存命中</th>
+            <th className="py-1.5 pr-2 text-right">入库</th>
+            <th className="py-1.5 pr-2">开始 / 结束</th>
+            <th className="py-1.5 pr-2">失败原因</th>
+            <th className="py-1.5">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((t) => {
+            const meta = STATUS_META[t.status] ?? { label: t.status, tone: "gray" as const };
+            const fail = failureInfo(t);
+            const canRetry = ["failed", "partial", "interrupted", "cancelled"].includes(t.status);
+            const canCancel = ["queued", "running", "waiting_quota", "paused"].includes(t.status);
+            const canPause = ["queued", "running", "waiting_quota"].includes(t.status);
+            const canResume = t.status === "paused";
+            const progress = t.totalUnits ? Math.round((t.doneUnits / t.totalUnits) * 100) : 0;
+            return (
+              <tr key={t.id} className="border-b border-surface-border align-top last:border-0">
+                <td className="py-1.5 pr-2">
+                  <Badge tone={meta.tone}>{meta.label}</Badge>
+                  {t.attempts > 1 && <div className="mt-0.5 text-[10.5px] text-ink-muted">第 {t.attempts} 次</div>}
+                </td>
+                <td className="py-1.5 pr-2">
+                  <div>{t.districtAdcode ? `${t.districtAdcode}` : "全城"}</div>
+                  <div className="text-[10.5px] text-ink-muted">{t.categories.join("、")}</div>
+                </td>
+                <td className="py-1.5 pr-2">
+                  <div className="flex items-center gap-1.5">
+                    <div className="h-1.5 w-24 overflow-hidden rounded-full bg-ink-muted/15">
+                      <div className="h-full rounded-full bg-primary" style={{ width: `${progress}%` }} />
+                    </div>
+                    <span className="text-[11px] text-ink-muted">
+                      {t.doneUnits}/{t.totalUnits}
+                    </span>
+                  </div>
+                  {t.doneUnits + t.failedUnits >= t.totalUnits && t.failedUnits > 0 && (
+                    <div className="text-[10.5px] text-warning">失败分片不再重试需手动重跑</div>
+                  )}
+                </td>
+                <td className="py-1.5 pr-2 text-right">
+                  <div>{t.doneUnits}</div>
+                  <div className={t.failedUnits ? "text-danger" : "text-ink-muted"}>{t.failedUnits}</div>
+                </td>
+                <td className="py-1.5 pr-2 text-right">{t.cacheHits}</td>
+                <td className="py-1.5 pr-2 text-right">{t.poiUpserted}</td>
+                <td className="py-1.5 pr-2 text-[11px] text-ink-muted">
+                  <div>{fmtTime(t.startedAt ?? t.createdAt)}</div>
+                  <div>{fmtTime(t.finishedAt)}</div>
+                </td>
+                <td className="max-w-[220px] py-1.5 pr-2 text-[11px]">
+                  {fail.reason ? (
+                    <div>
+                      <div className="truncate text-danger" title={fail.reason}>
+                        {fail.reason}
+                      </div>
+                      {fail.count > 1 && <div className="text-ink-muted">共 {fail.count} 条失败明细</div>}
+                      {fail.notes.length > 0 && <div className="truncate text-ink-muted" title={fail.notes.join("；")}>{fail.notes[0]}</div>}
+                    </div>
+                  ) : (
+                    <span className="text-ink-muted">{fail.notes[0] ?? "—"}</span>
+                  )}
+                </td>
+                <td className="py-1.5">
+                  <div className="flex items-center gap-1.5">
+                    {canRetry && (
+                      <Button size="sm" variant="outline" onClick={() => onRetry(t.id)} disabled={busy}>
+                        重试
+                      </Button>
+                    )}
+                    {canPause && (
+                      <Button size="sm" variant="ghost" onClick={() => onPause(t.id)} disabled={busy}>暂停</Button>
+                    )}
+                    {canResume && (
+                      <Button size="sm" variant="outline" onClick={() => onResume(t.id)} disabled={busy}>恢复</Button>
+                    )}
+                    {canCancel && (
+                      <Button size="sm" variant="ghost" onClick={() => onCancel(t.id)} disabled={busy}>
+                        <Square size={11} /> 取消
+                      </Button>
+                    )}
+                    {!canRetry && !canCancel && <span className="text-[11px] text-ink-muted">—</span>}
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function CollectionPanel({
   cityAdcode,
   cityName,
   districts,
   categories,
   initialTasks,
+  datasetCompleteness,
+  presentCategoryCount,
+  totalCategoryCount,
 }: {
   cityAdcode: string;
   cityName: string;
   districts: CollectionDistrict[];
   categories: CollectionCategory[];
   initialTasks: CollectionTaskView[];
+  datasetCompleteness: number;
+  presentCategoryCount: number;
+  totalCategoryCount: number;
 }) {
   const [tasks, setTasks] = useState<CollectionTaskView[]>(initialTasks);
   const [worker, setWorker] = useState<{ healthy: boolean; workers: Array<{ status: string; heartbeatAt: string; processed: number }>; quota: { minuteUsed: number; minuteLimit: number; dayUsed: number; dayLimit: number; disabledUntil: string | null } | null } | null>(null);
@@ -88,7 +211,17 @@ export function CollectionPanel({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
 
-  const active = useMemo(() => tasks.some((t) => t.status === "running" || t.status === "queued"), [tasks]);
+  const liveTasks = useMemo(() => tasks.filter((t) => LIVE_STATUSES.has(t.status)), [tasks]);
+  const historyTasks = useMemo(() => tasks.filter((t) => !LIVE_STATUSES.has(t.status)), [tasks]);
+  const active = liveTasks.length > 0;
+  const historySummary = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const t of historyTasks) {
+      const label = STATUS_META[t.status]?.label ?? t.status;
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    return [...counts.entries()].map(([label, n]) => `${label} ${n}`).join(" · ");
+  }, [historyTasks]);
 
   const refresh = useCallback(async () => {
     try {
@@ -180,7 +313,7 @@ export function CollectionPanel({
         <Play size={14} className="text-primary" /> 城市数据采集
         {worker && (
           <span className="ml-auto flex flex-wrap items-center gap-2 text-[11px] font-normal text-ink-muted">
-            <Badge tone={worker.healthy ? "teal" : "amber"}>{worker.healthy ? "Worker 运行中" : "Worker 离线"}</Badge>
+            <Badge tone={worker.healthy ? "teal" : "amber"}>{worker.healthy ? (active ? "Worker 在线 · 有任务" : "Worker 在线 · 空闲") : "Worker 离线"}</Badge>
             {worker.quota && <span>配额 {worker.quota.minuteUsed}/{worker.quota.minuteLimit} 每分钟 · {worker.quota.dayUsed}/{worker.quota.dayLimit} 每日</span>}
             {worker.quota?.disabledUntil && <span className="text-amber-700">限流暂停至 {formatTime(worker.quota.disabledUntil)}</span>}
           </span>
@@ -240,106 +373,44 @@ export function CollectionPanel({
         </div>
       )}
 
-      {tasks.length === 0 ? (
-        <div className="mt-3 text-[12px] text-ink-muted">该城市暂无采集任务记录</div>
-      ) : (
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full min-w-[860px] text-[12.5px]">
-            <thead>
-              <tr className="border-b border-surface-border text-left text-[11px] text-ink-muted">
-                <th className="py-1.5 pr-2">状态</th>
-                <th className="py-1.5 pr-2">范围 / 类别</th>
-                <th className="py-1.5 pr-2">进度</th>
-                <th className="py-1.5 pr-2 text-right">成功 / 失败</th>
-                <th className="py-1.5 pr-2 text-right">缓存命中</th>
-                <th className="py-1.5 pr-2 text-right">入库</th>
-                <th className="py-1.5 pr-2">开始 / 结束</th>
-                <th className="py-1.5 pr-2">失败原因</th>
-                <th className="py-1.5">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tasks.map((t) => {
-                const meta = STATUS_META[t.status] ?? { label: t.status, tone: "gray" as const };
-                const fail = failureInfo(t);
-                const canRetry = ["failed", "partial", "interrupted", "cancelled"].includes(t.status);
-                const canCancel = ["queued", "running", "waiting_quota", "paused"].includes(t.status);
-                const canPause = ["queued", "running", "waiting_quota"].includes(t.status);
-                const canResume = t.status === "paused";
-                const progress = t.totalUnits ? Math.round((t.doneUnits / t.totalUnits) * 100) : 0;
-                return (
-                  <tr key={t.id} className="border-b border-surface-border align-top last:border-0">
-                    <td className="py-1.5 pr-2">
-                      <Badge tone={meta.tone}>{meta.label}</Badge>
-                      {t.attempts > 1 && <div className="mt-0.5 text-[10.5px] text-ink-muted">第 {t.attempts} 次</div>}
-                    </td>
-                    <td className="py-1.5 pr-2">
-                      <div>{t.districtAdcode ? `${t.districtAdcode}` : "全城"}</div>
-                      <div className="text-[10.5px] text-ink-muted">{t.categories.join("、")}</div>
-                    </td>
-                    <td className="py-1.5 pr-2">
-                      <div className="flex items-center gap-1.5">
-                        <div className="h-1.5 w-24 overflow-hidden rounded-full bg-ink-muted/15">
-                          <div className="h-full rounded-full bg-primary" style={{ width: `${progress}%` }} />
-                        </div>
-                        <span className="text-[11px] text-ink-muted">
-                          {t.doneUnits}/{t.totalUnits}
-                        </span>
-                      </div>
-                      {t.doneUnits + t.failedUnits >= t.totalUnits && t.failedUnits > 0 && (
-                        <div className="text-[10.5px] text-warning">失败分片不再重试需手动重跑</div>
-                      )}
-                    </td>
-                    <td className="py-1.5 pr-2 text-right">
-                      <div>{t.doneUnits}</div>
-                      <div className={t.failedUnits ? "text-danger" : "text-ink-muted"}>{t.failedUnits}</div>
-                    </td>
-                    <td className="py-1.5 pr-2 text-right">{t.cacheHits}</td>
-                    <td className="py-1.5 pr-2 text-right">{t.poiUpserted}</td>
-                    <td className="py-1.5 pr-2 text-[11px] text-ink-muted">
-                      <div>{fmtTime(t.startedAt ?? t.createdAt)}</div>
-                      <div>{fmtTime(t.finishedAt)}</div>
-                    </td>
-                    <td className="max-w-[220px] py-1.5 pr-2 text-[11px]">
-                      {fail.reason ? (
-                        <div>
-                          <div className="truncate text-danger" title={fail.reason}>
-                            {fail.reason}
-                          </div>
-                          {fail.count > 1 && <div className="text-ink-muted">共 {fail.count} 条失败明细</div>}
-                          {fail.notes.length > 0 && <div className="truncate text-ink-muted" title={fail.notes.join("；")}>{fail.notes[0]}</div>}
-                        </div>
-                      ) : (
-                        <span className="text-ink-muted">{fail.notes[0] ?? "—"}</span>
-                      )}
-                    </td>
-                    <td className="py-1.5">
-                      <div className="flex items-center gap-1.5">
-                        {canRetry && (
-                          <Button size="sm" variant="outline" onClick={() => void retry(t.id)} disabled={busy}>
-                            重试
-                          </Button>
-                        )}
-                        {canPause && (
-                          <Button size="sm" variant="ghost" onClick={() => void action(t.id, "pause")} disabled={busy}>暂停</Button>
-                        )}
-                        {canResume && (
-                          <Button size="sm" variant="outline" onClick={() => void action(t.id, "resume")} disabled={busy}>恢复</Button>
-                        )}
-                        {canCancel && (
-                          <Button size="sm" variant="ghost" onClick={() => void cancel(t.id)} disabled={busy}>
-                            <Square size={11} /> 取消
-                          </Button>
-                        )}
-                        {!canRetry && !canCancel && <span className="text-[11px] text-ink-muted">—</span>}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+      {datasetCompleteness >= 1 && (
+        <div className="mt-3 rounded-lg border border-teal-100 bg-accent-soft/40 px-2.5 py-2 text-[11.5px] leading-relaxed text-ink-muted">
+          数据集已覆盖 {presentCategoryCount}/{totalCategoryCount} 个预置 POI 类别，类别完整度 100%。完整度衡量「各类是否已有数据」，不是采集任务成功率；下方历史里已取消 / 中断的尝试不会回滚已入库的数据。
         </div>
+      )}
+
+      {liveTasks.length > 0 ? (
+        <TaskTable
+          rows={liveTasks}
+          busy={busy}
+          onRetry={(id) => void retry(id)}
+          onPause={(id) => void action(id, "pause")}
+          onResume={(id) => void action(id, "resume")}
+          onCancel={(id) => void cancel(id)}
+        />
+      ) : (
+        <div className="mt-3 text-[12px] text-ink-muted">当前没有进行中的采集任务。</div>
+      )}
+
+      {historyTasks.length > 0 && (
+        <details className="mt-3 rounded-lg border border-surface-border bg-surface-muted/30">
+          <summary className="cursor-pointer px-3 py-2 text-[12px] font-medium text-ink-muted">
+            历史任务（{historyTasks.length} 条{historySummary ? `：${historySummary}` : ""}）· 点击展开查看 / 重试
+          </summary>
+          <div className="px-3 pb-3">
+            <p className="pt-2 text-[10.5px] leading-relaxed text-ink-muted">
+              这些是过去的采集尝试记录，仅用于审计和重试；已取消、中断或失败的任务不会改变上方已入库的 POI 统计。
+            </p>
+            <TaskTable
+              rows={historyTasks}
+              busy={busy}
+              onRetry={(id) => void retry(id)}
+              onPause={(id) => void action(id, "pause")}
+              onResume={(id) => void action(id, "resume")}
+              onCancel={(id) => void cancel(id)}
+            />
+          </div>
+        </details>
       )}
     </div>
   );

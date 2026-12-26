@@ -89,7 +89,10 @@ export default async function CityDetailPage({ params }: { params: Promise<{ adc
             </div>
             <div className="mt-2 flex items-center gap-2">
               <Badge tone={status === "completed" ? "teal" : status === "partial" ? "amber" : status === "failed" ? "red" : "gray"}>{STATUS_LABEL[status] ?? status}</Badge>
-              <span className="text-[12px] text-ink-muted">完整度 {Math.round(stats.completeness * 100)}%</span>
+              <span className="text-[12px] text-ink-muted" title="完整度按 10 个预置 POI 类别的覆盖计算，不代表每个采集分片都成功">类别完整度 {Math.round(stats.completeness * 100)}%</span>
+            </div>
+            <div className="mt-1 text-[10.5px] leading-relaxed text-ink-muted">
+              完整度只看 10 个预置 POI 类别是否都有数据；采集任务的成功 / 取消记录见下方「历史任务」。
             </div>
             <div className="mt-3 grid grid-cols-3 gap-2 text-center">
               <div>
@@ -138,6 +141,9 @@ export default async function CityDetailPage({ params }: { params: Promise<{ adc
       {session.role === "admin" && <CollectionPanel
         cityAdcode={city.adcode}
         cityName={city.name}
+        datasetCompleteness={stats.completeness}
+        presentCategoryCount={categoryEntries.filter((c) => c.count > 0).length}
+        totalCategoryCount={categoryEntries.length}
         districts={districts.map((d) => ({ adcode: d.adcode, name: d.name }))}
         categories={POI_CATEGORIES.map((c) => ({ key: c.key, label: c.label }))}
         initialTasks={tasks.map((t) => ({
