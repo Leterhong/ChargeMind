@@ -20,28 +20,35 @@ export async function getPageConfig() {
   };
 }
 
-/** POI 列表（**按城市过滤**，V2.2 城市隔离） */
-export async function getPois(cityKey: string) {
-  const pois = await prisma.poi.findMany({ where: { cityKey }, orderBy: { category: "asc" } });
-  return pois.map((p) => {
-    const raw = p.rawPayload && typeof p.rawPayload === "object" ? (p.rawPayload as { address?: unknown }) : null;
-    const rawAddress = typeof raw?.address === "string"
-      ? raw.address
-      : Array.isArray(raw?.address)
-        ? raw.address.filter((part): part is string => typeof part === "string").join(" ")
-        : null;
-    return {
-      id: p.id,
-      name: p.name,
-      category: p.category,
-      lng: p.lng,
-      lat: p.lat,
-      adcode: p.adcode,
-      cityKey: p.cityKey,
-      source: p.source,
-      address: p.address ?? rawAddress ?? null,
-    };
+/**
+ * 智能选址的初始地图数据（按城市过滤）。
+ * 全城可能有三万条 POI，不能把全部点作为 RSC props 或一次性创建数万个地图覆盖物：
+ * 页面只接收每类最多 200 个确定性的均匀样本 + 各类真实总数；需求代理在服务端按全量计算。
+ */
+export async function getSiteSelectionPois(cityKey: string, samplePerCategory = 200) {
+  const rows = await prisma.poi.findMany({
+    where: { cityKey },
+    orderBy: { id: "asc" },
+    select: { id: true, name: true, category: true, lng: true, lat: true, adcode: true, source: true },
   });
+  const grouped = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const list = grouped.get(row.category);
+    if (list) list.push(row);
+    else grouped.set(row.category, [row]);
+  }
+  const counts: Record<string, number> = {};
+  const sample: Array<(typeof rows)[number]> = [];
+  for (const [category, list] of grouped) {
+    counts[category] = list.length;
+    if (list.length <= samplePerCategory) {
+      sample.push(...list);
+      continue;
+    }
+    const step = list.length / samplePerCategory;
+    for (let i = 0; i < samplePerCategory; i += 1) sample.push(list[Math.floor(i * step)]!);
+  }
+  return { counts, sample, total: rows.length };
 }
 
 /**

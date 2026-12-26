@@ -16,20 +16,30 @@ export default async function DecisionReportsPage() {
   const cityKey = await getCurrentCityKey();
   const ownerKey = await currentOwnerKey();
   const [reports, candidateRows] = await Promise.all([
-    prisma.report.findMany({ where: { cityKey, ...ownerScope(session, ownerKey) }, orderBy: { createdAt: "desc" }, take: 50 }),
+    prisma.report.findMany({
+      where: { cityKey, ...ownerScope(session, ownerKey) },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+      select: { id: true, title: true, candidateId: true, status: true, createdAt: true },
+    }),
     prisma.candidate.findMany({ where: { cityKey }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, lng: true, lat: true, createdAt: true } }),
   ]);
+  // Only the active (first) report carries its full body in the initial payload;
+  // the other 49 load on click from /api/reports/[id] instead of shipping ~1MB RSC.
+  const firstContent = reports[0]
+    ? await prisma.report.findUnique({ where: { id: reports[0].id }, select: { content: true } })
+    : null;
   const candidates = dedupeCandidatesForDisplay(candidateRows).items.map((c) => ({ id: c.id, name: c.displayName }));
   return (
     <div className="space-y-4 p-5">
       <CityDataNotice cityKey={cityKey} />
       <ReportsPanel
         candidates={candidates}
-        initialReports={reports.map((r) => ({
+        initialReports={reports.map((r, index) => ({
           id: r.id,
           title: r.title,
           candidateId: r.candidateId,
-          content: cleanReportContent(r.content as Record<string, unknown>),
+          content: index === 0 && firstContent ? cleanReportContent(firstContent.content as Record<string, unknown>) : null,
           status: r.status,
           createdAt: r.createdAt.toISOString(),
         }))}

@@ -6,14 +6,8 @@ import type { PoiDto, CandidateDto } from "@/types";
 import { api, ApiClientError } from "@/lib/api-client";
 import { AmapView, type MapLayerDef, type MapLayerPoint, type MapClickEvent } from "@/components/map/amap-view";
 import { loadAmap, loadPlugins, type PlaceSearchLike, type PlaceSearchResult } from "@/lib/amap-loader";
-import {
-  DEMAND_PROXY_RADIUS_M,
-  DEMAND_PROXY_WEIGHTS,
-  demandProxyHeatCells,
-  nearestDemandPoints,
-  proxyRelativeIndex,
-  summarizeDemandProxy,
-} from "@/lib/demand-proxy";
+import { DEMAND_PROXY_WEIGHTS } from "@/lib/demand-proxy";
+import type { DemandProxyHeatCell, DemandProxyNearby, DemandProxySummary } from "@/lib/demand-proxy";
 import { CATEGORY_MAP, POI_CATEGORIES } from "@/config/poi-categories";
 import { CITIES } from "@/config/cities";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -124,6 +118,7 @@ interface ScoreResponse {
 
 interface Props {
   initialPois: PoiDto[];
+  initialPoiCounts: Record<string, number>;
   initialCandidates: CandidateDto[];
   jsapiKey: string;
   securityCode: string;
@@ -183,6 +178,7 @@ function proxyCategorySummary(counts: Record<string, number>): string {
 
 export function SelectionWorkbench({
   initialPois,
+  initialPoiCounts,
   initialCandidates,
   jsapiKey,
   securityCode,
@@ -201,6 +197,13 @@ export function SelectionWorkbench({
   const focusAreaName = demo?.focusArea?.name ?? `${cityName}中心`;
   const focusAreaCenter: [number, number] = demo?.focusArea?.center ?? center;
   const [pois, setPois] = useState(initialPois);
+  const [poiCounts, setPoiCounts] = useState(initialPoiCounts);
+  const [trafficProxy, setTrafficProxy] = useState<{
+    current: { summary: DemandProxySummary; index: number };
+    neighbors: Array<DemandProxyNearby & { summary: DemandProxySummary; index: number }>;
+  } | null>(null);
+  const [trafficHeat, setTrafficHeat] = useState<DemandProxyHeatCell[] | null>(null);
+  const [proxyLoading, setProxyLoading] = useState(false);
   const [candidates, setCandidates] = useState(initialCandidates);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [picked, setPicked] = useState<{ lng: number; lat: number } | null>(null);
@@ -244,6 +247,7 @@ export function SelectionWorkbench({
   // 否则会残留上一个城市的候选/选点/分析结果（V2.2 C5）
   useEffect(() => {
     setPois(initialPois);
+    setPoiCounts(initialPoiCounts);
     setCandidates(initialCandidates);
     setSelectedId(null);
     setPicked(null);
@@ -425,7 +429,10 @@ export function SelectionWorkbench({
         id: p.id, name: p.name, category: p.categoryKey, lng: p.lng, lat: p.lat,
         adcode: r.adcode, cityKey: r.cityKey, source: "amap_webservice",
       };
-      setPois((ps) => (ps.some((x) => x.id === p.id) ? ps : [...ps, dto]));
+      if (!pois.some((x) => x.id === p.id)) {
+        setPois((ps) => [...ps, dto]);
+        setPoiCounts((counts) => ({ ...counts, [dto.category]: (counts[dto.category] ?? 0) + 1 }));
+      }
       flash("ok", `已入库并加入图层：${p.name}`);
     } catch (e) {
       flash("err", e instanceof ApiClientError ? e.message : "入库失败");
@@ -599,13 +606,18 @@ export function SelectionWorkbench({
       });
       baseByCat.set(p.category, arr);
     }
-    const ls: MapLayerDef[] = [...baseByCat.entries()].map(([cat, points]) => ({
-      id: `base:${cat}`,
-      label: `库内·${CATEGORY_MAP.get(cat)?.label ?? (cat === "metro_station" ? "地铁站" : cat === "industrial_park" ? "产业园区" : cat)}`,
-      color: BASE_COLORS[cat] ?? "#8a94a6",
-      points,
-      visible: layerVisible[`base:${cat}`] !== false,
-    }));
+    const ls: MapLayerDef[] = [...baseByCat.entries()].map(([cat, points]) => {
+      const total = poiCounts[cat] ?? points.length;
+      const label = `库内·${CATEGORY_MAP.get(cat)?.label ?? (cat === "metro_station" ? "地铁站" : cat === "industrial_park" ? "产业园区" : cat)}`;
+      return {
+        id: `base:${cat}`,
+        label: total > points.length ? `${label}（抽样 ${points.length}/${total}）` : label,
+        count: total,
+        color: BASE_COLORS[cat] ?? "#8a94a6",
+        points,
+        visible: layerVisible[`base:${cat}`] !== false,
+      };
+    });
     ls.push({
       id: "candidates", label: "选址候选", color: "#1f4bff",
         points: candidates.map((c) => ({ id: c.id, name: c.displayName ?? c.name, lng: c.lng, lat: c.lat, color: "#1f4bff", kind: "candidate" as const, detail: c.note ?? undefined })),
@@ -645,7 +657,7 @@ export function SelectionWorkbench({
       });
     }
     return ls;
-  }, [pois, candidates, nearby, picked, layerVisible, nearbyVisible, searchResults]);
+  }, [pois, poiCounts, candidates, nearby, picked, layerVisible, nearbyVisible, searchResults]);
 
   const selectedCandidate = candidates.find((c) => c.id === selectedId) ?? null;
   const coverageTarget = selectedCandidate
@@ -667,31 +679,48 @@ export function SelectionWorkbench({
         };
   const analysisCircle = nearby ? { center: [nearby.center.lng, nearby.center.lat] as [number, number], radiusM: nearby.maxRadiusM } : null;
 
-  const trafficProxy = useMemo(() => {
-    if (!trafficFocus) return null;
-    const center = { lng: trafficFocus.lng, lat: trafficFocus.lat };
-    const currentSummary = summarizeDemandProxy(center, pois, DEMAND_PROXY_RADIUS_M);
-    const neighbors = nearestDemandPoints(center, pois, 2000, 6).map((row) => ({
-      point: row.point,
-      distanceM: row.distanceM,
-      summary: summarizeDemandProxy(row.point, pois, DEMAND_PROXY_RADIUS_M),
-    }));
-    const maxWeighted = [currentSummary.weightedCount, ...neighbors.map((n) => n.summary.weightedCount)].reduce(
-      (max, value) => Math.max(max, value),
-      0,
-    );
-    return {
-      current: { summary: currentSummary, index: proxyRelativeIndex(currentSummary.weightedCount, maxWeighted) },
-      neighbors: neighbors.map((n) => ({
-        ...n,
-        index: proxyRelativeIndex(n.summary.weightedCount, maxWeighted),
-      })),
+  // 客流代理改为按点请求服务端全量计算：首屏不再下发数万条 POI，也不让浏览器做大量 haversine 循环。
+  useEffect(() => {
+    if (!trafficFocus) {
+      setTrafficProxy(null);
+      setTrafficHeat(null);
+      setProxyLoading(false);
+      return;
+    }
+    let active = true;
+    setProxyLoading(true);
+    setTrafficProxy(null);
+    setTrafficHeat(null);
+    const qs = new URLSearchParams({ lng: String(trafficFocus.lng), lat: String(trafficFocus.lat) });
+    api
+      .get<{
+        proxy: {
+          current: { summary: DemandProxySummary; index: number };
+          neighbors: Array<DemandProxyNearby & { summary: DemandProxySummary; index: number }>;
+        };
+        heat: DemandProxyHeatCell[];
+      }>(`/api/site-selection/demand-proxy?${qs.toString()}`)
+      .then((r) => {
+        if (!active) return;
+        setTrafficProxy(r.proxy);
+        setTrafficHeat(r.heat);
+      })
+      .catch(() => {
+        if (!active) return;
+        setTrafficProxy(null);
+        setTrafficHeat(null);
+      })
+      .finally(() => {
+        if (active) setProxyLoading(false);
+      });
+    return () => {
+      active = false;
     };
-  }, [trafficFocus, pois]);
+  }, [trafficFocus]);
 
   const trafficHeatCells = useMemo(() => {
-    if (!showTrafficProxy || !trafficFocus) return null;
-    return demandProxyHeatCells(trafficFocus, pois).map((cell) => ({
+    if (!showTrafficProxy || !trafficHeat) return null;
+    return trafficHeat.map((cell) => ({
       centerLng: cell.centerLng,
       centerLat: cell.centerLat,
       cellM: cell.cellM,
@@ -700,7 +729,7 @@ export function SelectionWorkbench({
       label: `客流代理 ${cell.index}（本次格网相对值）`,
       detail: `库内需求 POI 加权 ${cell.weightedCount.toFixed(1)}；代理指标，不是实际客流`,
     }));
-  }, [showTrafficProxy, trafficFocus, pois]);
+  }, [showTrafficProxy, trafficHeat]);
 
   // 覆盖格网：与盲区统计使用**同一** cell 与同一半径口径（M4）
   const activeRing = coverage?.blindspots?.rings.find((r) => r.serviceRadiusM === coverageRadius) ?? coverage?.blindspots?.rings[0] ?? null;
@@ -981,6 +1010,16 @@ export function SelectionWorkbench({
                 </div>
               </div>
             </CardHeader>
+            {showTrafficProxy && trafficFocus && proxyLoading && (
+              <CardContent>
+                <div className="text-[11px] text-ink-muted">正在按全量需求 POI 计算客流代理…</div>
+              </CardContent>
+            )}
+            {showTrafficProxy && trafficFocus && !proxyLoading && !trafficProxy && (
+              <CardContent>
+                <div className="text-[11px] text-warning">客流代理暂时不可用，请稍后重新选择地址。</div>
+              </CardContent>
+            )}
             {showTrafficProxy && trafficProxy && (
               <CardContent className="space-y-2">
                 <div className="rounded-lg border border-surface-border bg-surface-muted/30 p-2">
@@ -1069,7 +1108,9 @@ export function SelectionWorkbench({
               <div key={l.id} className="flex items-center gap-2 text-[13px]">
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: l.color }} />
                 <span className="min-w-0 flex-1 truncate">{l.label}</span>
-                <span className="text-xs text-ink-muted">{l.points.length}</span>
+                <span className="text-xs text-ink-muted" title={l.count && l.count > l.points.length ? `地图抽样展示 ${l.points.length} 个点，库内共 ${l.count} 条` : undefined}>
+                  {l.count ?? l.points.length}
+                </span>
                 <input
                   type="checkbox"
                   className="accent-primary"
@@ -1079,6 +1120,11 @@ export function SelectionWorkbench({
                 />
               </div>
             ))}
+            {layers.some((l) => l.count !== undefined && l.count > l.points.length) && (
+              <p className="pt-1 text-[10.5px] leading-relaxed text-ink-muted">
+                地图按类别均匀抽样展示最多 200 个点，数字为库内真实总数；客流代理仍按全量需求 POI 计算。
+              </p>
+            )}
           </CardContent>
         </Card>
 

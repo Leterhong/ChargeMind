@@ -37,7 +37,12 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   // 高德 JSAPI 为外部脚本，不参与打包
-  experimental: {},
+  experimental: {
+    // Every logged-in page is dynamic (auth + city cookie). Keep visited RSC
+    // payloads in the client router cache briefly so tab switching is instant
+    // instead of re-rendering the whole server component chain on every click.
+    staleTimes: { dynamic: 60, static: 300 },
+  },
   async headers() {
     return [
       {

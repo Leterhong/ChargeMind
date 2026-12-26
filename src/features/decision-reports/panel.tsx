@@ -1,9 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { FilePlus2, FileText, Printer, Download } from "lucide-react";
 import { api, ApiClientError } from "@/lib/api-client";
-import type { ReportDto } from "@/types";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
@@ -18,22 +17,64 @@ interface Section {
   note?: string;
 }
 
+interface ReportContent {
+  sections?: Section[];
+  dataSources?: string[];
+  disclaimer?: string;
+  [key: string]: unknown;
+}
+
+interface ReportItem {
+  id: string;
+  title: string;
+  candidateId?: string | null;
+  content?: ReportContent | null;
+  status: string;
+  createdAt: string;
+}
+
 export function ReportsPanel({
   candidates,
   initialReports,
 }: {
   candidates: Array<{ id: string; name: string }>;
-  initialReports: ReportDto[];
+  initialReports: ReportItem[];
 }) {
-  const [reports, setReports] = useState(initialReports);
+  const [reports, setReports] = useState<ReportItem[]>(initialReports);
   const [activeId, setActiveId] = useState<string | null>(initialReports[0]?.id ?? null);
   const [title, setTitle] = useState("");
   const [candidateId, setCandidateId] = useState(candidates[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [contentBusy, setContentBusy] = useState(false);
+  const [contentErr, setContentErr] = useState<string | null>(null);
 
   const active = reports.find((r) => r.id === activeId) ?? null;
-  const sections = (active?.content?.sections ?? []) as Section[];
+  const sections = active?.content?.sections ?? [];
+  const activeNeedsContent = Boolean(active && !active.content);
+
+  // The list ships metadata only (except the first active report); load a report's
+  // full body when it is selected instead of serializing all 50 bodies up front.
+  useEffect(() => {
+    if (!activeId || !activeNeedsContent) return;
+    let alive = true;
+    setContentBusy(true);
+    setContentErr(null);
+    api.get<ReportItem>(`/api/reports/${activeId}`)
+      .then((r) => {
+        if (!alive) return;
+        setReports((rs) => rs.map((x) => (x.id === activeId ? { ...x, ...r, content: r.content ?? null } : x)));
+      })
+      .catch((e) => {
+        if (alive) setContentErr(e instanceof ApiClientError ? e.message : "报告正文加载失败，请选择其他报告重试");
+      })
+      .finally(() => {
+        if (alive) setContentBusy(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [activeId, activeNeedsContent]);
 
   async function generate() {
     if (!title.trim()) {
@@ -43,7 +84,7 @@ export function ReportsPanel({
     setBusy(true);
     setErr(null);
     try {
-      const r = await api.post<ReportDto>("/api/reports", { title: title.trim(), candidateId: candidateId || undefined });
+      const r = await api.post<ReportItem>("/api/reports", { title: title.trim(), candidateId: candidateId || undefined });
       setReports((rs) => [r, ...rs]);
       setActiveId(r.id);
       setTitle("");
@@ -148,6 +189,10 @@ export function ReportsPanel({
         <CardContent className="min-w-0">
           {!active ? (
             <EmptyState title="选择或生成一份报告" />
+          ) : !active.content ? (
+            <div className="rounded-card border border-dashed border-surface-border p-6 text-center text-[12px] text-ink-muted" role="status">
+              {contentBusy ? "正在加载报告正文…" : contentErr ?? "报告正文尚未加载"}
+            </div>
           ) : (
             <div className="space-y-5">
               {sections.map((s) => (

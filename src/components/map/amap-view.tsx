@@ -20,6 +20,8 @@ export interface MapLayerDef {
   label: string;
   color: string;
   points: MapLayerPoint[];
+  /** 可选：图层真实总数（地图点可能只是抽样展示）。 */
+  count?: number;
   visible: boolean;
 }
 

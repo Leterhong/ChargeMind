@@ -15,14 +15,19 @@ export default async function CompetitorAnalysisPage() {
   // 禁止未登录/已撤销会话渲染业务页面（与 API 共用同一校验）
   await requireAdminPage();
   const cityKey = await getCurrentCityKey();
-  const [competitors, candidates, ctx, cfg, facilitySample, facilityTotal] = await Promise.all([
-    prisma.poi.findMany({ where: { cityKey, category: "charging_station" }, orderBy: { name: "asc" } }),
+  const [competitors, candidates, ctx, cfg] = await Promise.all([
+    // Only the fields needed for distances/sample are read; avoid fetching rawPayload for ~7.6k rows.
+    prisma.poi.findMany({
+      where: { cityKey, category: "charging_station" },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, lng: true, lat: true },
+    }),
     getCandidates(cityKey),
     getCityContext(cityKey),
     getPageConfig(),
-    prisma.poi.findMany({ where: { cityKey, category: "charging_station" }, select: { id: true, name: true, lng: true, lat: true }, orderBy: { name: "asc" }, take: 600 }),
-    prisma.poi.count({ where: { cityKey, category: "charging_station" } }),
   ]);
+  const facilitySample = competitors.slice(0, 600);
+  const facilityTotal = competitors.length;
 
   // 矩阵只展示一个可读样本：城市充电站可能上万条，全量渲染会产生数万单元格，
   // 浏览器 DOM/AX 树过大导致页面卡顿（验收实测）。完整数据在空间分析工作台里按格网聚合。

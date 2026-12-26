@@ -1,5 +1,5 @@
 import { requireAdminPage } from "@/lib/page-guard";
-import { getPageConfig, getPois, getCandidates, getCityContext } from "@/services/page-data";
+import { getPageConfig, getSiteSelectionPois, getCandidates, getCityContext } from "@/services/page-data";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { SelectionWorkbench } from "@/features/site-selection/workbench";
 
@@ -9,15 +9,16 @@ export default async function SiteSelectionPage() {
   // 禁止未登录/已撤销会话渲染业务页面（与 API 共用同一校验）
   await requireAdminPage();
   const cityKey = await getCurrentCityKey();
-  const [config, pois, candidates, ctx] = await Promise.all([
+  const [config, poiData, candidates, ctx] = await Promise.all([
     getPageConfig(),
-    getPois(cityKey),
+    getSiteSelectionPois(cityKey),
     getCandidates(cityKey),
     getCityContext(cityKey),
   ]);
   return (
     <SelectionWorkbench
-      initialPois={pois}
+      initialPois={poiData.sample}
+      initialPoiCounts={poiData.counts}
       initialCandidates={candidates}
       jsapiKey={config.jsapiKey}
       securityCode={config.securityCode}
