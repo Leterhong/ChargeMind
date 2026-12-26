@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
-import { getServerEnv } from "@/lib/env";
-import { getAmapJsapiSetting } from "@/services/app-settings";
+import { currentOwnerKey } from "@/lib/visitor";
+import { getAmapJsapiSettingForOwner, getAmapWebServiceKeyForOwner } from "@/services/user-amap-settings";
 import { getCityStatus } from "@/services/city-status";
 import { resolveCity } from "@/lib/city";
 import { dedupeCandidatesForDisplay } from "@/services/candidate-display";
@@ -10,13 +10,16 @@ import { dedupeCandidatesForDisplay } from "@/services/candidate-display";
  * JSAPI Key 优先读取设置页保存的运行时配置，回落构建期环境变量。
  */
 export async function getPageConfig() {
-  const env = getServerEnv();
-  const jsapi = await getAmapJsapiSetting();
+  const ownerKey = await currentOwnerKey();
+  const [jsapi, web] = await Promise.all([
+    getAmapJsapiSettingForOwner(ownerKey),
+    getAmapWebServiceKeyForOwner(ownerKey),
+  ]);
   return {
     jsapiKey: jsapi.key,
     securityCode: jsapi.securityCode,
     jsapiSource: jsapi.source,
-    webserviceConfigured: Boolean(env.AMAP_WEBSERVICE_KEY),
+    webserviceConfigured: web.source !== "none",
   };
 }
 

@@ -8,6 +8,7 @@ import { resolveCity } from "@/lib/city";
 import { POI_CATEGORIES } from "@/config/poi-categories";
 import { DATASET_BUSINESS_TYPE, refreshDataset } from "@/services/city-dataset";
 import { acquireQuota, markQuotaError } from "@/services/collection-quota";
+import { getUserAmapConfig } from "@/services/user-amap-settings";
 import { createCitySnapshot } from "@/services/data-snapshot";
 
 /**
@@ -151,6 +152,8 @@ export interface CreateTaskInput {
   cityAdcode: string;
   districtAdcode?: string;
   categories: string[];
+  /** 非空：该任务使用此访问者自己的高德 Web 服务 Key；null/空：平台环境 Key（管理员或历史任务） */
+  ownerKey?: string | null;
 }
 
 /** 校验类别并返回合法类别集合（去重、只认注册表） */
@@ -194,6 +197,7 @@ export async function createTask(input: CreateTaskInput) {
       businessType: DATASET_BUSINESS_TYPE,
       categories: categories,
       status: "queued",
+      ownerKey: input.ownerKey ?? null,
       dataVersion: `v${new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14)}`,
       totalUnits,
       doneUnits: 0,
@@ -272,6 +276,23 @@ function sleep(ms: number) {
 export async function processTask(taskId: string): Promise<void> {
   const task = await prisma.collectionTask.findUnique({ where: { id: taskId } });
   if (!task || task.status !== "queued" && task.status !== "running") return;
+
+  // BYOK：任务创建者配置了自己的 Web 服务 Key 时，全程只使用该 Key；不复用平台 Key，
+  // 也不占用/污染平台的 DataSourceQuota（每人用自己的高德配额）。
+  const ownApiKey = task.ownerKey ? (await getUserAmapConfig(task.ownerKey)).webServiceKey || undefined : undefined;
+  if (task.ownerKey && !ownApiKey) {
+    await prisma.collectionTask.update({
+      where: { id: taskId },
+      data: {
+        status: "failed",
+        finishedAt: new Date(),
+        lastError: "任务创建者的高德 Web 服务 Key 已失效或被清除，请在设置页重新配置后重试",
+        errorSummary: [{ unit: -1, category: "", reason: "任务创建者的高德 Web 服务 Key 已失效或被清除" }],
+      },
+    });
+    return;
+  }
+  const usesOwnKey = Boolean(ownApiKey);
 
   await prisma.collectionTask.update({ where: { id: taskId }, data: { status: "running", startedAt: task.startedAt ?? new Date(), attempts: { increment: task.status === "queued" ? 1 : 0 }, heartbeatAt: new Date() } });
 
@@ -355,13 +376,15 @@ export async function processTask(taskId: string): Promise<void> {
         continue;
       }
 
-      const quota = await acquireQuota();
-      if (!quota.ok) {
-        await prisma.collectionTask.update({
-          where: { id: taskId },
-          data: { status: "waiting_quota", cursor, doneUnits: done, failedUnits: failed, poiUpserted: upserted, cacheHits, requestCount: requests, errorSummary: [...notes, ...errors], heartbeatAt: new Date(), lastError: quota.reason ?? "quota waiting" },
-        });
-        return;
+      if (!usesOwnKey) {
+        const quota = await acquireQuota();
+        if (!quota.ok) {
+          await prisma.collectionTask.update({
+            where: { id: taskId },
+            data: { status: "waiting_quota", cursor, doneUnits: done, failedUnits: failed, poiUpserted: upserted, cacheHits, requestCount: requests, errorSummary: [...notes, ...errors], heartbeatAt: new Date(), lastError: quota.reason ?? "quota waiting" },
+          });
+          return;
+        }
       }
       await prisma.collectionCheckpoint.upsert({
         where: { taskId_unitIndex_page: { taskId, unitIndex: cursor, page: 1 } },
@@ -369,7 +392,7 @@ export async function processTask(taskId: string): Promise<void> {
         create: { taskId, unitIndex: cursor, page: 1, cellLng: cell.lng, cellLat: cell.lat, category: cat, status: "running", startedAt: new Date() },
       });
       try {
-        const r = await aroundByCategory({ location: `${cell.lng},${cell.lat}`, radiusM: AROUND_RADIUS_M, codes: def.codes, pageDelayMs: 350 });
+        const r = await aroundByCategory({ location: `${cell.lng},${cell.lat}`, radiusM: AROUND_RADIUS_M, codes: def.codes, pageDelayMs: 350, apiKey: ownApiKey });
         for (const p of r.pois) await upsertPoi(p, cat, task.cityAdcode, task.id, r.fromCache, task.dataVersion);
         done += 1;
         upserted += r.pois.length;
@@ -380,7 +403,17 @@ export async function processTask(taskId: string): Promise<void> {
         const reason = e instanceof Error ? e.message : "unknown";
         errors.push({ unit: cursor, category: cat, reason });
         await prisma.collectionCheckpoint.update({ where: { taskId_unitIndex_page: { taskId, unitIndex: cursor, page: 1 } }, data: { status: "failed", finishedAt: new Date(), error: reason } }).catch(() => undefined);
-        if (/429|10003|10004|10021|10045|OVER_QUERY_LIMIT|USER_ABROAD_DAILY_QUERY_OVER_LIMIT|quota/i.test(reason)) {
+        const quotaError = /429|10001|10003|10004|10009|10021|10044|10045|OVER_QUERY_LIMIT|DAILY_QUERY_OVER_LIMIT|USER_ABROAD_DAILY_QUERY_OVER_LIMIT|quota/i.test(reason);
+        if (quotaError && usesOwnKey) {
+          // 自己的 Key 配额/鉴权错误只让本任务失败，不能污染平台配额或共享数据状态。
+          await prisma.collectionTask.update({
+            where: { id: taskId },
+            data: { status: "failed", finishedAt: new Date(), cursor, doneUnits: done, failedUnits: failed, poiUpserted: upserted, cacheHits, requestCount: requests, errorSummary: [...notes, ...errors], lastError: `${reason}（请检查设置页中你的高德 Web 服务 Key 是否有效、配额是否充足后重试）`, heartbeatAt: new Date() },
+          });
+          await refreshDataset(task.cityAdcode, { force: true });
+          return;
+        }
+        if (quotaError) {
           await markQuotaError(reason);
           await prisma.collectionTask.update({ where: { id: taskId }, data: { status: "waiting_quota", cursor, doneUnits: done, failedUnits: failed, errorSummary: [...notes, ...errors], lastError: reason } });
           return;

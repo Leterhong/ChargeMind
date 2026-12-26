@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { getServerEnv } from "@/lib/env";
-import { getAmapJsapiSetting } from "@/services/app-settings";
+import { getAmapJsapiSettingForOwner, getUserAmapConfig } from "@/services/user-amap-settings";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { getCityStatus } from "@/services/city-status";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -33,7 +33,8 @@ export default async function DashboardPage() {
   const ownerKey = await currentOwnerKey();
   const cityStatus = await getCityStatus(cityKey);
   const env = getServerEnv();
-  const jsapi = await getAmapJsapiSetting();
+  const jsapi = await getAmapJsapiSettingForOwner(ownerKey);
+  const ownAmap = await getUserAmapConfig(ownerKey);
   // V2.2：所有指标按当前城市过滤，绝不混入其他城市数据
   const [poiCount, charging, demandPoi, candidates, scored, snapshot, modelCount, dataset, quality, investigations, recentReports] = await Promise.all([
     prisma.poi.count({ where: { cityKey } }),
@@ -61,8 +62,8 @@ export default async function DashboardPage() {
   ];
   const configs = [
     { label: "数据库", ok: true, hint: "PostgreSQL 已连接（页面数据即来自库内）", icon: Database },
-    { label: "Web 服务取数", ok: Boolean(env.AMAP_WEBSERVICE_KEY), hint: env.AMAP_WEBSERVICE_KEY ? "已配置" : "未配置 AMAP_WEBSERVICE_KEY", icon: KeyRound },
-    { label: "JSAPI 地图", ok: jsapi.source !== "none", hint: jsapi.source === "db" ? "已配置（设置页）" : jsapi.source === "env" ? "已配置（环境变量）" : "未配置：可在设置页填写 Web端 JS API Key", icon: MapPin },
+    { label: "Web 服务取数", ok: Boolean(ownAmap.webServiceKey || env.AMAP_WEBSERVICE_KEY), hint: ownAmap.webServiceKey ? "已配置（我的 Key）" : env.AMAP_WEBSERVICE_KEY ? "已配置（平台默认）" : "未配置：可在设置页填写自己的 Web 服务 Key", icon: KeyRound },
+    { label: "JSAPI 地图", ok: jsapi.source !== "none", hint: ownAmap.jsapiKey && ownAmap.securityCode ? "已配置（我的 Key）" : jsapi.source === "db" ? "已配置（平台默认）" : jsapi.source === "env" ? "已配置（平台环境变量）" : "未配置：可在设置页填写自己的 JSAPI Key", icon: MapPin },
     { label: "AI 模型", ok: modelCount > 0, hint: modelCount > 0 ? `${modelCount} 个启用配置` : "未配置（不会发起模型调用）", icon: Bot },
   ];
   const repLabel = quality.level === "high" ? "较高" : quality.level === "medium" ? "中等" : "偏低";

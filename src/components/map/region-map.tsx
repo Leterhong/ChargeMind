@@ -32,12 +32,23 @@ export interface RegionBoundaryView {
   reason: string | null;
 }
 
+export interface RegionPoiMarker {
+  id: string;
+  name: string;
+  lng: number;
+  lat: number;
+  address?: string | null;
+}
+
 interface Props {
   center: [number, number];
   zoom: number;
   markers: RegionMarker[];
   boundary: RegionBoundaryView | null;
   onMarkerClick: (adcode: string, level: string) => void;
+  /** 城市详情页可选的 POI 点位（如充电站）；不传则只显示行政边界。 */
+  poiMarkers?: RegionPoiMarker[];
+  onPoiClick?: (poi: RegionPoiMarker) => void;
   jsapiKey: string;
   securityCode: string;
   className?: string;
@@ -59,17 +70,20 @@ export function parsePolyline(polyline: string): Array<Array<[number, number]>> 
   return rings;
 }
 
-export function RegionMap({ center, zoom, markers, boundary, onMarkerClick, jsapiKey, securityCode, className }: Props) {
+export function RegionMap({ center, zoom, markers, boundary, onMarkerClick, poiMarkers, onPoiClick, jsapiKey, securityCode, className }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<AMapMap | null>(null);
   const amapRef = useRef<AMapNS | null>(null);
   const markerLayerRef = useRef<AMapOverlay[]>([]);
   const polygonRef = useRef<AMapOverlay[]>([]);
+  const poiLayerRef = useRef<AMapOverlay[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "error" | "unconfigured">(jsapiKey && securityCode ? "loading" : "unconfigured");
   const [errMsg, setErrMsg] = useState("");
   const [retryTick, setRetryTick] = useState(0);
   const onMarkerClickRef = useRef(onMarkerClick);
   onMarkerClickRef.current = onMarkerClick;
+  const onPoiClickRef = useRef(onPoiClick);
+  onPoiClickRef.current = onPoiClick;
 
   useEffect(() => {
     if (!jsapiKey || !securityCode) {
@@ -100,6 +114,7 @@ export function RegionMap({ center, zoom, markers, boundary, onMarkerClick, jsap
       cancelled = true;
       markerLayerRef.current = [];
       polygonRef.current = [];
+      poiLayerRef.current = [];
       mapRef.current?.destroy();
       mapRef.current = null;
     };
@@ -131,6 +146,30 @@ export function RegionMap({ center, zoom, markers, boundary, onMarkerClick, jsap
       markerLayerRef.current.push(marker);
     }
   }, [state, markers]);
+
+  // 充电站等 POI 点位层（城市详情页按需传入样本；不要在这里传入全城数万条）
+  useEffect(() => {
+    const AMap = amapRef.current;
+    const map = mapRef.current;
+    if (state !== "ready" || !AMap || !map) return;
+    for (const m of poiLayerRef.current) map.remove(m);
+    poiLayerRef.current = [];
+    for (const poi of poiMarkers ?? []) {
+      const marker = new AMap.CircleMarker({
+        center: [poi.lng, poi.lat],
+        radius: 4.5,
+        fillColor: "#e45042",
+        fillOpacity: 0.9,
+        strokeColor: "#ffffff",
+        strokeWeight: 1.2,
+        bubble: true,
+        cursor: "pointer",
+      });
+      marker.on("click", () => onPoiClickRef.current?.(poi));
+      map.add(marker);
+      poiLayerRef.current.push(marker);
+    }
+  }, [state, poiMarkers]);
 
   // 边界多边形
   useEffect(() => {

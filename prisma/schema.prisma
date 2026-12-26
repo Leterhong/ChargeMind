@@ -1398,6 +1398,8 @@ model CollectionTask {
   heartbeatAt    DateTime?
   lastSuccessAt  DateTime?
   lastError      String?
+  /// BYOK 采集：非空表示使用该访问者自己的高德 Web 服务 Key；null = 平台环境 Key（管理员/历史任务）
+  ownerKey       String?
   dataVersion    String    @default("v1")
   stopReason     String?
   errorSummary   Json?
@@ -1410,6 +1412,7 @@ model CollectionTask {
   @@index([status, leaseUntil, priority])
   @@index([createdAt])
   @@index([workerId])
+  @@index([ownerKey])
 }
 
 model CollectionWorker {

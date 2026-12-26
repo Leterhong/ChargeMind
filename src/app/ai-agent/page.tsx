@@ -2,7 +2,7 @@ import { requireAdminPage } from "@/lib/page-guard";
 import { prisma } from "@/lib/prisma";
 import { getCurrentCityKey } from "@/lib/city-context";
 import { resolveCity } from "@/lib/city";
-import { getAmapJsapiSetting } from "@/services/app-settings";
+import { getAmapJsapiSettingForOwner } from "@/services/user-amap-settings";
 import { listInvestigations } from "@/services/investigation";
 import { InvestmentWorkbench } from "@/features/ai-agent/investment-workbench";
 import { currentOwnerKey } from "@/lib/visitor";
@@ -50,7 +50,7 @@ export default async function AiAgentPage({ searchParams }: { searchParams?: Pro
       orderBy: { createdAt: "asc" },
       select: { id: true, displayName: true, modelName: true, enabled: true, toolCallingSupported: true, capabilities: true, lastProbeAt: true },
     }),
-    getAmapJsapiSetting(),
+    getAmapJsapiSettingForOwner(ownerKey),
   ]);
   // Open the newest completed investigation so the evidence map is the first thing
   // a returning user sees instead of an empty workspace. An explicit ?task= still wins.

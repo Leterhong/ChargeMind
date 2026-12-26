@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Play, RefreshCw, Square, AlertTriangle, CheckCircle2 } from "lucide-react";
+import Link from "next/link";
 import { api, ApiClientError } from "@/lib/api-client";
 import { Badge } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ export interface CollectionTaskView {
   cacheHits: number;
   requestCount: number;
   attempts: number;
+  ownerKey?: string | null;
   errorSummary: Array<{ unit?: number; category?: string; reason?: string; note?: string }> | null;
   createdAt: string;
   startedAt: string | null;
@@ -72,6 +74,8 @@ function failureInfo(task: CollectionTaskView): { reason: string | null; count: 
 function TaskTable({
   rows,
   busy,
+  ownerKey,
+  canManageAll,
   onRetry,
   onPause,
   onResume,
@@ -79,6 +83,8 @@ function TaskTable({
 }: {
   rows: CollectionTaskView[];
   busy: boolean;
+  ownerKey: string | null;
+  canManageAll: boolean;
   onRetry: (id: string) => void;
   onPause: (id: string) => void;
   onResume: (id: string) => void;
@@ -104,10 +110,11 @@ function TaskTable({
           {rows.map((t) => {
             const meta = STATUS_META[t.status] ?? { label: t.status, tone: "gray" as const };
             const fail = failureInfo(t);
-            const canRetry = ["failed", "partial", "interrupted", "cancelled"].includes(t.status);
-            const canCancel = ["queued", "running", "waiting_quota", "paused"].includes(t.status);
-            const canPause = ["queued", "running", "waiting_quota"].includes(t.status);
-            const canResume = t.status === "paused";
+            const canManage = canManageAll || Boolean(ownerKey && t.ownerKey && t.ownerKey === ownerKey);
+            const canRetry = canManage && ["failed", "partial", "interrupted", "cancelled"].includes(t.status);
+            const canCancel = canManage && ["queued", "running", "waiting_quota", "paused"].includes(t.status);
+            const canPause = canManage && ["queued", "running", "waiting_quota"].includes(t.status);
+            const canResume = canManage && t.status === "paused";
             const progress = t.totalUnits ? Math.round((t.doneUnits / t.totalUnits) * 100) : 0;
             return (
               <tr key={t.id} className="border-b border-surface-border align-top last:border-0">
@@ -194,6 +201,9 @@ export function CollectionPanel({
   datasetCompleteness,
   presentCategoryCount,
   totalCategoryCount,
+  ownerKey,
+  canManageAll,
+  hasOwnWebServiceKey,
 }: {
   cityAdcode: string;
   cityName: string;
@@ -203,6 +213,9 @@ export function CollectionPanel({
   datasetCompleteness: number;
   presentCategoryCount: number;
   totalCategoryCount: number;
+  ownerKey: string | null;
+  canManageAll: boolean;
+  hasOwnWebServiceKey: boolean;
 }) {
   const [tasks, setTasks] = useState<CollectionTaskView[]>(initialTasks);
   const [worker, setWorker] = useState<{ healthy: boolean; workers: Array<{ status: string; heartbeatAt: string; processed: number }>; quota: { minuteUsed: number; minuteLimit: number; dayUsed: number; dayLimit: number; disabledUntil: string | null } | null } | null>(null);
@@ -314,11 +327,11 @@ export function CollectionPanel({
         {worker && (
           <span className="ml-auto flex flex-wrap items-center gap-2 text-[11px] font-normal text-ink-muted">
             <Badge tone={worker.healthy ? "teal" : "amber"}>{worker.healthy ? (active ? "Worker 在线 · 有任务" : "Worker 在线 · 空闲") : "Worker 离线"}</Badge>
-            {worker.quota && <span>配额 {worker.quota.minuteUsed}/{worker.quota.minuteLimit} 每分钟 · {worker.quota.dayUsed}/{worker.quota.dayLimit} 每日</span>}
-            {worker.quota?.disabledUntil && <span className="text-amber-700">限流暂停至 {formatTime(worker.quota.disabledUntil)}</span>}
+            {canManageAll && worker.quota && <span>平台 Key 配额 {worker.quota.minuteUsed}/{worker.quota.minuteLimit} 每分钟 · {worker.quota.dayUsed}/{worker.quota.dayLimit} 每日</span>}
+            {canManageAll && worker.quota?.disabledUntil && <span className="text-amber-700">平台限流暂停至 {formatTime(worker.quota.disabledUntil)}</span>}
           </span>
         )}
-        <span className="text-[11px] font-normal text-ink-muted">针对 {cityName} 发起 POI 采集（消耗高德配额，失败原因会记录在任务里）</span>
+        <span className="text-[11px] font-normal text-ink-muted">针对 {cityName} 发起 POI 采集（结果进入全城共享数据集，其他访问者同步可见；消耗你配置的高德配额）</span>
         {active && <Loader2 size={13} className="animate-spin text-primary" />}
       </div>
 
@@ -359,7 +372,7 @@ export function CollectionPanel({
           })}
         </div>
 
-        <Button size="sm" onClick={() => void createTask()} disabled={busy || selected.length === 0}>
+        <Button size="sm" onClick={() => void createTask()} disabled={busy || selected.length === 0 || (!canManageAll && !hasOwnWebServiceKey)}>
           {busy ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} 创建采集任务
         </Button>
         <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={busy} aria-label="刷新任务列表">
@@ -373,6 +386,14 @@ export function CollectionPanel({
         </div>
       )}
 
+      {!canManageAll && !hasOwnWebServiceKey && (
+        <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11.5px] leading-relaxed text-warning">
+          你还没有配置自己的高德 Web 服务 Key。
+          <Link href="/settings" className="mx-1 font-medium underline">前往设置页填写</Link>
+          后就可以用自己的配额发起采集；POI 与类别完整度会写入全城共享数据集，其他人也能立即看到。
+        </div>
+      )}
+
       {datasetCompleteness >= 1 && (
         <div className="mt-3 rounded-lg border border-teal-100 bg-accent-soft/40 px-2.5 py-2 text-[11.5px] leading-relaxed text-ink-muted">
           数据集已覆盖 {presentCategoryCount}/{totalCategoryCount} 个预置 POI 类别，类别完整度 100%。完整度衡量「各类是否已有数据」，不是采集任务成功率；下方历史里已取消 / 中断的尝试不会回滚已入库的数据。
@@ -383,6 +404,8 @@ export function CollectionPanel({
         <TaskTable
           rows={liveTasks}
           busy={busy}
+          ownerKey={ownerKey}
+          canManageAll={canManageAll}
           onRetry={(id) => void retry(id)}
           onPause={(id) => void action(id, "pause")}
           onResume={(id) => void action(id, "resume")}
@@ -404,6 +427,8 @@ export function CollectionPanel({
             <TaskTable
               rows={historyTasks}
               busy={busy}
+              ownerKey={ownerKey}
+              canManageAll={canManageAll}
               onRetry={(id) => void retry(id)}
               onPause={(id) => void action(id, "pause")}
               onResume={(id) => void action(id, "resume")}

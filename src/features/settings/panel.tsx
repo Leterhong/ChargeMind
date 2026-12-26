@@ -330,7 +330,7 @@ export function SettingsPanel({ role = "admin" }: { role?: "admin" | "visitor" }
           </CardContent>
         </Card>
 
-        {role === "admin" && <AmapJsapiCard />}
+        <AmapJsapiCard />
 
         <Card>
           <CardHeader>

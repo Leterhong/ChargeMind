@@ -12,6 +12,9 @@ import { Badge } from "@/components/ui/primitives";
 import { CityMapInline } from "@/features/cities/city-map-inline";
 import { CollectionPanel } from "@/features/cities/collection-panel";
 import { formatDate } from "@/lib/utils";
+import { currentOwnerKey } from "@/lib/visitor";
+import { getUserAmapConfig } from "@/services/user-amap-settings";
+import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +30,7 @@ const CATEGORY_LABEL = new Map(POI_CATEGORIES.map((c) => [c.key, c.label]));
 
 export default async function CityDetailPage({ params }: { params: Promise<{ adcode: string }> }) {
   const session = await requireAdminPage();
+  const ownerKey = await currentOwnerKey();
   const { adcode } = await params;
 
   const region = await getRegion(adcode);
@@ -35,7 +39,7 @@ export default async function CityDetailPage({ params }: { params: Promise<{ adc
   const city = await resolveCity(adcode);
   if (!city) notFound();
 
-  const [chain, stats, dataset, tasks, boundary, cfg, districts] = await Promise.all([
+  const [chain, stats, dataset, tasks, boundary, cfg, districts, ownAmap, chargingRows] = await Promise.all([
     ancestorChain(adcode),
     computeDatasetStats(city.adcode),
     (getDataset(city.adcode) ?? refreshDataset(city.adcode)).catch(() => null),
@@ -43,7 +47,16 @@ export default async function CityDetailPage({ params }: { params: Promise<{ adc
     getBoundary(adcode),
     getPageConfig(),
     listChildren(city.adcode, "district"),
+    getUserAmapConfig(ownerKey),
+    prisma.poi.findMany({
+      where: { cityKey: city.adcode, category: "charging_station" },
+      orderBy: { id: "asc" },
+      select: { id: true, name: true, lng: true, lat: true, address: true },
+    }),
   ]);
+  const chargingSample = chargingRows.length <= 800
+    ? chargingRows
+    : chargingRows.filter((_, index) => index % Math.ceil(chargingRows.length / 800) === 0).slice(0, 800);
 
   const status = dataset?.status ?? (stats.recordCount === 0 ? "not_started" : stats.completeness >= 1 ? "completed" : "partial");
   const categoryEntries = POI_CATEGORIES.map((c) => ({ key: c.key, label: c.label, count: stats.categoryCounts[c.key] ?? 0 })).sort((a, b) => b.count - a.count);
@@ -74,7 +87,15 @@ export default async function CityDetailPage({ params }: { params: Promise<{ adc
           </div>
           <div className="min-h-[380px] flex-1 rounded-card border border-surface-border p-1">
             {/* 地图由客户端组件渲染；此处用 RegionMap 需要 jsapi 配置，通过子组件传递 */}
-            <CityMapInline jsapiKey={cfg.jsapiKey} securityCode={cfg.securityCode} name={region.name} center={[region.centerLng ?? city.center?.[0] ?? 113, region.centerLat ?? city.center?.[1] ?? 35]} boundary={boundary} />
+            <CityMapInline
+              jsapiKey={cfg.jsapiKey}
+              securityCode={cfg.securityCode}
+              name={region.name}
+              center={[region.centerLng ?? city.center?.[0] ?? 113, region.centerLat ?? city.center?.[1] ?? 35]}
+              boundary={boundary}
+              poiMarkers={chargingSample}
+              poiTotal={stats.categoryCounts.charging_station ?? chargingRows.length}
+            />
           </div>
           {region.dataConfidence !== "full" && region.unsupportedReason && (
             <div className="mt-2 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-warning">{region.unsupportedReason}</div>
@@ -137,8 +158,8 @@ export default async function CityDetailPage({ params }: { params: Promise<{ adc
         </div>
       </div>
 
-      {/* 采集任务管理（创建 / 进度 / 失败原因 / 重试 / 取消；仅管理员） */}
-      {session.role === "admin" && <CollectionPanel
+      {/* 采集任务管理（登录用户可用自己的高德 Key 发起采集；数据进入全城共享数据集） */}
+      <CollectionPanel
         cityAdcode={city.adcode}
         cityName={city.name}
         datasetCompleteness={stats.completeness}
@@ -158,12 +179,16 @@ export default async function CityDetailPage({ params }: { params: Promise<{ adc
           cacheHits: t.cacheHits,
           requestCount: t.requestCount,
           attempts: t.attempts,
+          ownerKey: t.ownerKey,
           errorSummary: (t.errorSummary as Array<{ unit?: number; category?: string; reason?: string; note?: string }> | null) ?? null,
           createdAt: t.createdAt.toISOString(),
           startedAt: t.startedAt?.toISOString() ?? null,
           finishedAt: t.finishedAt?.toISOString() ?? null,
         }))}
-      />}
+        ownerKey={ownerKey}
+        canManageAll={session.role === "admin"}
+        hasOwnWebServiceKey={Boolean(ownAmap.webServiceKey)}
+      />
     </div>
   );
 }

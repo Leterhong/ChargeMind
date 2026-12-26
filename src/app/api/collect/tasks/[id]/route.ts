@@ -1,15 +1,24 @@
 import { z } from "zod";
 import { ok, handleApiError, Errors } from "@/lib/errors";
-import { requireAdminOnly } from "@/lib/auth";
+import { requireAdmin } from "@/lib/auth";
+import { isAdminSession, requireOwnerKey } from "@/lib/access-control";
 import { getTask, retryTask } from "@/services/collection";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
+async function assertCanManage(req: Request, session: Awaited<ReturnType<typeof requireAdmin>>, task: { ownerKey: string | null }) {
+  if (isAdminSession(session)) return;
+  const ownerKey = await requireOwnerKey(req);
+  if (!ownerKey || !task.ownerKey || task.ownerKey !== ownerKey) {
+    throw Errors.forbidden("只能操作自己创建的采集任务；其他人的任务可查看进度但不能修改");
+  }
+}
+
 /** 任务详情：检查点/尝试/日志/Worker/配额。 */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    await requireAdminOnly(req);
+    await requireAdmin(req);
     const { id } = await params;
     const task = await getTask(id);
     if (!task) throw Errors.notFound("采集任务");
@@ -30,12 +39,13 @@ const actionSchema = z.object({ action: z.enum(["retry", "pause", "resume"]).def
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    await requireAdminOnly(req);
+    const session = await requireAdmin(req);
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
     const { action } = actionSchema.parse(body);
     const task = await getTask(id);
     if (!task) throw Errors.notFound("采集任务");
+    await assertCanManage(req, session, task);
     if (action === "pause") {
       if (!["queued", "running", "waiting_quota"].includes(task.status)) throw Errors.invalid(`任务状态 ${task.status} 不可暂停`);
       await prisma.collectionTask.update({ where: { id }, data: { status: "paused", stopReason: "paused by admin" } });
@@ -55,10 +65,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    await requireAdminOnly(req);
+    const session = await requireAdmin(req);
     const { id } = await params;
     const task = await getTask(id);
     if (!task) throw Errors.notFound("采集任务");
+    await assertCanManage(req, session, task);
     if (!["queued", "running", "waiting_quota", "paused"].includes(task.status)) throw Errors.invalid(`任务状态 ${task.status} 不可取消`);
     await prisma.collectionTask.update({ where: { id }, data: { status: "cancelled", finishedAt: new Date(), workerId: null, leaseUntil: null } });
     return ok({ cancelled: id });

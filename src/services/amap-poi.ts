@@ -78,7 +78,11 @@ export interface CachedPayload<T> {
   fetchedAt: Date;
 }
 
-async function callCached<T extends BaseResp>(path: string, params: Record<string, string>): Promise<CachedPayload<T>> {
+async function callCached<T extends BaseResp>(
+  path: string,
+  params: Record<string, string>,
+  apiKey?: string,
+): Promise<CachedPayload<T>> {
   const hash = paramHash(path, params);
   const cached = await prisma.poiQueryCache.findUnique({ where: { queryHash: hash } });
   if (cached && Date.now() - cached.fetchedAt.getTime() < CACHE_TTL_MS) {
@@ -86,7 +90,7 @@ async function callCached<T extends BaseResp>(path: string, params: Record<strin
     return { body: cached.payload as unknown as T, fromCache: true, fetchedAt: cached.fetchedAt };
   }
 
-  const key = getServerEnv().AMAP_WEBSERVICE_KEY;
+  const key = apiKey?.trim() || getServerEnv().AMAP_WEBSERVICE_KEY;
   if (!key) throw Errors.notConfigured("高德 Web 服务 Key（AMAP_WEBSERVICE_KEY）");
 
   const url = new URL(path, BASE);
@@ -142,6 +146,8 @@ export async function aroundByCategory(opts: {
   location: string;
   radiusM: number;
   codes: string[];
+  /** BYOK：采集任务所属访问者自己的高德 Web 服务 Key；不传则使用平台环境 Key */
+  apiKey?: string;
   /** 分页间隔（毫秒）：采集任务传入以规避高德 QPS 限频；实时取数可传 0 */
   pageDelayMs?: number;
 }): Promise<AroundResult> {
@@ -161,7 +167,7 @@ export async function aroundByCategory(opts: {
       page: String(page),
       extensions: "base",
       sortrule: "distance",
-    });
+    }, opts.apiKey);
     pages++;
     if (res.fromCache) anyCache = true;
     else anyLive = true;

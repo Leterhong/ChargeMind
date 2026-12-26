@@ -186,8 +186,9 @@ export async function middleware(req: NextRequest) {
         );
       }
     }
-    // 管理端采集/系统设置只允许管理员访问（页面本身仍在服务端再次校验角色）
-    const adminPrefixes = ["/api/collect", "/api/settings", "/api/call-logs", "/api/amap", "/admin"];
+    // 平台级配置仍限管理员；采集任务与个人高德/模型 BYOK 配置允许登录用户按归属键访问，
+    // 具体写操作由各 route handler 再做会话与 ownerKey 校验（普通用户只能用自己的 Key/任务）。
+    const adminPrefixes = ["/api/call-logs", "/api/amap", "/admin"];
     const adminOnly = adminPrefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`));
     if (role !== "admin" && adminOnly) {
       return finish(
