@@ -22,6 +22,7 @@ import { assessDataQuality } from "@/services/data-quality";
 import { listInvestigations } from "@/services/investigation";
 import { currentOwnerKey } from "@/lib/visitor";
 import { isAdminSession, ownerScope } from "@/lib/access-control";
+import { formatDate, formatDay } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -73,7 +74,7 @@ export default async function DashboardPage() {
         : "代表性偏低，结论需降级";
   const radarStrong = quality.level === "high" ? "较高" : quality.sufficient ? "可用" : "不足";
   const radarSub = quality.level === "high" ? "数据代表性" : quality.sufficient ? "可用于研判" : "先补数据";
-  const collectedLabel = dataset?.lastCollectedAt ? new Date(dataset.lastCollectedAt).toLocaleDateString("zh-CN") : "无";
+  const collectedLabel = dataset?.lastCollectedAt ? formatDay(dataset.lastCollectedAt) : "无";
 
   return (
     <div className="cm-dashboard">
@@ -183,7 +184,7 @@ export default async function DashboardPage() {
             <CardDescription>
               {snapshot
                 ? `阶段0真实统计（${snapshot.collectedAt.toISOString().slice(0, 10)}），POI 记录口径，非枪数`
-                : "请先运行数据种子或配置取数"}
+                : "该城市尚无供给盘点"}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -196,7 +197,7 @@ export default async function DashboardPage() {
                 </span>
                 <div>
                   <p className="text-[13px] font-semibold text-[#3e5572]">暂无供给快照数据</p>
-                  <p className="mt-1 text-[11px] text-ink-muted">请先运行数据种子，或到设置页配置取数</p>
+                  <p className="mt-1 text-[11px] text-ink-muted">前往「全国城市」发起采集，完成后这里会显示分类盘点。</p>
                 </div>
               </div>
             )}
@@ -296,7 +297,7 @@ export default async function DashboardPage() {
                     <span className="cm-dash-list-body">
                       <span className="cm-dash-list-title">{inv.title}</span>
                       <span className="cm-dash-list-meta">
-                        {inv.taskCount} 个版本 · {new Date(inv.updatedAt).toLocaleDateString("zh-CN")}
+                        {inv.taskCount} 个版本 · {formatDay(inv.updatedAt)}
                       </span>
                     </span>
                     <Badge tone="blue" className="mt-0.5 shrink-0">V{inv.currentRevision}</Badge>
@@ -332,7 +333,7 @@ export default async function DashboardPage() {
                     </span>
                     <span className="cm-dash-list-body">
                       <span className="cm-dash-list-title">{r.title}</span>
-                      <span className="cm-dash-list-meta">{new Date(r.createdAt).toLocaleString("zh-CN")}</span>
+                      <span className="cm-dash-list-meta">{formatDate(r.createdAt)}</span>
                     </span>
                     <ArrowUpRight size={15} className="mt-1 shrink-0 text-[#8198b8]" aria-hidden="true" />
                     <span className="sr-only">（在新窗口打开）</span>

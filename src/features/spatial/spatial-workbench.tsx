@@ -7,7 +7,7 @@ import { AmapView, type MapLayerDef, type SpatialCellView } from "@/components/m
 import { Badge } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { cn } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 
 /**
  * 空间分析工作台（V2.4）。
@@ -55,6 +55,13 @@ const KIND_LABEL: Record<Kind, string> = {
   competition: "竞争分析",
 };
 
+// Only these analyses actually consume the selected service radius. Coverage,
+// density and competition always return the fixed five-radius table; hiding the
+// control there avoids a misleading "nothing happened" click.
+const RADIUS_KINDS: ReadonlySet<Kind> = new Set(["blindspots", "opportunity"]);
+// Competition radii are independent of the sampling grid, so its grid selector is hidden too.
+const GRID_KINDS: ReadonlySet<Kind> = new Set(["coverage", "density", "blindspots", "opportunity"]);
+
 const R_COLORS: Record<string, string> = {
   high: "#e45042",
   medium: "#e8a33d",
@@ -71,7 +78,7 @@ function pct(n: number | undefined): string {
 
 function fmtTime(iso: string): string {
   try {
-    return new Date(iso).toLocaleString("zh-CN", { hour12: false });
+    return formatDate(iso);
   } catch {
     return iso;
   }
@@ -154,7 +161,7 @@ export function SpatialWorkbench({ cityKey, cityName, center, jsapiKey, security
     try {
       const r = await api.post<{ task: { id: string; status: string; progress: number; error: string | null } }>("/api/spatial/tasks", {
         kind,
-        params: { radiusM, gridM },
+        params: { radiusM: RADIUS_KINDS.has(kind) ? radiusM : 1000, gridM: GRID_KINDS.has(kind) ? gridM : 500 },
       });
       setTask({ id: r.task.id, status: r.task.status, progress: r.task.progress, error: r.task.error });
     } catch (e) {
@@ -263,7 +270,7 @@ export function SpatialWorkbench({ cityKey, cityName, center, jsapiKey, security
                   type="button"
                   onClick={() => {
                     setKind(k);
-                    void run(k, radiusM, gridM);
+                    void run(k, RADIUS_KINDS.has(k) ? radiusM : 1000, GRID_KINDS.has(k) ? gridM : 500);
                   }}
                   className={cn(
                     "rounded-lg border px-2.5 py-1 text-[12px] transition",
@@ -274,35 +281,39 @@ export function SpatialWorkbench({ cityKey, cityName, center, jsapiKey, security
                 </button>
               ))}
             </div>
-            <label className="flex flex-col gap-0.5 text-[10.5px] text-ink-muted">
-              服务半径
-              <select
-                value={radiusM}
-                onChange={(e) => setRadiusM(Number(e.target.value))}
-                className="h-8 rounded-lg border border-surface-border bg-white px-2 text-[12.5px] text-ink"
-              >
-                {[500, 800, 1000, 2000, 3000].map((v) => (
-                  <option key={v} value={v}>
-                    {v} m
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-0.5 text-[10.5px] text-ink-muted">
-              网格
-              <select
-                value={gridM}
-                onChange={(e) => setGridM(Number(e.target.value))}
-                className="h-8 rounded-lg border border-surface-border bg-white px-2 text-[12.5px] text-ink"
-              >
-                {[250, 500, 1000].map((v) => (
-                  <option key={v} value={v}>
-                    {v} m
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Button size="sm" onClick={() => void run(kind, radiusM, gridM)} disabled={loading || taskBusy}>
+            {RADIUS_KINDS.has(kind) && (
+              <label className="flex flex-col gap-0.5 text-[10.5px] text-ink-muted">
+                服务半径
+                <select
+                  value={radiusM}
+                  onChange={(e) => setRadiusM(Number(e.target.value))}
+                  className="h-8 rounded-lg border border-surface-border bg-white px-2 text-[12.5px] text-ink"
+                >
+                  {[500, 800, 1000, 2000, 3000].map((v) => (
+                    <option key={v} value={v}>
+                      {v} m
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {GRID_KINDS.has(kind) && (
+              <label className="flex flex-col gap-0.5 text-[10.5px] text-ink-muted">
+                网格
+                <select
+                  value={gridM}
+                  onChange={(e) => setGridM(Number(e.target.value))}
+                  className="h-8 rounded-lg border border-surface-border bg-white px-2 text-[12.5px] text-ink"
+                >
+                  {[250, 500, 1000].map((v) => (
+                    <option key={v} value={v}>
+                      {v} m
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <Button size="sm" onClick={() => void run(kind, RADIUS_KINDS.has(kind) ? radiusM : 1000, GRID_KINDS.has(kind) ? gridM : 500)} disabled={loading || taskBusy}>
               {loading ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} 执行分析
             </Button>
             <Button size="sm" variant="outline" onClick={() => void createTask()} disabled={loading || taskBusy}>
@@ -328,6 +339,13 @@ export function SpatialWorkbench({ cityKey, cityName, center, jsapiKey, security
               <input type="checkbox" checked={showFacilities} onChange={(e) => setShowFacilities(e.target.checked)} /> 设施图层
             </label>
           </div>
+
+          <p className="text-[11px] leading-relaxed text-ink-muted">
+            {kind === "coverage" && "多半径覆盖固定输出 500 / 800 / 1000 / 2000 / 3000m 五档；网格大小会影响覆盖格与覆盖率。"}
+            {kind === "density" && "需求密度只按网格聚合 POI，不受服务半径影响。"}
+            {kind === "competition" && "竞争分析固定输出 500 / 800 / 1000 / 2000 / 3000m 五档；地图圈仅按 1000m 示意。"}
+            {(kind === "blindspots" || kind === "opportunity") && "服务半径与网格都会影响本分析的结果与缓存。"}
+          </p>
 
           {task && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-surface-border bg-surface-muted/60 px-2.5 py-1.5 text-[11.5px] text-ink-muted">
@@ -363,7 +381,7 @@ export function SpatialWorkbench({ cityKey, cityName, center, jsapiKey, security
               zoom={11}
               selectedId={null}
               spatialCells={spatialCells.length > 0 ? spatialCells : null}
-              analysisCircle={kind === "competition" ? { center, radiusM } : null}
+              analysisCircle={kind === "competition" ? { center, radiusM: 1000 } : null}
               onSelect={() => undefined}
               onSpatialCellClick={setSelected}
               jsapiKey={jsapiKey}

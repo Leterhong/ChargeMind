@@ -17,7 +17,7 @@ import { useSpatialContext, useStrategySnapshot } from "@/features/ai-agent/use-
 import { InvestigationTimeline } from "@/features/ai-agent/investigation-timeline";
 import { StrategyPanels } from "@/features/ai-agent/strategy-panels";
 import { StrategyLoopPanel } from "@/features/ai-agent/strategy-loop-panel";
-import { cn } from "@/lib/utils";
+import { cn, formatDate, formatDay } from "@/lib/utils";
 import type { AgentRequirement, AgentTaskDetailDto, AiRequirementUnderstanding } from "@/lib/ai-agent/types";
 import type { MapSelection, SpatialEvidenceDto } from "@/lib/ai-agent/spatial-context";
 import type { StrategyTraceEventDto } from "@/services/strategy-read";
@@ -873,7 +873,7 @@ export function InvestmentWorkbench({
                     <Badge tone="blue">V{inv.currentRevision}</Badge>
                   </div>
                   <div className="mt-1 text-[11px] text-ink-muted">
-                    {inv.versions.length} 个版本 · {inv.taskCount} 个任务 · 更新 {new Date(inv.updatedAt).toLocaleString("zh-CN")}
+                    {inv.versions.length} 个版本 · {inv.taskCount} 个任务 · 更新 {formatDate(inv.updatedAt)}
                   </div>
                   <div className="mt-1 space-y-1">
                     {inv.versions.map((v) => (
@@ -918,7 +918,7 @@ export function InvestmentWorkbench({
                       task?.id === t.id ? "border-brand-blue bg-blue-50/40" : "border-slate-100 hover:border-brand-blue/50",
                     )}
                   >
-                    <span className="truncate">{t.requirement?.cityName ?? city.name} · {t.requirement?.targetCount ?? "-"} 个候选 · {new Date(t.createdAt).toLocaleDateString("zh-CN")}</span>
+                    <span className="truncate">{t.requirement?.cityName ?? city.name} · {t.requirement?.targetCount ?? "-"} 个候选 · {formatDay(t.createdAt)}</span>
                     <Badge tone={statusTone(t.status)}>{STATUS_LABEL[t.status] ?? t.status}</Badge>
                   </button>
                 ))}
@@ -971,7 +971,7 @@ export function InvestmentWorkbench({
                   <Badge tone={selectedModel.capabilities?.json?.status === "ok" ? "teal" : "gray"}>JSON：{selectedModel.capabilities?.json?.status ?? "未检测"}</Badge>
                 </div>
                 <div className="text-ink-muted">
-                  {selectedModel.lastProbeAt ? `最近探测 ${new Date(selectedModel.lastProbeAt).toLocaleString("zh-CN")}` : "尚未做完整能力探测"}
+                  {selectedModel.lastProbeAt ? `最近探测 ${formatDate(selectedModel.lastProbeAt)}` : "尚未做完整能力探测"}
                 </div>
                 {!selectedModel.capabilities?.toolsUsable && (
                   <div className="text-amber-700">该模型未通过 Tool Calling 探测：任务会显式降级为确定性分析，不会假装模型驱动。</div>

@@ -6,7 +6,7 @@ import { api, ApiClientError } from "@/lib/api-client";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 import type { AdjustmentDto, StrategyDetailDto, StrategyEvidenceDto } from "@/services/strategy-read";
 
 /**
@@ -441,7 +441,7 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
                       <Badge tone={a.source === "model" ? "blue" : "gray"}>{a.source === "model" ? "AI 建议" : a.source === "human" ? "人工" : "规则触发"}</Badge>
                       <Badge tone={ADJ_STATUS[a.status]?.tone ?? "gray"}>{ADJ_STATUS[a.status]?.text ?? a.status}</Badge>
                       <span className="font-mono text-[10px] text-primary">{a.trigger}</span>
-                      <span className="text-[10px] text-ink-muted">第 {a.round} 轮 · {new Date(a.createdAt).toLocaleString("zh-CN")}</span>
+                      <span className="text-[10px] text-ink-muted">第 {a.round} 轮 · {formatDate(a.createdAt)}</span>
                     </div>
 
                     <div className="mt-1.5 grid gap-2 md:grid-cols-2">

@@ -22,7 +22,7 @@ import { api, ApiClientError } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/primitives";
-import { cn } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 
 type ModuleKey = "reflection" | "counterfactual" | "approval" | "execution" | "outcome" | "learning";
 type JsonRecord = Record<string, unknown>;
@@ -359,7 +359,7 @@ function shortId(value: string | null | undefined): string {
 function formatTime(value: string | null | undefined): string {
   if (!value) return "暂无数据";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "暂无数据" : date.toLocaleString("zh-CN", { hour12: false });
+  return Number.isNaN(date.getTime()) ? "暂无数据" : formatDate(date);
 }
 
 function formatDuration(ms: number | null | undefined): string {

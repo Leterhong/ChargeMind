@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 import type { AgentTaskDetailDto } from "@/lib/ai-agent/types";
 import type {
   MapSelection,
@@ -180,7 +180,7 @@ function QualityBlock({ ctx }: { ctx: SpatialContextDto }) {
         <div><span className="text-ink-muted">城市数据集</span><div className="text-ink">{ds?.cityDatasetVersion ?? "未知"}{ds?.datasetStatus ? ` · ${ds.datasetStatus}` : ""}</div></div>
         <div><span className="text-ink-muted">算法版本</span><div className="text-ink">{ctx.meta.algorithmVersions.join(" / ") || "未记录"}</div></div>
         <div><span className="text-ink-muted">数据完整度</span><div className="text-ink">{ctx.meta.dataCompleteness != null ? fmtPct(ctx.meta.dataCompleteness) : "未知"}</div></div>
-        <div><span className="text-ink-muted">数据采集时间</span><div className="text-ink">{ds?.lastCollectedAt ? new Date(ds.lastCollectedAt).toLocaleString("zh-CN") : "未记录"}</div></div>
+        <div><span className="text-ink-muted">数据采集时间</span><div className="text-ink">{ds?.lastCollectedAt ? formatDate(ds.lastCollectedAt) : "未记录"}</div></div>
         <div><span className="text-ink-muted">500m 格网占用</span><div className="text-ink">{q?.occupancy500m != null ? fmtPct(q.occupancy500m) : "暂无数据"}</div></div>
       </div>
       {q?.notes?.[0] && <p className="text-[10px] leading-relaxed text-amber-700">{q.notes[0]}</p>}
@@ -407,7 +407,7 @@ export function SpatialDetailPanel({
                 <div><div className="text-[10px] text-ink-muted">证据 ID</div><div className="break-all font-mono text-[10px] text-ink">{evidence.id}</div></div>
                 <div><div className="text-[10px] text-ink-muted">来源类型</div><div className="text-ink">{evidence.source}</div></div>
                 <div><div className="text-[10px] text-ink-muted">来源记录 ID</div><div className="break-all font-mono text-[10px] text-ink">{evidence.sourceId ?? "未记录"}</div></div>
-                <div><div className="text-[10px] text-ink-muted">获取时间</div><div className="text-ink">{new Date(evidence.createdAt).toLocaleString("zh-CN")}</div></div>
+                <div><div className="text-[10px] text-ink-muted">获取时间</div><div className="text-ink">{formatDate(evidence.createdAt)}</div></div>
                 <div><div className="text-[10px] text-ink-muted">算法版本</div><div className="text-ink">{evidence.algorithmVersion ?? "未记录"}</div></div>
                 <div><div className="text-[10px] text-ink-muted">数据版本</div><div className="text-ink">{evidence.datasetVersion ?? "未记录"}</div></div>
               </div>

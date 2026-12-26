@@ -60,6 +60,18 @@ export function SettingsPanel({ role = "admin" }: { role?: "admin" | "visitor" }
   }, []);
 
   async function create() {
+    if (!form.displayName.trim() || !form.modelName.trim() || !form.modelId.trim() || !form.baseUrl.trim() || !form.apiKey.trim()) {
+      setMsg({ tone: "err", text: "请填写配置名称、模型名称、模型标识、API Base URL 和 API Key" });
+      return;
+    }
+    if (!/^https:\/\//i.test(form.baseUrl.trim())) {
+      setMsg({ tone: "err", text: "API Base URL 必须以 https:// 开头" });
+      return;
+    }
+    if (form.apiKey.trim().length < 8) {
+      setMsg({ tone: "err", text: "API Key 格式过短，请检查后重试" });
+      return;
+    }
     setBusy(true);
     setMsg(null);
     try {

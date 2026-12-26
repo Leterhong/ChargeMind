@@ -11,6 +11,7 @@ import { POI_CATEGORIES } from "@/config/poi-categories";
 import { Badge } from "@/components/ui/primitives";
 import { CityMapInline } from "@/features/cities/city-map-inline";
 import { CollectionPanel } from "@/features/cities/collection-panel";
+import { formatDate } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -109,7 +110,7 @@ export default async function CityDetailPage({ params }: { params: Promise<{ adc
                 非注册表类别（历史遗留，不删）：{stats.unknownCategories.join("、")}
               </div>
             )}
-            {stats.lastCollectedAt && <div className="mt-2 text-[11px] text-ink-muted">最后采集：{stats.lastCollectedAt.toLocaleString("zh-CN", { hour12: false })}</div>}
+            {stats.lastCollectedAt && <div className="mt-2 text-[11px] text-ink-muted">最后采集：{formatDate(stats.lastCollectedAt)}</div>}
           </div>
 
           {/* 分类统计 */}

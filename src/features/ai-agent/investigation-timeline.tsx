@@ -6,7 +6,7 @@ import { api, ApiClientError } from "@/lib/api-client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn, formatTime } from "@/lib/utils";
 import type { StrategyDetailDto, StrategyTraceEventDto } from "@/services/strategy-read";
 
 /**
@@ -223,7 +223,7 @@ export function InvestigationTimeline({
                   className={cn("min-w-0 flex-1 rounded-md border border-transparent px-1.5 py-1 text-left hover:border-surface-border hover:bg-surface-muted/50", !onOpenEvent && "cursor-default")}
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[10px] tabular-nums text-ink-muted">{new Date(ev.at).toLocaleTimeString("zh-CN")}</span>
+                    <span className="text-[10px] tabular-nums text-ink-muted">{formatTime(ev.at)}</span>
                     <span className="rounded bg-surface-muted px-1 text-[9px] text-ink-muted">{meta.label}</span>
                     <span className="font-medium text-ink">{ev.title}</span>
                     {ev.status && <Badge tone={statusTone(ev.status)}>{statusText(ev.kind, ev.status)}</Badge>}

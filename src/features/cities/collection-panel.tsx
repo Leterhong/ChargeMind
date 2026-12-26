@@ -5,7 +5,7 @@ import { Loader2, Play, RefreshCw, Square, AlertTriangle, CheckCircle2 } from "l
 import { api, ApiClientError } from "@/lib/api-client";
 import { Badge } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn, formatDate, formatTime } from "@/lib/utils";
 
 /**
  * 城市数据采集管理（V2.3 第 7/8 步的管理界面）。
@@ -58,7 +58,7 @@ const STATUS_META: Record<string, { label: string; tone: "blue" | "teal" | "gray
 
 function fmtTime(v: string | null): string {
   if (!v) return "—";
-  return new Date(v).toLocaleString("zh-CN", { hour12: false });
+  return formatDate(v);
 }
 
 function failureInfo(task: CollectionTaskView): { reason: string | null; count: number; notes: string[] } {
@@ -182,7 +182,7 @@ export function CollectionPanel({
           <span className="ml-auto flex flex-wrap items-center gap-2 text-[11px] font-normal text-ink-muted">
             <Badge tone={worker.healthy ? "teal" : "amber"}>{worker.healthy ? "Worker 运行中" : "Worker 离线"}</Badge>
             {worker.quota && <span>配额 {worker.quota.minuteUsed}/{worker.quota.minuteLimit} 每分钟 · {worker.quota.dayUsed}/{worker.quota.dayLimit} 每日</span>}
-            {worker.quota?.disabledUntil && <span className="text-amber-700">限流暂停至 {new Date(worker.quota.disabledUntil).toLocaleTimeString("zh-CN")}</span>}
+            {worker.quota?.disabledUntil && <span className="text-amber-700">限流暂停至 {formatTime(worker.quota.disabledUntil)}</span>}
           </span>
         )}
         <span className="text-[11px] font-normal text-ink-muted">针对 {cityName} 发起 POI 采集（消耗高德配额，失败原因会记录在任务里）</span>

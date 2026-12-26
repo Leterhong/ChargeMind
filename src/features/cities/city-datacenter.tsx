@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Database, MapPin, Search, AlertTriangle } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 import { Badge } from "@/components/ui/primitives";
 
 export interface CityDatasetView {
@@ -189,7 +189,7 @@ export function CityDatacenter({ datasets, totals }: { datasets: CityDatasetView
                     <span className="text-[11px] text-ink-muted">{pct(d.completeness)}</span>
                   </div>
                 </td>
-                <td className="px-3 py-2 text-ink-muted">{d.lastCollectedAt ? new Date(d.lastCollectedAt).toLocaleString("zh-CN", { hour12: false }) : "—"}</td>
+                <td className="px-3 py-2 text-ink-muted">{d.lastCollectedAt ? formatDate(d.lastCollectedAt) : "—"}</td>
               </tr>
             ))}
           </tbody>
