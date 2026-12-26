@@ -5,6 +5,7 @@ import { searchText, parseLocation } from "@/services/amap-poi";
 import { categoryByCode } from "@/config/poi-categories";
 import { requireAdmin, requireAdminOnly } from "@/lib/auth";
 import { cityFromAdcode, cityFromCoords } from "@/lib/city";
+import { getCurrentCityKey } from "@/lib/city-context";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,41 @@ export async function POST(req: Request) {
   try {
     await requireAdmin(req);
     const body = schema.parse(await req.json());
-    const pois = await searchText(body.keywords, body.city);
+    let pois: Awaited<ReturnType<typeof searchText>>;
+    try {
+      pois = await searchText(body.keywords, body.city);
+    } catch {
+      // AMap Web 服务的账号日配额用尽（10044）等上游故障时，不让地点搜索直接失效：
+      // 退回当前城市的库内 POI（真实记录，带坐标，仍可定位/加入图层），并明确标注降级。
+      const cityKey = await getCurrentCityKey();
+      const rows = await prisma.poi.findMany({
+        where: {
+          cityKey,
+          OR: [
+            { name: { contains: body.keywords, mode: "insensitive" } },
+            { address: { contains: body.keywords, mode: "insensitive" } },
+          ],
+        },
+        orderBy: { name: "asc" },
+        take: 20,
+        select: { id: true, name: true, address: true, lng: true, lat: true, category: true, adcode: true },
+      });
+      return ok({
+        count: rows.length,
+        pois: rows.map((row) => ({
+          id: row.id,
+          name: row.name,
+          address: row.address ?? "",
+          lng: row.lng,
+          lat: row.lat,
+          categoryKey: row.category,
+          adcode: row.adcode,
+          source: "db_sample",
+        })),
+        fallback: true,
+        notice: rows.length > 0 ? "高德 Web 服务暂不可用，已改用库内 POI 结果" : "高德 Web 服务暂不可用，库内也没有匹配的 POI",
+      });
+    }
     return ok({
       count: pois.length,
       pois: pois.map((p) => {

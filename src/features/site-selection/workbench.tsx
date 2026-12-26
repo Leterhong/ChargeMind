@@ -330,10 +330,10 @@ export function SelectionWorkbench({
       let fallbackNote = "";
       if (webserviceConfigured) {
         try {
-          const r = await api.post<{ count: number; pois: SearchHit[] }>("/api/spatial/search", { keywords: kw, city: cityName });
+          const r = await api.post<{ count: number; pois: SearchHit[]; notice?: string }>("/api/spatial/search", { keywords: kw, city: cityName });
           if (seq !== searchSeqRef.current) return; // 已有更新的搜索，丢弃本次结果
           setSearchResults(r.pois);
-          flash("ok", `服务端检索返回 ${r.count} 条（真实数据；点击可在地图定位）`);
+          flash("ok", r.notice ? `${r.notice}（${r.count} 条，点击可在地图定位）` : `服务端检索返回 ${r.count} 条（真实数据；点击可在地图定位）`);
           return;
         } catch (e) {
           if (seq !== searchSeqRef.current) return;
