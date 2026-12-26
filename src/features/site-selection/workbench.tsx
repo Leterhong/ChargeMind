@@ -327,13 +327,23 @@ export function SelectionWorkbench({
     setMsg(null);
     setSearchResults([]); // 新搜索先清旧结果（M2）
     try {
+      let fallbackNote = "";
       if (webserviceConfigured) {
-        const r = await api.post<{ count: number; pois: SearchHit[] }>("/api/spatial/search", { keywords: kw, city: cityName });
-        if (seq !== searchSeqRef.current) return; // 已有更新的搜索，丢弃本次结果
-        setSearchResults(r.pois);
-        flash("ok", `服务端检索返回 ${r.count} 条（真实数据；点击可在地图定位）`);
-      } else if (placeSearchRef.current) {
-        const ps = placeSearchRef.current;
+        try {
+          const r = await api.post<{ count: number; pois: SearchHit[] }>("/api/spatial/search", { keywords: kw, city: cityName });
+          if (seq !== searchSeqRef.current) return; // 已有更新的搜索，丢弃本次结果
+          setSearchResults(r.pois);
+          flash("ok", `服务端检索返回 ${r.count} 条（真实数据；点击可在地图定位）`);
+          return;
+        } catch (e) {
+          if (seq !== searchSeqRef.current) return;
+          // Web 服务 Key 配额耗尽或上游暂时失败时，继续用已加载的 JSAPI PlaceSearch 插件兜底。
+          if (!placeSearchRef.current) throw e;
+          fallbackNote = e instanceof ApiClientError ? e.message : "服务端检索暂不可用";
+        }
+      }
+      const ps = placeSearchRef.current;
+      if (ps) {
         const result = await new Promise<PlaceSearchResult>((resolve, reject) => {
           ps.search(kw, (status, res) => {
             if (status === "complete" && res.poiList) resolve(res);
@@ -351,7 +361,12 @@ export function SelectionWorkbench({
           adcode: null,
         }));
         setSearchResults(rows);
-        flash("ok", `JSAPI 插件检索返回 ${rows.length} 条（真实数据，前端通路）`);
+        flash(
+          "ok",
+          fallbackNote
+            ? `${fallbackNote}；已切换 JSAPI 插件检索返回 ${rows.length} 条（真实数据，点击可在地图定位）`
+            : `JSAPI 插件检索返回 ${rows.length} 条（真实数据，前端通路）`,
+        );
       } else {
         flash("err", "搜索不可用：需配置 Web 服务 Key 或 JSAPI Key");
       }
