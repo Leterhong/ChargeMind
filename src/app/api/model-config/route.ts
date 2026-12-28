@@ -90,7 +90,7 @@ export async function POST(req: Request) {
         visitorId,
         scope: "visitor",
         timeoutMs: body.timeoutMs ?? 30000,
-        maxTokens: body.maxTokens ?? 2000,
+        maxTokens: body.maxTokens ?? 4096,
         toolCalling: body.toolCalling ?? false,
         temperature: body.temperature ?? 0.3,
         contextWindow: body.contextWindow ?? null,

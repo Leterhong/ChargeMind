@@ -133,7 +133,7 @@ model ModelConfig {
   scope                String    @default("visitor")
   /// V2.5：调用超时/最大输出/是否声明支持工具调用
   timeoutMs            Int       @default(30000)
-  maxTokens            Int       @default(2000)
+  maxTokens            Int       @default(4096)
   toolCalling          Boolean   @default(false)
   /// 实测探测结果（不信任用户勾选）：supported / unsupported / unknown
   toolCallingSupported String    @default("unknown")

@@ -35,7 +35,7 @@ const EMPTY_FORM = {
   protocol: "openai_chat_completions",
   apiKey: "",
   timeoutMs: "30000",
-  maxTokens: "2000",
+  maxTokens: "4096",
   toolCalling: false,
   temperature: "0.3",
   contextWindow: "",
@@ -78,7 +78,7 @@ export function SettingsPanel({ role = "admin" }: { role?: "admin" | "visitor" }
       await api.post<ModelConfigDto>("/api/model-config", {
         ...form,
         timeoutMs: Number(form.timeoutMs) || 30000,
-        maxTokens: Number(form.maxTokens) || 2000,
+        maxTokens: Number(form.maxTokens) || 4096,
         temperature: Number(form.temperature) || 0.3,
         contextWindow: form.contextWindow ? Number(form.contextWindow) : undefined,
       });
@@ -212,8 +212,9 @@ export function SettingsPanel({ role = "admin" }: { role?: "admin" | "visitor" }
                 <Input id="mc-timeout" type="number" min={3000} max={120000} value={form.timeoutMs} onChange={set("timeoutMs")} />
               </div>
               <div className="space-y-1">
-                <Label htmlFor="mc-tokens">最大输出 Token</Label>
+                <Label htmlFor="mc-tokens">最大输出 Token（默认 4096）</Label>
                 <Input id="mc-tokens" type="number" min={128} max={32000} value={form.maxTokens} onChange={set("maxTokens")} />
+                <p className="text-[10px] leading-snug text-ink-muted">DeepSeek V3（deepseek-chat）最高 8192；其他模型按供应商上限填写（本站最高 32000）。</p>
               </div>
               <div className="flex items-end gap-2 pb-2">
                 <Switch checked={form.toolCalling} onCheckedChange={(v) => setForm((f) => ({ ...f, toolCalling: v }))} aria-label="声明支持工具调用" />

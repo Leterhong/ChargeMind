@@ -245,7 +245,7 @@ async function callAdvisor(opts: {
   let error: string | null = null;
   let finishReason: string | null = null;
   let truncated = false;
-  const effectiveMaxTokens = Math.min(opts.maxTokens, cfg.maxTokens || 2000);
+  const effectiveMaxTokens = Math.min(opts.maxTokens, cfg.maxTokens || 4096);
 
   try {
     const resp = await timeout(
@@ -403,7 +403,7 @@ export async function adviseStrategy(runtime: AdvisorRuntime): Promise<{
     },
   };
 
-  const res = await callAdvisor({ runtime, purpose: "strategy", system: SYSTEM_STRATEGY, payload, round: plan.round, maxTokens: 2200 });
+  const res = await callAdvisor({ runtime, purpose: "strategy", system: SYSTEM_STRATEGY, payload, round: plan.round, maxTokens: 4096 });
   if (!res.ok) {
     await markCall(res.callId, { accepted: false, validationResult: { ok: false, errors: [res.error ?? "模型不可用"], warnings: [], ...callOutputMeta(res) } });
     return { status: "rejected", reason: res.error ?? "模型不可用", callId: res.callId };
@@ -579,7 +579,7 @@ export async function adviseHypotheses(runtime: AdvisorRuntime): Promise<{ statu
     budget: { maxNewHypotheses: 4 },
     outputContract: { hypotheses: [{ statement: "string", rationale: "string", requiredEvidence: ["string"], validationCriteria: ["string"], relatedHypothesisCodes: ["H1"], priority: 50, uncertainty: "string" }], focusNotes: ["string"] },
   };
-  const res = await callAdvisor({ runtime, purpose: "hypothesis", system: SYSTEM_HYPOTHESIS, payload, round: plan.round, maxTokens: 1400 });
+  const res = await callAdvisor({ runtime, purpose: "hypothesis", system: SYSTEM_HYPOTHESIS, payload, round: plan.round, maxTokens: 4096 });
   if (!res.ok) {
     await markCall(res.callId, { accepted: false, validationResult: { ok: false, errors: [res.error ?? "模型不可用"], warnings: [], ...callOutputMeta(res) } });
     return { status: "rejected", reason: res.error ?? "模型不可用", callId: res.callId };
@@ -664,7 +664,7 @@ export async function adviseAdjustment(runtime: AdvisorRuntime): Promise<{
     },
   };
 
-  const res = await callAdvisor({ runtime, purpose: "adjustment", system: SYSTEM_ADJUSTMENT, payload, round: plan.round, maxTokens: 1200 });
+  const res = await callAdvisor({ runtime, purpose: "adjustment", system: SYSTEM_ADJUSTMENT, payload, round: plan.round, maxTokens: 4096 });
   if (!res.ok) {
     await markCall(res.callId, { accepted: false, validationResult: { ok: false, errors: [res.error ?? "模型不可用"], warnings: [], ...callOutputMeta(res) } });
     return { status: "rejected", reason: res.error ?? "模型不可用", callId: res.callId };
@@ -878,7 +878,7 @@ export async function challengeDecision(runtime: AdvisorRuntime): Promise<{
     },
   };
 
-  const res = await callAdvisor({ runtime, purpose: "challenge", system: SYSTEM_CHALLENGE, payload, round: plan.round, maxTokens: 2600 });
+  const res = await callAdvisor({ runtime, purpose: "challenge", system: SYSTEM_CHALLENGE, payload, round: plan.round, maxTokens: 4096 });
   if (!res.ok) {
     await markCall(res.callId, { accepted: false, validationResult: { ok: false, errors: [res.error ?? "模型不可用"], warnings: [], ...callOutputMeta(res) } });
     return { status: "rejected", reason: res.error ?? "模型不可用" };
