@@ -37,6 +37,7 @@ import {
 } from "../src/services/investment-model";
 import { hashUserPassword, verifyUserPassword } from "../src/lib/user-password";
 import { dedupeCandidatesForDisplay } from "../src/services/candidate-display";
+import { advisorJsonFailure, extractJsonObject } from "../src/lib/ai-agent/strategy-output";
 
 /** 单测专用城市键：与业务城市隔离，用例自建自清 */
 const TEST_CITY = "unit_test_city";
@@ -534,6 +535,24 @@ async function main(): Promise<void> {
     const b = out.items.find((x) => x.id === "b");
     assert(Boolean(far?.displayName.includes("113.9600")), "同名不同点位应加坐标后缀");
     assert(b?.displayName === "候选B", "唯一名称不加后缀");
+  });
+
+  // ---------- 12. AI 策略顾问输出诊断 ----------
+  console.log("\n[12] AI 策略顾问输出截断诊断");
+  await check("达到 maxTokens 的残缺 JSON 明确标记为截断而非普通格式错误", () => {
+    const cut = '{"goal":"测试","priorities":[{"strategyId":"S2","priority":95},{"strategyId":"S4"';
+    const parsed = extractJsonObject(cut);
+    assert(parsed === null, "残缺 JSON 不应解析成功");
+    const truncated = advisorJsonFailure({ finishReason: "length", outputTokens: 2000, maxTokens: 2000, parsed });
+    assert(truncated?.code === "truncated", "finishReason=length 应标记为截断");
+    assert(Boolean(truncated?.message.includes("2000 tokens")), "错误提示应包含实际输出上限");
+    assert(Boolean(truncated?.message.includes("最大输出 Token")), "错误提示应给出可操作建议");
+    const inferred = advisorJsonFailure({ finishReason: null, outputTokens: 2000, maxTokens: 2000, parsed });
+    assert(inferred?.code === "truncated", "输出 tokens 等于上限且 JSON 不完整也应识别为截断");
+    const invalid = advisorJsonFailure({ finishReason: "stop", outputTokens: 88, maxTokens: 2000, parsed });
+    assert(invalid?.code === "invalid_json", "未触及上限时才归为普通非法 JSON");
+    const ok = advisorJsonFailure({ finishReason: "stop", outputTokens: 88, maxTokens: 2000, parsed: { ok: true } });
+    assert(ok === null, "成功解析时不应返回错误");
   });
 
   console.log(`\n== 结果：通过 ${passed}，失败 ${failed} ==`);

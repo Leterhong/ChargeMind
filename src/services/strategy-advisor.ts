@@ -5,6 +5,7 @@ import { chatWithTools, type LlmMessage } from "@/lib/ai-agent/llm";
 import { TOOL_DEFS, listToolCatalog, type ToolName } from "@/lib/ai-agent/tools";
 import { validateEvidenceIds } from "@/services/strategy-evidence";
 import type { AgentRequirement, DataQualityAssessment } from "@/lib/ai-agent/types";
+import { advisorJsonFailure, extractJsonObject } from "@/lib/ai-agent/strategy-output";
 
 /**
  * V2.9 Phase 2：AI 策略顾问（受约束）。
@@ -129,24 +130,9 @@ interface ModelCallResult {
   callId: string | null;
   tokensIn: number;
   tokensOut: number;
-}
-
-function extractJson(text: string): unknown | null {
-  const trimmed = text.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    const start = trimmed.indexOf("{");
-    const end = trimmed.lastIndexOf("}");
-    if (start >= 0 && end > start) {
-      try {
-        return JSON.parse(trimmed.slice(start, end + 1));
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  }
+  finishReason: string | null;
+  truncated: boolean;
+  maxTokens: number;
 }
 
 function timeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
@@ -172,7 +158,8 @@ const SYSTEM_STRATEGY = `你是 ChargeMind 的 AI 策略顾问，服务对象是
 3. 机会评分只是空间代理指标，不是收益预测；缺少运营数据时不得承诺回报。
 4. 需求 POI 存在空间偏置；数据不足时不得建议生成候选或推荐。
 5. 只输出一个 JSON 对象，不要 Markdown/解释。
-6. 每个候选任务的 requiredTools 最多 3 个，且必须来自给定 tools；最多建议 5 个任务。`;
+6. 最多建议 2 个新增假设、2 个新增任务；每个任务的 requiredTools 最多 3 个，且必须来自给定 tools。
+7. 输出必须紧凑，避免在有限输出 Token 内被截断：goal/focus 最多 3 项；priorities 最多 3 项；stopConditions、uncertainties 各最多 2 项；每个假设的 requiredEvidence、validationCriteria 只给 1~2 条（每条 ≤60 字），rationale ≤120 字；每个任务只保留 title、objective、requiredTools、priority、1 条 successCriteria（其余可选项可省略）；不要重复任务，不要展开解释。`;
 
 const SYSTEM_HYPOTHESIS = `你是 ChargeMind 的调查假设评审顾问。基于真实证据与已有假设，提出**新的可验证假设**或指出验证重点。
 禁止编造证据 ID、数字或工具；不得声称任何假设已经成立（状态只能由服务端根据真实工具结果判定）。
@@ -224,17 +211,17 @@ async function callAdvisor(opts: {
   const { plan } = opts.runtime;
   const cfg = await prisma.modelConfig.findUnique({ where: { id: plan.modelConfigId ?? "" } });
   if (!cfg || !cfg.enabled || cfg.protocol !== "openai_chat_completions") {
-    return { ok: false, raw: "", parsed: null, error: "模型配置不可用", callId: null, tokensIn: 0, tokensOut: 0 };
+    return { ok: false, raw: "", parsed: null, error: "模型配置不可用", callId: null, tokensIn: 0, tokensOut: 0, finishReason: null, truncated: false, maxTokens: 0 };
   }
   const countField =
     opts.purpose === "strategy" ? "strategyCalls" : opts.purpose === "hypothesis" ? "hypothesisCalls" : opts.purpose === "challenge" ? "challengeCalls" : "adjustmentCalls";
   const maxField =
     opts.purpose === "strategy" ? "maxStrategyCalls" : opts.purpose === "hypothesis" ? "maxHypothesisCalls" : opts.purpose === "challenge" ? "maxChallengeCalls" : "maxAdjustmentCalls";
   if (plan[countField] >= plan[maxField]) {
-    return { ok: false, raw: "", parsed: null, error: `模型调用预算耗尽（${opts.purpose}）`, callId: null, tokensIn: 0, tokensOut: 0 };
+    return { ok: false, raw: "", parsed: null, error: `模型调用预算耗尽（${opts.purpose}）`, callId: null, tokensIn: 0, tokensOut: 0, finishReason: null, truncated: false, maxTokens: 0 };
   }
   if (plan.modelInputTokens >= opts.runtime.inputTokenBudget) {
-    return { ok: false, raw: "", parsed: null, error: "模型输入 Token 预算耗尽", callId: null, tokensIn: 0, tokensOut: 0 };
+    return { ok: false, raw: "", parsed: null, error: "模型输入 Token 预算耗尽", callId: null, tokensIn: 0, tokensOut: 0, finishReason: null, truncated: false, maxTokens: 0 };
   }
 
   // 先计数（尝试即消耗），防止失败重试绕过预算
@@ -256,12 +243,15 @@ async function callAdvisor(opts: {
   let tokensOut = 0;
   let status: "ok" | "invalid" | "error" = "ok";
   let error: string | null = null;
+  let finishReason: string | null = null;
+  let truncated = false;
+  const effectiveMaxTokens = Math.min(opts.maxTokens, cfg.maxTokens || 2000);
 
   try {
     const resp = await timeout(
       (opts.runtime.chat ?? chatWithTools)(cfg.id, messages, [], {
         temperature: 0.2,
-        maxTokens: Math.min(opts.maxTokens, cfg.maxTokens || 2000),
+        maxTokens: effectiveMaxTokens,
         timeoutMs: callTimeout,
       }),
       callTimeout + 3000,
@@ -270,10 +260,13 @@ async function callAdvisor(opts: {
     raw = resp.content ?? "";
     tokensIn = resp.usage?.promptTokens ?? 0;
     tokensOut = resp.usage?.completionTokens ?? 0;
-    parsed = extractJson(raw);
-    if (!parsed) {
+    finishReason = resp.finishReason ?? null;
+    parsed = extractJsonObject(raw);
+    const failure = advisorJsonFailure({ finishReason, outputTokens: tokensOut, maxTokens: effectiveMaxTokens, parsed });
+    if (failure) {
       status = "invalid";
-      error = "模型输出不是合法 JSON";
+      error = failure.message;
+      truncated = failure.code === "truncated";
     }
   } catch (e) {
     status = "error";
@@ -296,7 +289,7 @@ async function callAdvisor(opts: {
       } as unknown as object,
       rawOutput: raw.slice(0, 20000),
       parsedOutput: (parsed ?? undefined) as unknown as object | undefined,
-      validationResult: { ok: false, errors: [], warnings: [] } as unknown as object,
+      validationResult: { ok: false, errors: error ? [error] : [], warnings: [], finishReason, maxTokens: effectiveMaxTokens, truncated } as unknown as object,
       status,
       accepted: false,
       errorMessage: error,
@@ -316,7 +309,13 @@ async function callAdvisor(opts: {
   });
   plan.modelInputTokens += tokensIn;
 
-  return { ok: status === "ok" && parsed !== null, raw, parsed, error, callId: row.id, tokensIn, tokensOut };
+  return { ok: status === "ok" && parsed !== null, raw, parsed, error, callId: row.id, tokensIn, tokensOut, finishReason, truncated, maxTokens: effectiveMaxTokens };
+}
+
+function callOutputMeta(res: ModelCallResult) {
+  return res.finishReason || res.truncated || res.maxTokens
+    ? { finishReason: res.finishReason, truncated: res.truncated, maxTokens: res.maxTokens }
+    : {};
 }
 
 async function markCall(callId: string | null, data: { accepted: boolean; status?: string; validationResult: unknown }): Promise<void> {
@@ -391,21 +390,22 @@ export async function adviseStrategy(runtime: AdvisorRuntime): Promise<{
       hypotheses: hypotheses.map((h) => ({ code: h.code, statement: h.statement, status: h.status })),
     },
     tools: catalog,
-    budget: { maxNewTasks: 5, maxNewHypotheses: 4, maxRounds: plan.maxRounds, round: plan.round },
+    budget: { maxNewTasks: 2, maxNewHypotheses: 2, maxRounds: plan.maxRounds, round: plan.round },
+    outputBudget: "输出必须紧凑以适应有限的输出 Token：最多 2 个新增假设、2 个新增任务；省略非必要可选项。",
     outputContract: {
-      goal: "string",
-      focus: ["string"],
-      hypotheses: [{ statement: "string", rationale: "string", requiredEvidence: ["string"], validationCriteria: ["string"], relatedHypothesisCodes: ["H1"], priority: 50, uncertainty: "string" }],
-      tasks: [{ title: "string", objective: "string", requiredTools: ["<tools 中的 name，最多 3 个>"], dependencies: ["<已有 strategyId>"], priority: 60, successCriteria: ["string"], stopConditions: ["string"], expectedEvidence: ["string"] }],
+      goal: "string（≤60字）",
+      focus: ["string（最多 3 项）"],
+      hypotheses: [{ statement: "string（≤80字）", rationale: "string（≤120字）", requiredEvidence: ["string（1条，≤60字）"], validationCriteria: ["string（1条，≤60字）"], priority: 50 }],
+      tasks: [{ title: "string（≤40字）", objective: "string（≤80字）", requiredTools: ["<tools 中的 name，1~3 个>"], priority: 60, successCriteria: ["string（1条，≤60字）"] }],
       priorities: [{ strategyId: "S2", priority: 90 }],
-      stopConditions: ["string"],
-      uncertainties: ["string"],
+      stopConditions: ["string（最多 2 项，可省略）"],
+      uncertainties: ["string（最多 2 项，可省略）"],
     },
   };
 
   const res = await callAdvisor({ runtime, purpose: "strategy", system: SYSTEM_STRATEGY, payload, round: plan.round, maxTokens: 2200 });
   if (!res.ok) {
-    await markCall(res.callId, { accepted: false, validationResult: { ok: false, errors: [res.error ?? "模型不可用"], warnings: [] } });
+    await markCall(res.callId, { accepted: false, validationResult: { ok: false, errors: [res.error ?? "模型不可用"], warnings: [], ...callOutputMeta(res) } });
     return { status: "rejected", reason: res.error ?? "模型不可用", callId: res.callId };
   }
   const parsed = STRATEGY_PROPOSAL.safeParse(res.parsed);
@@ -426,7 +426,7 @@ export async function adviseStrategy(runtime: AdvisorRuntime): Promise<{
     }
     return true;
   });
-  if (newHypotheses.length > 4) errors.push("新增假设超过 4 条");
+  if (newHypotheses.length > 2) errors.push("新增假设超过 2 条");
 
   const existingTaskKeys = new Set(tasks.map((t) => `${normalize(t.title)}|${((t.requiredTools as string[] | null) ?? []).join(",")}`));
   const existingTaskList = tasks.map((t) => ({
@@ -465,7 +465,7 @@ export async function adviseStrategy(runtime: AdvisorRuntime): Promise<{
     }
     newTasks.push(t);
   }
-  if (newTasks.length > 5) errors.push("新增任务超过 5 条");
+  if (newTasks.length > 2) errors.push("新增任务超过 2 条");
   if (tasks.length + newTasks.length > 18) errors.push("策略任务总数超过上限 18");
 
   const validPriorities = proposal.priorities.filter((p) => existingIds.has(p.strategyId));
@@ -581,7 +581,7 @@ export async function adviseHypotheses(runtime: AdvisorRuntime): Promise<{ statu
   };
   const res = await callAdvisor({ runtime, purpose: "hypothesis", system: SYSTEM_HYPOTHESIS, payload, round: plan.round, maxTokens: 1400 });
   if (!res.ok) {
-    await markCall(res.callId, { accepted: false, validationResult: { ok: false, errors: [res.error ?? "模型不可用"], warnings: [] } });
+    await markCall(res.callId, { accepted: false, validationResult: { ok: false, errors: [res.error ?? "模型不可用"], warnings: [], ...callOutputMeta(res) } });
     return { status: "rejected", reason: res.error ?? "模型不可用", callId: res.callId };
   }
   const schema = z.object({ hypotheses: z.array(HYPOTHESIS_PROPOSAL).max(4).default([]), focusNotes: z.array(z.string().max(160)).max(8).default([]) });
@@ -666,7 +666,7 @@ export async function adviseAdjustment(runtime: AdvisorRuntime): Promise<{
 
   const res = await callAdvisor({ runtime, purpose: "adjustment", system: SYSTEM_ADJUSTMENT, payload, round: plan.round, maxTokens: 1200 });
   if (!res.ok) {
-    await markCall(res.callId, { accepted: false, validationResult: { ok: false, errors: [res.error ?? "模型不可用"], warnings: [] } });
+    await markCall(res.callId, { accepted: false, validationResult: { ok: false, errors: [res.error ?? "模型不可用"], warnings: [], ...callOutputMeta(res) } });
     return { status: "rejected", reason: res.error ?? "模型不可用", callId: res.callId };
   }
   const parsed = ADJUSTMENT_PROPOSAL.safeParse(res.parsed);
@@ -880,7 +880,7 @@ export async function challengeDecision(runtime: AdvisorRuntime): Promise<{
 
   const res = await callAdvisor({ runtime, purpose: "challenge", system: SYSTEM_CHALLENGE, payload, round: plan.round, maxTokens: 2600 });
   if (!res.ok) {
-    await markCall(res.callId, { accepted: false, validationResult: { ok: false, errors: [res.error ?? "模型不可用"], warnings: [] } });
+    await markCall(res.callId, { accepted: false, validationResult: { ok: false, errors: [res.error ?? "模型不可用"], warnings: [], ...callOutputMeta(res) } });
     return { status: "rejected", reason: res.error ?? "模型不可用" };
   }
   const parsed = CHALLENGE_PROPOSAL.safeParse(res.parsed);
