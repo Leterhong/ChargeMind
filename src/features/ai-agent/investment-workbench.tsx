@@ -813,7 +813,7 @@ export function InvestmentWorkbench({
               <Badge tone="teal">策略闭环</Badge>
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-muted">
-              <span className="flex items-center gap-1"><MapPin className="h-3 w-3 text-brand-blue" /> {city.name}（{city.adcode}）</span>
+              <span className="flex items-center gap-1"><MapPin className="h-3 w-3 text-primary" /> {city.name}（{city.adcode}）</span>
               {task ? (
                 <>
                   <span>任务 {task.id.slice(0, 8)} · V{task.revision > 0 ? task.revision : "—"}</span>
@@ -823,7 +823,7 @@ export function InvestmentWorkbench({
                   {strategyDetail?.decision && <span>决策 {DECISION_LABEL[strategyDetail.decision.decisionType] ?? strategyDetail.decision.decisionType}</span>}
                 </>
               ) : taskLoading ? (
-                <span className="flex items-center gap-1 text-brand-blue"><Loader2 className="h-3 w-3 animate-spin" /> 正在加载历史任务…</span>
+                <span className="flex items-center gap-1 text-primary"><Loader2 className="h-3 w-3 animate-spin" /> 正在加载历史任务…</span>
               ) : (
                 <span>尚未加载调查任务</span>
               )}
@@ -847,9 +847,9 @@ export function InvestmentWorkbench({
       {guideOpen && (
         <div className="mx-3 mt-3 flex flex-wrap items-center gap-2 rounded-card border border-blue-100 bg-blue-50/60 px-3 py-2 text-[11px]">
           <Badge tone="blue">首次使用</Badge>
-          <span className="flex items-center gap-1 font-medium text-ink"><Target className="h-3.5 w-3.5 text-brand-blue" /> 从投资目标到可追溯证据，只需四步</span>
+          <span className="flex items-center gap-1 font-medium text-ink"><Target className="h-3.5 w-3.5 text-primary" /> 从投资目标到可追溯证据，只需四步</span>
           <span className="text-ink-muted">① 描述预算与偏好 · ② 确认 AI 结构化需求 · ③ 运行真实工具调查 · ④ 在地图查看候选与证据，并在底部打开“策略闭环”。</span>
-          <button type="button" onClick={dismissGuide} className="ml-auto flex items-center gap-1 rounded border border-blue-200 bg-white px-2 py-1 text-[10px] text-brand-blue hover:border-brand-blue/50">
+          <button type="button" onClick={dismissGuide} className="ml-auto flex items-center gap-1 rounded border border-blue-200 bg-white px-2 py-1 text-[10px] text-primary hover:border-primary/50">
             <X className="h-3 w-3" /> 知道了
           </button>
         </div>
@@ -867,7 +867,7 @@ export function InvestmentWorkbench({
               <p className="text-xs text-ink-muted">暂无投资调查</p>
             ) : (
               visibleInvestigations.map((inv) => (
-                <div key={inv.id} className="rounded-md border border-border-soft bg-white p-2 text-xs">
+                <div key={inv.id} className="rounded-md border border-surface-border bg-white p-2 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="line-clamp-2 font-medium text-ink">{inv.title}</span>
                     <Badge tone="blue">V{inv.currentRevision}</Badge>
@@ -883,7 +883,7 @@ export function InvestmentWorkbench({
                         onClick={() => void loadTask(v.taskId)}
                         className={cn(
                           "flex w-full items-center justify-between gap-2 rounded border px-1.5 py-1 text-left text-[11px]",
-                          task?.id === v.taskId ? "border-brand-blue bg-blue-50/40" : "border-slate-100 hover:border-brand-blue/50",
+                          task?.id === v.taskId ? "border-primary bg-blue-50/40" : "border-slate-100 hover:border-primary/50",
                         )}
                       >
                         <span className="truncate">
@@ -900,7 +900,7 @@ export function InvestmentWorkbench({
               <button
                 type="button"
                 onClick={() => setShowAllInvestigations((v) => !v)}
-                className="w-full rounded border border-dashed border-slate-200 px-2 py-1.5 text-[11px] text-ink-muted hover:border-brand-blue/50 hover:text-brand-blue"
+                className="w-full rounded border border-dashed border-slate-200 px-2 py-1.5 text-[11px] text-ink-muted hover:border-primary/50 hover:text-primary"
               >
                 {showAllInvestigations ? "收起较早调查" : `查看全部历史调查（${investigations.length}）`}
               </button>
@@ -915,7 +915,7 @@ export function InvestmentWorkbench({
                     onClick={() => void loadTask(t.id)}
                     className={cn(
                       "flex w-full items-center justify-between gap-2 rounded border px-1.5 py-1 text-left text-[11px]",
-                      task?.id === t.id ? "border-brand-blue bg-blue-50/40" : "border-slate-100 hover:border-brand-blue/50",
+                      task?.id === t.id ? "border-primary bg-blue-50/40" : "border-slate-100 hover:border-primary/50",
                     )}
                   >
                     <span className="truncate">{t.requirement?.cityName ?? city.name} · {t.requirement?.targetCount ?? "-"} 个候选 · {formatDay(t.createdAt)}</span>
@@ -927,7 +927,7 @@ export function InvestmentWorkbench({
           </CardContent>
         </Card>
         {unlinkedReports.length > 0 && (
-          <details className="rounded-card border border-border-soft bg-white">
+          <details className="rounded-card border border-surface-border bg-white">
             <summary className="cursor-pointer list-none px-3 py-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-semibold text-ink">历史报告（未关联任务）</span>
@@ -937,7 +937,7 @@ export function InvestmentWorkbench({
             </summary>
             <div className="max-h-40 space-y-1 overflow-auto border-t border-slate-100 px-3 py-2 text-[11px]">
               {unlinkedReports.slice(0, 6).map((r) => (
-                <a key={r.id} href={`/api/reports/${r.id}/export`} target="_blank" rel="noreferrer" className="block truncate text-brand-blue hover:underline">
+                <a key={r.id} href={`/api/reports/${r.id}/export`} target="_blank" rel="noreferrer" className="block truncate text-primary hover:underline">
                   {r.title} · v{r.version}
                 </a>
               ))}
@@ -951,10 +951,10 @@ export function InvestmentWorkbench({
             {enabledModels.length === 0 ? (
               <p className="text-ink-muted">
                 未配置模型：当前由确定性规划器完成工具调用，结论来自真实工具结果。
-                <Link href="/settings" className="ml-1 text-brand-blue underline">去配置</Link>
+                <Link href="/settings" className="ml-1 text-primary underline">去配置</Link>
               </p>
             ) : (
-              <select className="h-8 w-full rounded-md border border-border-soft bg-white px-2" value={modelId} onChange={(e) => setModelId(e.target.value)}>
+              <select className="h-8 w-full rounded-md border border-surface-border bg-white px-2" value={modelId} onChange={(e) => setModelId(e.target.value)}>
                 <option value="">确定性模式（不调用模型）</option>
                 {enabledModels.map((m) => (
                   <option key={m.id} value={m.id}>{m.displayName}（{m.modelName}）</option>
@@ -1007,7 +1007,7 @@ export function InvestmentWorkbench({
         >
           <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2">
             <span className="flex items-center gap-2 text-sm font-medium text-ink">
-              <Target className="h-4 w-4 text-brand-blue" />
+              <Target className="h-4 w-4 text-primary" />
               调查目标与需求确认
               <Badge tone={task ? "gray" : "amber"}>{task ? "已加载任务，可收起" : "请先确认调查目标"}</Badge>
             </span>
@@ -1028,8 +1028,8 @@ export function InvestmentWorkbench({
             <div className="max-h-[34vh] space-y-3 overflow-auto rounded-lg bg-slate-50/70 p-3">
               {messages.map((m, i) => (
                 <div key={i} className={cn("flex gap-2", m.role === "user" && "justify-end")}>
-                  {m.role === "assistant" && <Bot className="mt-0.5 h-4 w-4 shrink-0 text-brand-blue" />}
-                  <div className={cn("max-w-[85%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm", m.role === "user" ? "bg-brand-blue text-white" : "border border-border-soft bg-white text-ink")}>
+                  {m.role === "assistant" && <Bot className="mt-0.5 h-4 w-4 shrink-0 text-primary" />}
+                  <div className={cn("max-w-[85%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm", m.role === "user" ? "bg-primary text-white" : "border border-surface-border bg-white text-ink")}>
                     {m.text}
                   </div>
                 </div>
@@ -1109,7 +1109,7 @@ export function InvestmentWorkbench({
               <label className="space-y-1">
                 <span className="flex items-center gap-1 text-ink-muted">服务半径（m）<Badge tone={requirementSource("radiusM").tone}>{requirementSource("radiusM").text}</Badge></span>
                 <select
-                  className="h-8 w-full rounded-md border border-border-soft bg-white px-2"
+                  className="h-8 w-full rounded-md border border-surface-border bg-white px-2"
                   value={requirement.radiusM}
                   onChange={(e) => setRequirement({ ...requirement, radiusM: Number(e.target.value), sources: { ...requirement.sources, radiusM: "explicit" } })}
                 >
@@ -1132,7 +1132,7 @@ export function InvestmentWorkbench({
                             sources: { ...requirement.sources, categories: "explicit" },
                           })
                         }
-                        className={cn("rounded-full border px-2 py-0.5", on ? "border-brand-blue bg-blue-50 text-brand-blue" : "border-border-soft text-ink-muted")}
+                        className={cn("rounded-full border px-2 py-0.5", on ? "border-primary bg-blue-50 text-primary" : "border-surface-border text-ink-muted")}
                       >
                         {c.label}
                       </button>
@@ -1354,7 +1354,7 @@ export function InvestmentWorkbench({
             </CardHeader>
             <CardContent className="space-y-2">
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                <div className="h-full bg-brand-blue transition-all" style={{ width: `${task.progress}%` }} />
+                <div className="h-full bg-primary transition-all" style={{ width: `${task.progress}%` }} />
               </div>
               <div className="grid gap-2 md:grid-cols-2">
                 <ol className="space-y-1 text-xs">
@@ -1372,7 +1372,7 @@ export function InvestmentWorkbench({
                     </li>
                   ))}
                 </ol>
-                <div className="max-h-44 space-y-1 overflow-auto rounded-md border border-border-soft p-2 text-[11px]">
+                <div className="max-h-44 space-y-1 overflow-auto rounded-md border border-surface-border p-2 text-[11px]">
                   <div className="font-medium text-ink">工具调用</div>
                   {task.toolCalls.length === 0 ? <div className="text-ink-muted">等待执行…</div> : task.toolCalls.map((t) => (
                     <div key={t.id} className="border-b border-slate-100 pb-1">
@@ -1433,7 +1433,7 @@ export function InvestmentWorkbench({
         ) : (
           <Card>
             <CardContent className="flex h-60 flex-col items-center justify-center gap-2 text-xs text-ink-muted">
-              {taskLoading ? <><Loader2 className="h-6 w-6 animate-spin text-brand-blue" />正在加载历史任务与空间证据…</> : <><MapPin className="h-6 w-6 text-brand-blue/60" />先确认调查目标或加载一个历史任务，地图会成为空间证据的主工作区。</>}
+              {taskLoading ? <><Loader2 className="h-6 w-6 animate-spin text-primary" />正在加载历史任务与空间证据…</> : <><MapPin className="h-6 w-6 text-primary/60" />先确认调查目标或加载一个历史任务，地图会成为空间证据的主工作区。</>}
             </CardContent>
           </Card>
         )}
@@ -1469,7 +1469,7 @@ export function InvestmentWorkbench({
                       onClick={() => { setBottomTab(tab.key); setBottomOpen(true); }}
                       className={cn(
                         "flex items-center gap-1 rounded-md px-2 py-1",
-                        bottomTab === tab.key ? "bg-brand-blue text-white" : "text-ink-muted hover:bg-slate-100",
+                        bottomTab === tab.key ? "bg-primary text-white" : "text-ink-muted hover:bg-slate-100",
                       )}
                     >
                       <Icon className="h-3.5 w-3.5" /> {tab.label}
@@ -1478,7 +1478,7 @@ export function InvestmentWorkbench({
                   );
                 })}
               </div>
-              <button type="button" onClick={() => setBottomOpen((v) => !v)} className="text-[10px] text-ink-muted hover:text-brand-blue">
+              <button type="button" onClick={() => setBottomOpen((v) => !v)} className="text-[10px] text-ink-muted hover:text-primary">
                 {bottomOpen ? "收起" : "展开"}
               </button>
             </div>
@@ -1623,7 +1623,7 @@ export function InvestmentWorkbench({
               {task.reportId && (
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" onClick={() => void openReport()}><FileText className="h-3.5 w-3.5" /> 预览报告</Button>
-                  <a className="inline-flex items-center gap-1 rounded-md border border-border-soft px-2 py-1 text-xs text-brand-blue" href={`/api/reports/${task.reportId}/export`} target="_blank" rel="noreferrer">
+                  <a className="inline-flex items-center gap-1 rounded-md border border-surface-border px-2 py-1 text-xs text-primary" href={`/api/reports/${task.reportId}/export`} target="_blank" rel="noreferrer">
                     导出 HTML/PDF <ChevronRight className="h-3 w-3" />
                   </a>
                 </div>

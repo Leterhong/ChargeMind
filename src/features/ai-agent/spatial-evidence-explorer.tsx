@@ -57,7 +57,7 @@ export function SpatialEvidenceExplorer({
     <div className="space-y-2 p-1">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1 text-[11px]">
-          <span className="flex items-center gap-1 font-medium text-ink"><FileSearch className="h-3.5 w-3.5 text-brand-blue" /> 证据总览</span>
+          <span className="flex items-center gap-1 font-medium text-ink"><FileSearch className="h-3.5 w-3.5 text-primary" /> 证据总览</span>
           <Badge tone="teal">{ctx.evidence.length} 条真实证据</Badge>
           <Badge tone="blue">{ctx.evidence.filter((e) => e.spatial && e.spatial.type !== "city").length} 条可定位</Badge>
           <Badge tone="gray">{ctx.evidence.filter((e) => !e.spatial || e.spatial.type === "city").length} 条无单点/城市级</Badge>
@@ -69,7 +69,7 @@ export function SpatialEvidenceExplorer({
               key={f.key}
               type="button"
               onClick={() => setFilter(f.key)}
-              className={cn("rounded px-1.5 py-0.5 text-[10px]", filter === f.key ? "bg-brand-blue text-white" : "bg-slate-100 text-ink-muted hover:bg-slate-200")}
+              className={cn("rounded px-1.5 py-0.5 text-[10px]", filter === f.key ? "bg-primary text-white" : "bg-slate-100 text-ink-muted hover:bg-slate-200")}
             >
               {f.label}
             </button>
@@ -95,7 +95,7 @@ export function SpatialEvidenceExplorer({
                   </div>
                   {e.spatial && <div className="mt-0.5 line-clamp-1 text-[10px] text-ink-muted">空间：{e.spatial.label}</div>}
                 </button>
-                <button type="button" onClick={() => onSelectEvidence(e.id)} className="mt-1 text-ink-muted hover:text-brand-blue" title="查看详情并定位">
+                <button type="button" onClick={() => onSelectEvidence(e.id)} className="mt-1 text-ink-muted hover:text-primary" title="查看详情并定位">
                   <ChevronRight className="h-4 w-4" />
                 </button>
               </div>

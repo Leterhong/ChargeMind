@@ -584,7 +584,7 @@ function OutcomeDifferences({ value }: { value: unknown }) {
 function EmptyModule({ title, detail }: { title: string; detail: string }) {
   return (
     <div className="flex flex-col items-center justify-center gap-1 rounded-md border border-dashed border-slate-200 bg-white p-5 text-center">
-      <CircleHelp className="h-5 w-5 text-brand-blue/60" />
+      <CircleHelp className="h-5 w-5 text-primary/60" />
       <div className="text-[12px] font-medium text-ink">{title}</div>
       <div className="max-w-md text-[10px] leading-4 text-ink-muted">{detail}</div>
     </div>
@@ -1153,7 +1153,7 @@ export function StrategyLoopPanel({ taskId, taskStatus }: { taskId: string; task
   if (bootLoading) {
     return (
       <div className="flex min-h-36 items-center justify-center gap-2 text-xs text-ink-muted">
-        <Loader2 className="h-4 w-4 animate-spin text-brand-blue" /> 加载策略闭环记录（只读，不触发模型）…
+        <Loader2 className="h-4 w-4 animate-spin text-primary" /> 加载策略闭环记录（只读，不触发模型）…
       </div>
     );
   }
@@ -1189,7 +1189,7 @@ export function StrategyLoopPanel({ taskId, taskStatus }: { taskId: string; task
               onClick={() => setModule(item.key)}
               className={cn(
                 "flex min-w-0 items-center gap-1 rounded px-1.5 py-1 text-left text-[10px] transition",
-                active ? "bg-brand-blue text-white shadow-sm" : "bg-white text-ink-muted hover:text-brand-blue",
+                active ? "bg-primary text-white shadow-sm" : "bg-white text-ink-muted hover:text-primary",
               )}
             >
               <Icon className="h-3 w-3 shrink-0" />
@@ -1208,7 +1208,7 @@ export function StrategyLoopPanel({ taskId, taskStatus }: { taskId: string; task
             title={item.id ?? "暂无记录"}
             className={cn(
               "flex w-full min-w-0 items-center justify-between gap-1 rounded border px-1.5 py-1 text-left text-[9px]",
-              item.id ? "border-slate-200 bg-white text-ink hover:border-brand-blue/50" : "border-dashed border-slate-200 bg-slate-50 text-ink-muted",
+              item.id ? "border-slate-200 bg-white text-ink hover:border-primary/50" : "border-dashed border-slate-200 bg-slate-50 text-ink-muted",
             )}
           >
             <span className="min-w-0 truncate"><span className="font-medium">{item.label}</span> <span className="font-mono">{item.id ? shortId(item.id) : "—"}</span></span>
@@ -1241,7 +1241,7 @@ export function StrategyLoopPanel({ taskId, taskStatus }: { taskId: string; task
                   key={v.id}
                   type="button"
                   onClick={() => void selectReflectionVersion(v.id)}
-                  className={cn("rounded border px-1.5 py-0.5 text-[9px]", reflection?.id === v.id ? "border-brand-blue bg-blue-50 text-brand-blue" : "border-slate-200 bg-white text-ink-muted")}
+                  className={cn("rounded border px-1.5 py-0.5 text-[9px]", reflection?.id === v.id ? "border-primary bg-blue-50 text-primary" : "border-slate-200 bg-white text-ink-muted")}
                 >
                   v{v.version} · {statusLabel(v.status)}
                 </button>
@@ -1411,7 +1411,7 @@ export function StrategyLoopPanel({ taskId, taskStatus }: { taskId: string; task
                   onClick={() => setSelectedScenarioId(s.id)}
                   className={cn(
                     "min-w-[128px] max-w-[180px] rounded border p-1.5 text-left text-[10px]",
-                    s.id === selectedScenarioId ? "border-brand-blue bg-blue-50" : "border-slate-200 bg-white hover:border-brand-blue/40",
+                    s.id === selectedScenarioId ? "border-primary bg-blue-50" : "border-slate-200 bg-white hover:border-primary/40",
                   )}
                 >
                   <div className="truncate font-medium text-ink">{s.title}</div>
@@ -1547,7 +1547,7 @@ export function StrategyLoopPanel({ taskId, taskStatus }: { taskId: string; task
               {approvals.length > 0 ? (
                 <div className="flex gap-1 overflow-x-auto pb-0.5">
                   {approvals.map((a) => (
-                    <button key={a.id} type="button" onClick={() => setSelectedApprovalId(a.id)} className={cn("min-w-[116px] rounded border p-1.5 text-left text-[10px]", a.id === selectedApprovalId ? "border-brand-blue bg-blue-50" : "border-slate-200 bg-white")}>
+                    <button key={a.id} type="button" onClick={() => setSelectedApprovalId(a.id)} className={cn("min-w-[116px] rounded border p-1.5 text-left text-[10px]", a.id === selectedApprovalId ? "border-primary bg-blue-50" : "border-slate-200 bg-white")}>
                       <div className="flex items-center justify-between gap-1"><span className="truncate">审批 v{a.analysisVersion}</span><span className="h-1.5 w-1.5 rounded-full" style={{ background: a.status === "approved" ? "#10b981" : a.status === "rejected" ? "#ef4444" : "#f59e0b" }} /></div>
                       <div className="text-ink-muted">{statusLabel(a.status)}</div>
                       <div className="font-mono text-[8px] text-ink-muted">{shortId(a.id)}</div>
@@ -1645,7 +1645,7 @@ export function StrategyLoopPanel({ taskId, taskStatus }: { taskId: string; task
           {executions.length > 0 && (
             <div className="flex gap-1 overflow-x-auto pb-0.5">
               {executions.map((e) => (
-                <button key={e.id} type="button" onClick={() => setSelectedExecutionId(e.id)} className={cn("min-w-[122px] rounded border p-1.5 text-left text-[10px]", e.id === selectedExecutionId ? "border-brand-blue bg-blue-50" : "border-slate-200 bg-white")}>
+                <button key={e.id} type="button" onClick={() => setSelectedExecutionId(e.id)} className={cn("min-w-[122px] rounded border p-1.5 text-left text-[10px]", e.id === selectedExecutionId ? "border-primary bg-blue-50" : "border-slate-200 bg-white")}>
                   <div className="flex items-center justify-between gap-1"><span>attempt {e.attempt}</span><span className="h-1.5 w-1.5 rounded-full" style={{ background: e.status === "completed" ? "#10b981" : e.status === "failed" || e.status === "blocked" ? "#ef4444" : "#f59e0b" }} /></div>
                   <div className="text-ink-muted">{statusLabel(e.status)} · {e.callSummary ? `${e.callSummary.ok}/${e.callSummary.total}` : "未执行"}</div>
                   <div className="font-mono text-[8px] text-ink-muted">{shortId(e.id)}</div>
@@ -1794,7 +1794,7 @@ export function StrategyLoopPanel({ taskId, taskStatus }: { taskId: string; task
             <>
               <div className="space-y-1">
                 {learning.map((r) => (
-                  <button key={r.id} type="button" onClick={() => setSelectedLearningId(r.id)} className={cn("w-full rounded border p-1.5 text-left text-[10px]", r.id === selectedLearningId ? "border-brand-blue bg-blue-50" : "border-slate-200 bg-white")}>
+                  <button key={r.id} type="button" onClick={() => setSelectedLearningId(r.id)} className={cn("w-full rounded border p-1.5 text-left text-[10px]", r.id === selectedLearningId ? "border-primary bg-blue-50" : "border-slate-200 bg-white")}>
                     <div className="flex items-center justify-between gap-1"><span className="truncate font-medium text-ink">{r.title}</span><Badge tone={statusTone(r.status)}>{statusLabel(r.status)}</Badge></div>
                     <div className="text-ink-muted">{statusLabel(r.effectivenessResult)} · 置信 {statusLabel(r.confidence)} · 执行 {statusLabel(r.executionStatus)}</div>
                     <div className="font-mono text-[8px] text-ink-muted">{r.id}</div>

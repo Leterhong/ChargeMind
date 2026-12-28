@@ -362,7 +362,7 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
               <div className="text-[11px] font-medium text-ink">调查任务（由服务端生成并按依赖调度）</div>
               <ol className="space-y-1.5">
                 {tasks.map((t) => (
-                  <li key={t.id} className="rounded-md border border-border-soft px-2 py-1.5 text-xs">
+                  <li key={t.id} className="rounded-md border border-surface-border px-2 py-1.5 text-xs">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -436,7 +436,7 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
                 const decisionAction = validationDecision(a.validationResult);
                 const exec = executionText(a);
                 return (
-                  <div key={a.id} className="rounded-md border border-border-soft p-2.5">
+                  <div key={a.id} className="rounded-md border border-surface-border p-2.5">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Badge tone={a.source === "model" ? "blue" : "gray"}>{a.source === "model" ? "AI 建议" : a.source === "human" ? "人工" : "规则触发"}</Badge>
                       <Badge tone={ADJ_STATUS[a.status]?.tone ?? "gray"}>{ADJ_STATUS[a.status]?.text ?? a.status}</Badge>
@@ -572,7 +572,7 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
             {hypotheses.map((h) => {
               const label = HYPOTHESIS_LABEL[h.status] ?? HYPOTHESIS_LABEL.pending!;
               return (
-                <div key={h.id} className="rounded-md border border-border-soft px-2.5 py-2 text-xs">
+                <div key={h.id} className="rounded-md border border-surface-border px-2.5 py-2 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
                       <span className="font-mono text-[10px] text-primary">{h.code}</span>
@@ -632,7 +632,7 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
               <div className="text-ink-muted">风险研判尚未生成（策略任务完成后产生）。</div>
             ) : (
               <>
-                <div className="rounded-md border border-border-soft px-2.5 py-2">
+                <div className="rounded-md border border-surface-border px-2.5 py-2">
                   <div className="flex items-center gap-1.5 font-medium text-ink">
                     <ShieldAlert className="h-3.5 w-3.5 text-amber-600" /> 整体风险
                   </div>
@@ -647,7 +647,7 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
                   <div className="mt-1 text-[10px] text-ink-muted">数据缺口：{risk.dataGaps.join("；") || "未记录"}</div>
                 </div>
                 {risk.candidates.map((c) => (
-                  <div key={c.candidateId} className="rounded-md border border-border-soft px-2.5 py-2">
+                  <div key={c.candidateId} className="rounded-md border border-surface-border px-2.5 py-2">
                     <div className="flex flex-wrap items-center justify-between gap-1">
                       <span className="font-medium text-ink">#{c.rank} {c.name}</span>
                       <span className="text-[10px] text-ink-muted">高风险 {c.risks.filter((r) => r.severity === "high").length} 项</span>
@@ -746,7 +746,7 @@ export function StrategyPanels({ taskId, taskStatus }: { taskId: string; taskSta
                 {modelCalls.map((m) => {
                   const errors = validationErrors(m.validationResult);
                   return (
-                    <li key={m.id} className="rounded-md border border-border-soft px-2 py-1.5">
+                    <li key={m.id} className="rounded-md border border-surface-border px-2 py-1.5">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Badge tone={m.accepted ? "teal" : m.status === "ok" ? "amber" : "red"}>
                           {m.accepted ? "建议通过校验" : m.status === "ok" ? "建议未通过校验" : m.status === "timeout" ? "超时" : "失败"}

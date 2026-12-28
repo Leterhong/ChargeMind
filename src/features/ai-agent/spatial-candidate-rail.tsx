@@ -46,16 +46,16 @@ export function SpatialCandidateRail({
               key={c.id}
               className={cn(
                 "relative min-w-[180px] max-w-[220px] shrink-0 rounded-md border p-2 text-left text-[11px] transition-colors",
-                active ? "border-brand-blue bg-blue-50/50" : "border-slate-100 bg-white hover:border-brand-blue/50",
+                active ? "border-primary bg-blue-50/50" : "border-slate-100 bg-white hover:border-primary/50",
               )}
             >
               <button
                 type="button"
                 onClick={() => onToggleCompare(c.rank)}
-                className="absolute right-1.5 top-1.5 rounded p-0.5 text-ink-muted hover:text-brand-blue"
+                className="absolute right-1.5 top-1.5 rounded p-0.5 text-ink-muted hover:text-primary"
                 title={checked ? "取消对比" : "加入对比"}
               >
-                {checked ? <CheckSquare className="h-3.5 w-3.5 text-brand-blue" /> : <Square className="h-3.5 w-3.5" />}
+                {checked ? <CheckSquare className="h-3.5 w-3.5 text-primary" /> : <Square className="h-3.5 w-3.5" />}
               </button>
               <button type="button" onClick={() => onSelect(c.rank)} className="block w-full pr-5 text-left">
                 <div className="flex items-center justify-between gap-1">

@@ -151,7 +151,7 @@ function EvidenceRow({
       onClick={() => onSelect(evidence.id)}
       className={cn(
         "flex w-full items-start justify-between gap-2 rounded-md border px-2 py-1.5 text-left text-[11px] transition-colors",
-        active ? "border-brand-blue bg-blue-50/60" : "border-slate-100 bg-white hover:border-brand-blue/50 hover:bg-slate-50",
+        active ? "border-primary bg-blue-50/60" : "border-slate-100 bg-white hover:border-primary/50 hover:bg-slate-50",
       )}
     >
       <span className="min-w-0">
@@ -172,7 +172,7 @@ function QualityBlock({ ctx }: { ctx: SpatialContextDto }) {
   return (
     <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50/80 p-2 text-[11px]">
       <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-1 font-medium text-ink"><Database className="h-3.5 w-3.5 text-brand-blue" /> 数据质量与版本</span>
+        <span className="flex items-center gap-1 font-medium text-ink"><Database className="h-3.5 w-3.5 text-primary" /> 数据质量与版本</span>
         <Badge tone={q?.level === "high" ? "teal" : q?.level === "medium" ? "amber" : "gray"}>{q?.level ? `代表性 ${q.level}` : "质量未知"}</Badge>
       </div>
       <div className="grid grid-cols-2 gap-1.5 text-[10px]">
@@ -210,7 +210,7 @@ function LinkedHypotheses({
   return (
     <div className="space-y-1">
       {rows.map((h) => (
-        <button key={h.id} type="button" onClick={() => onSelect(h.id)} className="w-full rounded-md border border-slate-100 bg-white p-2 text-left text-[11px] hover:border-brand-blue/50">
+        <button key={h.id} type="button" onClick={() => onSelect(h.id)} className="w-full rounded-md border border-slate-100 bg-white p-2 text-left text-[11px] hover:border-primary/50">
           <div className="flex items-center justify-between gap-2">
             <span className="font-medium text-ink">{h.code}</span>
             <Badge tone={HYPOTHESIS_TONE[h.status] ?? "gray"}>{HYPOTHESIS_TEXT[h.status] ?? h.status}</Badge>
@@ -326,14 +326,14 @@ export function SpatialDetailPanel({
     <aside className={cn("flex min-h-0 flex-col rounded-card border border-surface-border bg-white shadow-sm", className)}>
       <div className="flex items-start justify-between gap-2 border-b border-surface-border px-3 py-2.5">
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5 text-[11px] text-ink-muted"><HeaderIcon className="h-3.5 w-3.5 text-brand-blue" /> 空间对象详情</div>
+          <div className="flex items-center gap-1.5 text-[11px] text-ink-muted"><HeaderIcon className="h-3.5 w-3.5 text-primary" /> 空间对象详情</div>
           <div className="mt-0.5 truncate text-sm font-semibold text-ink">{header.title}</div>
           <div className="truncate text-[10px] text-ink-muted">{header.subtitle}</div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           <Badge tone="blue">{header.badge}</Badge>
           {selection && (
-            <button type="button" onClick={onClearSelection} className="flex items-center gap-0.5 text-[10px] text-ink-muted hover:text-brand-blue">
+            <button type="button" onClick={onClearSelection} className="flex items-center gap-0.5 text-[10px] text-ink-muted hover:text-primary">
               <ArrowLeft className="h-3 w-3" /> 总览
             </button>
           )}
@@ -385,7 +385,7 @@ export function SpatialDetailPanel({
             <div className="space-y-1">
               <div className="text-[11px] font-medium text-ink">关联策略调整（{candidateAdjustments.length}）</div>
               {candidateAdjustments.length === 0 ? <p className="text-[11px] text-ink-muted">当前候选尚未关联策略调整记录。</p> : candidateAdjustments.map((a) => (
-                <button key={a.id} type="button" onClick={() => onSelectAdjustment(a.id)} className="w-full rounded-md border border-slate-100 bg-white p-2 text-left text-[11px] hover:border-brand-blue/50">
+                <button key={a.id} type="button" onClick={() => onSelectAdjustment(a.id)} className="w-full rounded-md border border-slate-100 bg-white p-2 text-left text-[11px] hover:border-primary/50">
                   <div className="flex items-center justify-between gap-2"><span className="font-medium text-ink">{TRIGGER_TEXT[a.trigger] ?? a.trigger}</span><Badge tone={a.status === "rejected" ? "red" : a.status === "executed" ? "teal" : "blue"}>{ADJUSTMENT_TEXT[a.status] ?? a.status}</Badge></div>
                   <p className="mt-0.5 line-clamp-2 text-ink-muted">{a.reason}</p>
                 </button>
@@ -415,7 +415,7 @@ export function SpatialDetailPanel({
             </div>
             {evidence.tool && (
               <div className="rounded-md border border-slate-200 p-2 text-[11px]">
-                <div className="flex items-center gap-1 font-medium text-ink"><Wrench className="h-3.5 w-3.5 text-brand-blue" /> 工具调用</div>
+                <div className="flex items-center gap-1 font-medium text-ink"><Wrench className="h-3.5 w-3.5 text-primary" /> 工具调用</div>
                 <div className="mt-1 flex flex-wrap items-center gap-1"><span className="font-mono text-[10px]">{evidence.tool.tool}</span><Badge tone={evidence.tool.status === "ok" ? "teal" : "red"}>{evidence.tool.status}</Badge><span className="text-[10px] text-ink-muted">{evidence.tool.durationMs}ms</span></div>
                 <p className="mt-0.5 text-ink-muted">{evidence.tool.resultSummary}</p>
               </div>
@@ -445,7 +445,7 @@ export function SpatialDetailPanel({
             <div className="space-y-1">
               <div className="text-[11px] font-medium text-ink">关联策略调整（{evidence.adjustments.length}）</div>
               {evidence.adjustments.length === 0 ? <p className="text-[11px] text-ink-muted">没有策略调整直接引用该证据。</p> : evidence.adjustments.map((a) => (
-                <button key={a.adjustmentId} type="button" onClick={() => onSelectAdjustment(a.adjustmentId)} className="w-full rounded-md border border-slate-100 bg-white p-2 text-left text-[11px] hover:border-brand-blue/50">
+                <button key={a.adjustmentId} type="button" onClick={() => onSelectAdjustment(a.adjustmentId)} className="w-full rounded-md border border-slate-100 bg-white p-2 text-left text-[11px] hover:border-primary/50">
                   <div className="flex items-center justify-between gap-2"><span>{TRIGGER_TEXT[strategy?.adjustments.find((x) => x.id === a.adjustmentId)?.trigger ?? ""] ?? "策略调整"}</span><Badge tone={a.status === "rejected" ? "red" : a.status === "executed" ? "teal" : "blue"}>{ADJUSTMENT_TEXT[a.status] ?? a.status}</Badge></div>
                   <p className="mt-0.5 line-clamp-2 text-ink-muted">{a.reason}</p>
                 </button>
@@ -548,7 +548,7 @@ export function SpatialDetailPanel({
             </div>
             {strategy?.decision && (
               <div className="rounded-md border border-slate-200 p-2 text-[11px]">
-                <div className="flex items-center gap-1 font-medium text-ink"><BadgeCheck className="h-3.5 w-3.5 text-brand-teal" /> 最终决策</div>
+                <div className="flex items-center gap-1 font-medium text-ink"><BadgeCheck className="h-3.5 w-3.5 text-accent" /> 最终决策</div>
                 <div className="mt-1"><Badge tone="blue">{strategy.decision.decisionType}</Badge> <span className="text-ink-muted">置信度 {strategy.decision.confidence ?? "未记录"}</span></div>
                 <p className="mt-1 text-ink-muted">{strategy.decision.rationale}</p>
               </div>
@@ -556,7 +556,7 @@ export function SpatialDetailPanel({
             <div className="space-y-1">
               <div className="text-[11px] font-medium text-ink">快速查看</div>
               <div className="flex flex-wrap gap-1">
-                {ctx?.candidates.map((c) => <button key={c.id} type="button" onClick={() => onSelectCandidate(c.rank)} className="rounded-full border border-slate-200 px-2 py-0.5 text-[10px] text-ink-muted hover:border-brand-blue hover:text-brand-blue">#{c.rank} {c.name}</button>)}
+                {ctx?.candidates.map((c) => <button key={c.id} type="button" onClick={() => onSelectCandidate(c.rank)} className="rounded-full border border-slate-200 px-2 py-0.5 text-[10px] text-ink-muted hover:border-primary hover:text-primary">#{c.rank} {c.name}</button>)}
               </div>
             </div>
             {ctx && <QualityBlock ctx={ctx} />}
@@ -572,7 +572,7 @@ export function SpatialDetailPanel({
 
       <div className="flex items-center justify-between border-t border-surface-border px-3 py-1.5 text-[10px] text-ink-muted">
         <span className="flex items-center gap-1"><ShieldAlert className="h-3 w-3" /> 不猜测坐标/关联</span>
-        <button type="button" onClick={onRefreshStrategy} className="flex items-center gap-0.5 hover:text-brand-blue"><RefreshCw className="h-3 w-3" /> 刷新策略</button>
+        <button type="button" onClick={onRefreshStrategy} className="flex items-center gap-0.5 hover:text-primary"><RefreshCw className="h-3 w-3" /> 刷新策略</button>
       </div>
     </aside>
   );
