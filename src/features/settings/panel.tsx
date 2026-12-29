@@ -8,7 +8,7 @@ import { useModelStore } from "@/stores/model-store";
 import { useApi } from "@/hooks/use-api";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { Badge, Label, Switch } from "@/components/ui/primitives";
 import { EmptyState, ErrorState, Loading } from "@/components/ui/states";
 import { formatDate } from "@/lib/utils";
@@ -197,10 +197,18 @@ export function SettingsPanel({ role = "admin" }: { role?: "admin" | "visitor" }
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div className="space-y-1">
-                <Label htmlFor="mc-proto">API 兼容协议</Label>
-                <Select id="mc-proto" value={form.protocol} onChange={set("protocol")}>
-                  <option value="openai_chat_completions">OpenAI Chat Completions 兼容</option>
-                </Select>
+                <span className="block text-[12.5px] font-medium text-ink">API 兼容协议</span>
+                {/* 后端目前只支持 openai_chat_completions 一种协议，没有可选项就不放原生下拉框
+                    （浏览器系统菜单的样式无法与平台统一）。以后支持多协议时再换成自绘下拉。 */}
+                <div
+                  id="mc-proto"
+                  role="text"
+                  aria-label="API 兼容协议：OpenAI Chat Completions 兼容，当前唯一支持"
+                  className="flex h-10 w-full items-center justify-between gap-2 rounded-xl border border-[#d9e3ef] bg-[#f8fafd] px-3.5 text-[13.5px] text-ink"
+                >
+                  <span className="truncate">OpenAI Chat Completions 兼容</span>
+                  <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-medium text-accent">当前唯一支持</span>
+                </div>
               </div>
               <div className="space-y-1">
                 <Label htmlFor="mc-key">API Key（仅提交，不回显）</Label>
