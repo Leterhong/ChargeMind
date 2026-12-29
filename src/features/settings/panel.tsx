@@ -44,7 +44,8 @@ const EMPTY_FORM = {
 
 export function SettingsPanel({ role = "admin" }: { role?: "admin" | "visitor" }) {
   const { configs, loaded, load } = useModelStore();
-  const health = useApi<Health>("/api/health");
+  // 平台系统状态只给管理员看；普通用户不请求、也不接收运维诊断数据。
+  const health = useApi<Health>(role === "admin" ? "/api/health" : null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
@@ -167,9 +168,9 @@ export function SettingsPanel({ role = "admin" }: { role?: "admin" | "visitor" }
       <div className="space-y-4">
         <Card>
           <CardHeader>
-            <CardTitle>AI 模型配置（用户自行配置）</CardTitle>
+            <CardTitle>我的 AI 模型配置（仅当前账号可见）</CardTitle>
             <CardDescription>
-              无默认供应商、无内置密钥。模型配置绑定当前浏览器访问者，其他访问者看不到、也不能使用；未配置时系统不会发起任何模型调用。密钥经 AES-256-GCM 加密存储，任何接口不回传。
+              这里只显示当前账号自己的模型配置，其他访问者看不到、也不能使用。系统没有平台共享模型 Key；未保存配置时不会发起模型调用。密钥经 AES-256-GCM 加密存储，任何接口不回传。
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2.5">
@@ -248,14 +249,16 @@ export function SettingsPanel({ role = "admin" }: { role?: "admin" | "visitor" }
 
         <Card>
           <CardHeader>
-            <CardTitle>已保存配置（{configs.length}）</CardTitle>
-            <CardDescription>列表仅显示密钥尾4位提示</CardDescription>
+            <CardTitle>我的模型配置（已保存 {configs.length} 个）</CardTitle>
+            <CardDescription>
+              {configs.length === 0 ? "当前账号还没有模型配置" : `当前账号已保存 ${configs.length} 个配置，其中 ${configs.filter((c) => c.enabled).length} 个启用`}；列表仅显示密钥尾4位提示
+            </CardDescription>
           </CardHeader>
           <CardContent>
             {!loaded ? (
               <Loading />
             ) : configs.length === 0 ? (
-              <EmptyState title="暂无模型配置" hint="添加后 AI 助手页可启用解读功能" />
+              <EmptyState title="当前账号还没有模型配置" hint="添加并启用后 AI 助手页才会调用模型" />
             ) : (
               <div className="space-y-2">
                 {configs.map((c) => (
@@ -297,12 +300,12 @@ export function SettingsPanel({ role = "admin" }: { role?: "admin" | "visitor" }
         </Card>
       </div>
 
-      {/* 系统状态与数据源 */}
+      {/* 平台系统状态仅管理员可见；个人 BYOK 配置在下方卡片 */}
       <div className="space-y-4">
-        <Card>
+        {role === "admin" && <Card>
           <CardHeader>
-            <CardTitle>系统状态</CardTitle>
-            <CardDescription>来自 /api/health 实时检查</CardDescription>
+            <CardTitle>平台系统状态（仅管理员可见）</CardTitle>
+            <CardDescription>以下为服务器环境与平台默认配置，不代表你的个人 BYOK 状态；个人 Key 状态见下方「我的高德配置」</CardDescription>
           </CardHeader>
           <CardContent>
             {health.loading ? (
@@ -312,16 +315,12 @@ export function SettingsPanel({ role = "admin" }: { role?: "admin" | "visitor" }
             ) : health.data ? (
               <div className="space-y-2 text-sm">
                 <Row label="PostgreSQL" ok={health.data.database.connected} hint={health.data.database.error ?? "连接正常"} />
-                {role === "admin" && (
-                  <>
-                    <Row label="密钥加密配置" ok={health.data.config.encryptionKey === true} hint="CONFIG_ENCRYPTION_KEY 格式合法" />
-                    <Row label="管理员密码" ok={health.data.config.adminPasswordConfigured !== false} hint={health.data.config.adminPasswordConfigured === false ? "未配置：需设置 ADMIN_PASSWORD，否则无法登录" : "已配置（服务端环境变量）"} />
-                    <Row label="Web 服务取数 Key" ok={health.data.config.webserviceKey === true} hint={health.data.config.webserviceKey ? "AMAP_WEBSERVICE_KEY 已配置" : "未配置：设置 .env 中 AMAP_WEBSERVICE_KEY（Web服务类型）"} />
-                  </>
-                )}
-                <Row label="JSAPI 地图" ok={health.data.config.jsapi} hint={health.data.config.jsapi ? `已配置（来源：${health.data.config.jsapiSource === "db" ? "设置页" : "环境变量"}）` : "未配置：可在下方「高德 Web端 JS API 配置」中填写"} />
+                <Row label="密钥加密配置" ok={health.data.config.encryptionKey === true} hint="CONFIG_ENCRYPTION_KEY 格式合法" />
+                <Row label="管理员密码" ok={health.data.config.adminPasswordConfigured !== false} hint={health.data.config.adminPasswordConfigured === false ? "未配置：需设置 ADMIN_PASSWORD，否则无法登录" : "已配置（服务端环境变量）"} />
+                <Row label="平台默认 Web 服务 Key" ok={health.data.config.webserviceKey === true} hint={health.data.config.webserviceKey ? "平台默认已配置（AMAP_WEBSERVICE_KEY，仅管理员/历史任务回退用）" : "平台默认未配置；管理员或用户需填写自己的 Web 服务 Key"} />
+                <Row label="平台默认 JSAPI 地图" ok={health.data.config.jsapi} hint={health.data.config.jsapi ? `平台默认已配置（来源：${health.data.config.jsapiSource === "db" ? "全站旧设置" : "环境变量"}）；个人 JSAPI 在下方单独配置` : "平台默认未配置；可在下方填写个人 JSAPI"} />
                 <div className="flex items-center justify-between border-t border-surface-border pt-2 text-xs text-ink-muted">
-                  <span>{role === "admin" && health.data.config.logLevel ? `日志级别：${health.data.config.logLevel} · ` : ""}检查时间 {formatDate(health.data.time)}</span>
+                  <span>{health.data.config.logLevel ? `日志级别：${health.data.config.logLevel} · ` : ""}检查时间 {formatDate(health.data.time)}</span>
                   <Button variant="ghost" size="sm" onClick={health.reload}>
                     <RefreshCw size={13} /> 刷新
                   </Button>
@@ -329,7 +328,7 @@ export function SettingsPanel({ role = "admin" }: { role?: "admin" | "visitor" }
               </div>
             ) : null}
           </CardContent>
-        </Card>
+        </Card>}
 
         <AmapJsapiCard />
 

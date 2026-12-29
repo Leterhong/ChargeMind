@@ -37,22 +37,20 @@ export async function GET(req: Request) {
 
   try {
     const env = getServerEnv();
-    const jsapi = await getAmapJsapiSetting();
     const base = {
       database: { connected: dbConnected },
-      config: {
-        jsapi: jsapi.source !== "none",
-        jsapiSource: jsapi.source,
-      },
       time: new Date().toISOString(),
     };
+    // 非管理员只返回最小存活状态：不透露平台 JSAPI / Web 服务 Key / 管理员配置状态。
     if (!admin) return ok(base);
 
+    const jsapi = await getAmapJsapiSetting();
     const securityIssues = collectSecurityIssues();
     return ok({
       ...base,
       config: {
-        ...base.config,
+        jsapi: jsapi.source !== "none",
+        jsapiSource: jsapi.source,
         webserviceKey: Boolean(env.AMAP_WEBSERVICE_KEY),
         encryptionKey: true,
         adminPasswordConfigured: Boolean(process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSWORD_HASH),

@@ -121,8 +121,8 @@ export function AmapJsapiCard() {
         ) : (
           <form onSubmit={save} className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-2 text-[12px]">
-              <span className="text-ink-muted">我的配置</span>
-              <Badge tone={cfg.configured ? "teal" : "amber"}>{cfg.configured ? "已配置" : "未配置"}</Badge>
+              <span className="text-ink-muted">我的个人 Key</span>
+              <Badge tone={cfg.configured ? "teal" : "amber"}>{cfg.configured ? "已配置我的 Key" : "未配置我的 Key"}</Badge>
               {cfg.updatedAt && <span className="text-ink-muted">更新于 {formatDate(cfg.updatedAt)}</span>}
               <Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={load} disabled={busy}>
                 <RefreshCw size={13} /> 刷新状态
@@ -133,13 +133,13 @@ export function AmapJsapiCard() {
               <div className="rounded-lg border border-surface-border bg-surface-muted/30 px-2.5 py-2 text-[11.5px]">
                 <div className="flex items-center gap-1.5 font-medium text-ink">地图底图（JSAPI）</div>
                 <div className="mt-1 text-ink-muted">
-                  {cfg.ownJsapi ? `使用我的 Key ${cfg.jsapiKeyHint ?? "••••"} · 安全密钥 ${cfg.securityHint ?? "••••"}` : cfg.platformJsapiConfigured ? "未填写，当前使用平台默认 Key" : "未配置（地图区会显示配置指引）"}
+                  {cfg.ownJsapi ? `个人 Key 已配置：使用我的 Key ${cfg.jsapiKeyHint ?? "••••"} · 安全密钥 ${cfg.securityHint ?? "••••"}` : cfg.platformJsapiConfigured ? "个人 Key 未配置 · 当前生效：平台默认底图（管理员管理）" : "个人 Key 未配置 · 平台也无默认 Key（地图区会显示配置指引）"}
                 </div>
               </div>
               <div className="rounded-lg border border-surface-border bg-surface-muted/30 px-2.5 py-2 text-[11.5px]">
                 <div className="flex items-center gap-1.5 font-medium text-ink">数据采集（Web 服务 Key）</div>
                 <div className="mt-1 text-ink-muted">
-                  {cfg.ownWebService ? `使用我的 Key ${cfg.webServiceHint ?? "••••"}` : cfg.platformWebServiceConfigured ? "未填写，当前使用平台默认 Key（仅管理员/旧任务）" : "未配置；普通账号采集前需填写自己的 Web 服务 Key"}
+                  {cfg.ownWebService ? `个人 Key 已配置：使用我的 Key ${cfg.webServiceHint ?? "••••"}` : "个人 Key 未配置 · 普通账号采集前需填写自己的 Web 服务 Key"}
                 </div>
               </div>
             </div>

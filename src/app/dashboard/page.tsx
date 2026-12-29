@@ -206,10 +206,10 @@ export default async function DashboardPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        {isAdminSession(session) && <Card>
           <CardHeader>
-            <CardTitle className="cm-card-title-lg">系统配置状态</CardTitle>
-            <CardDescription>未配置项不影响其他功能，按提示补齐即可</CardDescription>
+            <CardTitle className="cm-card-title-lg">平台系统配置状态（仅管理员可见）</CardTitle>
+            <CardDescription>服务器与平台默认配置，以及管理员自己的 Key；普通用户不显示此卡片，个人配置请在设置页查看</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="cm-config-list">
@@ -234,7 +234,7 @@ export default async function DashboardPage() {
               数据合规：业务数据仅经高德开放平台 API 获取；平台内分析数据不外带。
             </p>
           </CardContent>
-        </Card>
+        </Card>}
       </div>
 
       <div className="cm-dashboard-grid cm-dashboard-grid-even mt-4">
