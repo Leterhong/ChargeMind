@@ -162,8 +162,77 @@ export function SettingsPanel({ role = "admin" }: { role?: "admin" | "visitor" }
     }
   }
 
+  const savedModelsCard = (
+    <Card>
+      <CardHeader>
+        <CardTitle>我的模型配置（已保存 {configs.length} 个）</CardTitle>
+        <CardDescription>
+          {configs.length === 0 ? "当前账号还没有模型配置" : `当前账号已保存 ${configs.length} 个配置，其中 ${configs.filter((c) => c.enabled).length} 个启用`}；列表仅显示密钥尾4位提示
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {!loaded ? (
+          <Loading />
+        ) : configs.length === 0 ? (
+          <EmptyState title="当前账号还没有模型配置" hint="添加并启用后 AI 助手页才会调用模型" />
+        ) : (
+          <div className="space-y-2">
+            {configs.map((c) => (
+              <div key={c.id} className="flex items-center gap-3 rounded-lg border border-surface-border p-3 text-[13px]">
+                <KeyRound size={15} className="shrink-0 text-ink-muted" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">{c.displayName}</span>
+                    <Badge tone={c.enabled ? "teal" : "gray"}>{c.enabled ? "启用" : "停用"}</Badge>
+                  </div>
+                  <div className="truncate text-xs text-ink-muted">
+                    {c.modelName} · {c.modelId} · {c.baseUrl} · 密钥 {c.apiKeyHint}
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px] text-ink-muted">
+                    <span>更新于 {formatDate(c.updatedAt)}</span>
+                    <Badge tone={c.toolCallingSupported === "supported" ? "teal" : c.toolCallingSupported === "unsupported" ? "amber" : "gray"}>
+                      工具调用：{c.toolCallingSupported === "supported" ? "实测支持" : c.toolCallingSupported === "unsupported" ? "实测不支持" : "未探测"}
+                    </Badge>
+                    <span>超时 {c.timeoutMs}ms · {c.maxTokens} tokens</span>
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    <Button variant="ghost" size="sm" disabled={testBusy === `${c.id}:chat` || !c.enabled} onClick={() => void test(c, "chat")}>测试连接</Button>
+                    <Button variant="ghost" size="sm" disabled={testBusy === `${c.id}:tools` || !c.enabled} onClick={() => void test(c, "tools")}>探测工具调用</Button>
+                    <Button variant="ghost" size="sm" disabled={testBusy === `${c.id}:probe` || !c.enabled} onClick={() => void probe(c)}>完整能力探测</Button>
+                  </div>
+                  {testMsg[c.id] && (
+                    <div className={`mt-1 text-[11px] ${testMsg[c.id]!.tone === "ok" ? "text-accent" : "text-danger"}`}>{testMsg[c.id]!.text}</div>
+                  )}
+                </div>
+                <Switch checked={c.enabled} onCheckedChange={() => toggle(c)} aria-label={`切换 ${c.displayName}`} />
+                <Button variant="ghost" size="icon" onClick={() => remove(c)} aria-label={`删除 ${c.displayName}`}>
+                  <Trash2 size={15} className="text-danger" />
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+
+  const dataComplianceCard = (
+    <Card>
+      <CardHeader>
+        <CardTitle>数据源与合规说明</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2 text-[13px] leading-relaxed text-ink">
+        <p>· 业务数据仅通过高德开放平台 Web 服务 API（服务端）与 JSAPI（前端展示）获取，遵守开放平台服务条款。</p>
+        <p>· 千舆平台内分析数据不外带；库内阶段0样本为平台内验证结果的演示引用，正式取数走开放平台通路。</p>
+        <p>· JSAPI Key 与 Web 服务 Key 是不同类型，需在控制台分别申请；服务端 Key 不出现在任何前端响应中。</p>
+        <p>· 坐标系 GCJ02；评分口径 demo_v0 为演示公式，正式权重需业务验证后替换。</p>
+      </CardContent>
+    </Card>
+  );
+
   return (
-    <div className="grid gap-4 p-5 xl:grid-cols-2">
+    <div className="space-y-4 p-5">
+      <div className="grid gap-4 xl:grid-cols-2">
       {/* 模型配置 */}
       <div className="space-y-4">
         <Card>
@@ -255,57 +324,7 @@ export function SettingsPanel({ role = "admin" }: { role?: "admin" | "visitor" }
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>我的模型配置（已保存 {configs.length} 个）</CardTitle>
-            <CardDescription>
-              {configs.length === 0 ? "当前账号还没有模型配置" : `当前账号已保存 ${configs.length} 个配置，其中 ${configs.filter((c) => c.enabled).length} 个启用`}；列表仅显示密钥尾4位提示
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {!loaded ? (
-              <Loading />
-            ) : configs.length === 0 ? (
-              <EmptyState title="当前账号还没有模型配置" hint="添加并启用后 AI 助手页才会调用模型" />
-            ) : (
-              <div className="space-y-2">
-                {configs.map((c) => (
-                  <div key={c.id} className="flex items-center gap-3 rounded-lg border border-surface-border p-3 text-[13px]">
-                    <KeyRound size={15} className="shrink-0 text-ink-muted" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium">{c.displayName}</span>
-                        <Badge tone={c.enabled ? "teal" : "gray"}>{c.enabled ? "启用" : "停用"}</Badge>
-                      </div>
-                      <div className="truncate text-xs text-ink-muted">
-                        {c.modelName} · {c.modelId} · {c.baseUrl} · 密钥 {c.apiKeyHint}
-                      </div>
-                      <div className="flex items-center gap-2 text-[11px] text-ink-muted">
-                        <span>更新于 {formatDate(c.updatedAt)}</span>
-                        <Badge tone={c.toolCallingSupported === "supported" ? "teal" : c.toolCallingSupported === "unsupported" ? "amber" : "gray"}>
-                          工具调用：{c.toolCallingSupported === "supported" ? "实测支持" : c.toolCallingSupported === "unsupported" ? "实测不支持" : "未探测"}
-                        </Badge>
-                        <span>超时 {c.timeoutMs}ms · {c.maxTokens} tokens</span>
-                      </div>
-                      <div className="mt-1 flex flex-wrap gap-1.5">
-                        <Button variant="ghost" size="sm" disabled={testBusy === `${c.id}:chat` || !c.enabled} onClick={() => void test(c, "chat")}>测试连接</Button>
-                        <Button variant="ghost" size="sm" disabled={testBusy === `${c.id}:tools` || !c.enabled} onClick={() => void test(c, "tools")}>探测工具调用</Button>
-                        <Button variant="ghost" size="sm" disabled={testBusy === `${c.id}:probe` || !c.enabled} onClick={() => void probe(c)}>完整能力探测</Button>
-                      </div>
-                      {testMsg[c.id] && (
-                        <div className={`mt-1 text-[11px] ${testMsg[c.id]!.tone === "ok" ? "text-accent" : "text-danger"}`}>{testMsg[c.id]!.text}</div>
-                      )}
-                    </div>
-                    <Switch checked={c.enabled} onCheckedChange={() => toggle(c)} aria-label={`切换 ${c.displayName}`} />
-                    <Button variant="ghost" size="icon" onClick={() => remove(c)} aria-label={`删除 ${c.displayName}`}>
-                      <Trash2 size={15} className="text-danger" />
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+{role === "admin" && savedModelsCard}
       </div>
 
       {/* 平台系统状态仅管理员可见；个人 BYOK 配置在下方卡片 */}
@@ -340,18 +359,12 @@ export function SettingsPanel({ role = "admin" }: { role?: "admin" | "visitor" }
 
         <AmapJsapiCard />
 
-        <Card>
-          <CardHeader>
-            <CardTitle>数据源与合规说明</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 text-[13px] leading-relaxed text-ink">
-            <p>· 业务数据仅通过高德开放平台 Web 服务 API（服务端）与 JSAPI（前端展示）获取，遵守开放平台服务条款。</p>
-            <p>· 千舆平台内分析数据不外带；库内阶段0样本为平台内验证结果的演示引用，正式取数走开放平台通路。</p>
-            <p>· JSAPI Key 与 Web 服务 Key 是不同类型，需在控制台分别申请；服务端 Key 不出现在任何前端响应中。</p>
-            <p>· 坐标系 GCJ02；评分口径 demo_v0 为演示公式，正式权重需业务验证后替换。</p>
-          </CardContent>
-        </Card>
+        {role !== "admin" && savedModelsCard}
+
+        {role === "admin" && dataComplianceCard}
       </div>
+      </div>
+      {role !== "admin" && dataComplianceCard}
     </div>
   );
 }

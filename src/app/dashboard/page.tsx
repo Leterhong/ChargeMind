@@ -29,6 +29,7 @@ export const dynamic = "force-dynamic";
 export default async function DashboardPage() {
   // 禁止未登录/已撤销会话渲染业务页面（与 API 共用同一校验）
   const session = await requireAdminPage();
+  const isAdmin = isAdminSession(session);
   const cityKey = await getCurrentCityKey();
   const ownerKey = await currentOwnerKey();
   const cityStatus = await getCityStatus(cityKey);
@@ -66,6 +67,12 @@ export default async function DashboardPage() {
     { label: "JSAPI 地图", ok: jsapi.source !== "none", hint: ownAmap.jsapiKey && ownAmap.securityCode ? "已配置（我的 Key）" : jsapi.source === "db" ? "已配置（平台默认）" : jsapi.source === "env" ? "已配置（平台环境变量）" : "未配置：可在设置页填写自己的 JSAPI Key", icon: MapPin },
     { label: "AI 模型", ok: modelCount > 0, hint: modelCount > 0 ? `${modelCount} 个启用配置` : "未配置（不会发起模型调用）", icon: Bot },
   ];
+  const myConfigs = [
+    { label: "我的 AI 模型", ok: modelCount > 0, hint: modelCount > 0 ? `${modelCount} 个启用配置` : "当前账号未配置：不会发起模型调用", icon: Bot },
+    { label: "我的 JSAPI 地图 Key", ok: Boolean(ownAmap.jsapiKey && ownAmap.securityCode), hint: ownAmap.jsapiKey && ownAmap.securityCode ? "已配置（我的 Key）" : "当前账号未配置：地图使用默认底图；可到设置页填写自己的 Key", icon: MapPin },
+    { label: "我的 Web 服务 Key", ok: Boolean(ownAmap.webServiceKey), hint: ownAmap.webServiceKey ? "已配置（我的 Key）" : "当前账号未配置：用自己的 Key 采集前需填写", icon: KeyRound },
+  ];
+  const displayConfigs = isAdmin ? configs : myConfigs;
   const repLabel = quality.level === "high" ? "较高" : quality.level === "medium" ? "中等" : "偏低";
   const repCaveat =
     quality.level === "high"
@@ -206,14 +213,18 @@ export default async function DashboardPage() {
           </CardContent>
         </Card>
 
-        {isAdminSession(session) && <Card>
+        <Card className="flex flex-col">
           <CardHeader>
-            <CardTitle className="cm-card-title-lg">平台系统配置状态（仅管理员可见）</CardTitle>
-            <CardDescription>服务器与平台默认配置，以及管理员自己的 Key；普通用户不显示此卡片，个人配置请在设置页查看</CardDescription>
+            <CardTitle className="cm-card-title-lg">{isAdmin ? "平台系统配置状态（仅管理员可见）" : "我的配置状态"}</CardTitle>
+            <CardDescription>
+              {isAdmin
+                ? "服务器与平台默认配置，以及管理员自己的 Key；普通用户不显示此卡片，个人配置请在设置页查看"
+                : "仅显示当前账号自己的配置，不包含服务器、平台默认 Key 或其他访问者的信息"}
+            </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="flex flex-1 flex-col">
             <div className="cm-config-list">
-              {configs.map((c) => {
+              {displayConfigs.map((c) => {
                 const Icon = c.icon;
                 return (
                   <div key={c.label} className="cm-config-row">
@@ -230,11 +241,11 @@ export default async function DashboardPage() {
                 );
               })}
             </div>
-            <p className="mt-3 border-t border-[#e7edf5] pt-3 text-[11px] leading-relaxed text-[#62758e]">
-              数据合规：业务数据仅经高德开放平台 API 获取；平台内分析数据不外带。
+            <p className="mt-auto border-t border-[#e7edf5] pt-3 text-[11px] leading-relaxed text-[#62758e]">
+              {isAdmin ? "数据合规：业务数据仅经高德开放平台 API 获取；平台内分析数据不外带。" : <>个人 Key 只属于当前账号。<Link href="/settings" className="font-medium text-primary hover:underline">管理我的配置 →</Link></>}
             </p>
           </CardContent>
-        </Card>}
+        </Card>
       </div>
 
       <div className="cm-dashboard-grid cm-dashboard-grid-even mt-4">
