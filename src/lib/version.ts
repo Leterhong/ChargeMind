@@ -1,5 +1,4 @@
-/** 产品版本只在大屏左下角统一展示；页面与报告正文不再重复产品版本标签。 */
-export const APP_VERSION = "V2.10";
+/** 产品版本不再在界面展示；保留报告正文的历史版本标签清理工具。 */
 
 /** 移除文本中的产品版本标记（如 V2.7、V2.9 Phase 2），保留业务版本号（如 v1/v2）。 */
 export function stripVersionLabels(input: string): string {

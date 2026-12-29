@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import { NAV_GROUPS } from "@/config/navigation";
 import { useUiStore } from "@/stores/ui-store";
 import { cn } from "@/lib/utils";
-import { APP_VERSION } from "@/lib/version";
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -101,10 +100,6 @@ export function Sidebar() {
 
       {open && (
         <div className="relative z-10 hidden shrink-0 border-t border-white/10 px-4 py-4 text-[10.5px] leading-relaxed text-[#8195b1] md:block">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="font-semibold text-[#dce8f8]">电策 {APP_VERSION}</span>
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-signal" />
-          </div>
           <div>数据来源 · 高德开放平台</div>
           <div>坐标系统一 · GCJ-02</div>
         </div>
